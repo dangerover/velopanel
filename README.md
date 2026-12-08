@@ -1,38 +1,38 @@
-# VeloPanel — Hızlı PHP Odaklı Sunucu Kontrol Paneli
+# VeloPanel — Fast, Lightweight PHP Hosting Control Panel
 
-**VeloPanel**, PHP projeleri (Genel PHP, WordPress, Laravel, CodeIgniter/MVC) için sıfırdan tasarlanmış, **tek binary Go backend** + **gömülü React/TypeScript arayüzlü**, ultra hafif (~8 MB RAM) ve modern bir cPanel/WHM muadilidir.
-
----
-
-## Temel Özellikler
-
-- **Tek Binary Go Mimarisi:** ~7 MB statik binary, gömülü React arayüzü, boşta yalnızca **~2–8 MB RAM** tüketimi.
-- **Çift Web Motoru (Nginx + LiteSpeed Enterprise):**
-  - **Nginx + PHP-FPM** (ücretsiz, yüksek hız)
-  - **LiteSpeed Web Server Enterprise (Ücretli / 15 Günlük Trial):** Tek tıkla sessiz kurulum, lisans yönetimi (`lshttpd -r / -V / -m`), **%100 `.htaccess` uyumu**, **LSPHP (LSAPI)**, **LSCache**, **HTTP/3 QUIC** ve Nginx ↔ LiteSpeed arası tek tıkla geçiş.
-- **Multi-PHP (7.4, 8.1, 8.2, 8.3, 8.4):** Her site için anında PHP sürümü değiştirme ve sürüm bazlı `php.ini` yönetimi.
-- **AutoSSL (Günlük Otomatik Let's Encrypt):** Her gün belirlenen saatte otomatik sertifika yenileme (`certbot.timer` + LiteSpeed/Nginx reload hook) ve DNS'i sunucuya yönlenen sitelere otomatik HTTPS + Force-HTTPS kurulumu.
-- **Çok Kullanıcılı Site Müşteri Paneli (RBAC):** Root yönetici dışında her site için ayrı kullanıcı adı/şifre ve 8 ayrı granüler yetki (`Dosya Yöneticisi`, `Veritabanları`, `FTP`, `Cron (yalnızca www-data)`, `SSL`, `PHP`, `Loglar`, `VHost`).
-- **Pure-FTPd (FTP / FTPS):** Site panel kullanıcısıyla aynı kullanıcı adı/şifre üzerinden otomatik FTP/FTPS (`:21`) girişi, `www-data` sahipliği, Chroot koruması ve pasif port aralığı (`30000–30500`).
-- **MySQL / MariaDB + phpMyAdmin (`:8081`):** Hem Admin hem Müşteri panelinden veritabanı/kullanıcı oluşturma, mevcut hesap şifre değiştirme, tek tıkla `.sql` yedek indirme (`mariadb-dump`) ve phpMyAdmin erişimi.
-- **Web Dosya Yöneticisi:** Klasör gezgini, kod editörü, `.zip` yükleyip tek tıkla çıkarma, `www-data` izin düzeltme ve tek tıkla WordPress kurulumu.
-- **Cron İşleri (Root & Site Bazlı):** `/etc/cron.d/velopanel` atomik senkronizasyonu, Laravel/WordPress/PHP şablonları, anlık test çalıştırma ve çalışma logları.
-- **Canlı Kaynak & Ağ Trafiği İzleme:** 2 saniyede bir güncellenen anlık İndirme (RX) / Yükleme (TX) hız grafiği, yazılım bazlı CPU/RAM tüketimi ve Top PID listesi.
-- **Sistem & Paket Güncelleme Merkezi:** Multi-PHP/LSPHP, MariaDB, phpMyAdmin, LiteSpeed Enterprise ve Nginx güncellemelerini tek ekrandan takip etme ve güncelleme.
+**VeloPanel** is a modern, ultra-fast, single-binary **cPanel / WHM alternative** purpose-built for PHP applications (WordPress, Laravel, CodeIgniter, and custom PHP scripts). Powered by a **Go backend** with an embedded **React + TypeScript** UI, VeloPanel consumes **~2–8 MB RAM** at idle while providing full Linux server automation.
 
 ---
 
-## Sistem Gereksinimleri
+## Key Features
 
-- **Önerilen İşletim Sistemi:** Temiz **Ubuntu 24.04 LTS (64-bit)** (alternatif: Debian 12)
-- **Donanım:** En az 1–2 vCPU, 2 GB RAM, 20 GB SSD
-- **Yetki:** `root` (veya `sudo`) erişimi
+- **Single-Binary Go Architecture:** ~7 MB static binary with embedded frontend assets, systemd integration, and near-zero memory footprint.
+- **Dual Web Server Engine (Nginx + LiteSpeed Enterprise):**
+  - **Nginx + PHP-FPM** (open-source, high-speed default)
+  - **LiteSpeed Web Server Enterprise (Paid License / 15-Day Official Trial):** One-click non-interactive installer, serial license management (`lshttpd -r` / `-V` / `-m`), **100% Apache `.htaccess` compatibility**, **LSPHP (LSAPI)**, **LSCache**, **HTTP/3 QUIC**, and one-click switching between Nginx and LiteSpeed Enterprise.
+- **Multi-PHP (7.4, 8.1, 8.2, 8.3, 8.4):** Switch any site's PHP version on the fly and tune per-version `php.ini` limits (`memory_limit`, `upload_max_filesize`, `post_max_size`, `max_execution_time`, `max_input_vars`, `display_errors`).
+- **AutoSSL (Daily Automated Let's Encrypt):** Runs daily on a configurable schedule (`03:15` default) with `certbot.timer` + automatic LiteSpeed/Nginx reload hooks. Automatically renews expiring certificates and issues free HTTPS + Force-HTTPS once a domain's DNS `A` record points to the server.
+- **Multi-Tenant Customer Panel (RBAC):** Separate **Root/Admin (WHM)** and **Site Customer (cPanel)** views on the same login URL. Grant 8 granular per-site permissions (`Files`, `Databases`, `FTP`, `Crons (www-data only)`, `SSL`, `PHP`, `Logs`, optional `VHost Config`) enforced server-side on every API route.
+- **Pure-FTPd (FTP / Explicit FTPS):** Virtual user accounts (`PureDB`) mapped to `www-data:www-data` with per-site Chroot jailing, TLS encryption, and passive port range (`30000–30500`). Site panel users automatically receive synchronized FTP/FTPS login with the same username and password.
+- **MySQL / MariaDB + phpMyAdmin (`:8081`):** Create databases and users from both Admin and Customer panels, reset existing MySQL user passwords, download one-click `.sql` dumps (`mariadb-dump`), assign databases to sites, and launch phpMyAdmin seamlessly on both Nginx and LiteSpeed.
+- **Web File Manager & Presets:** In-browser code editor, file/folder creation, `.zip` upload & safe extraction, `www-data` permission repair, script presets (General PHP, WordPress, Laravel `/public`, MVC, Static), and one-click WordPress installation.
+- **Cron Job Manager (Root & Site-Scoped):** Atomic `/etc/cron.d/velopanel` sync with Laravel Scheduler, WordPress WP-Cron, PHP script, and cURL templates, instant "Run Now" testing, and per-job log viewer.
+- **Live Resource & Network Traffic Monitor:** Real-time 2-second **Download (RX) / Upload (TX)** speed graph (`/proc/net/dev`), per-interface totals, per-software CPU/RAM breakdown (LiteSpeed, MariaDB, LSPHP, PHP-FPM, VeloPanel, etc.), and sortable Top Processes (PID) table.
+- **System & Stack Update Center:** Tracks available updates for Multi-PHP/LSPHP, MariaDB, phpMyAdmin, LiteSpeed Enterprise (`lsup.sh`), and Nginx with one-click upgrades and live log output.
 
 ---
 
-## Ubuntu 24.04 Hızlı Kurulum (Üretim Sunucusu)
+## Requirements
 
-Temiz Ubuntu 24.04 LTS sunucunuzda `root` olarak aşağıdaki komutları çalıştırın:
+- **Recommended OS:** Clean **Ubuntu 24.04 LTS (64-bit)** (Debian 12 also supported)
+- **Hardware:** 1–2+ vCPU, 2 GB+ RAM, 20 GB+ SSD
+- **Access:** `root` or `sudo` privileges
+
+---
+
+## Quick Installation (Ubuntu 24.04 LTS)
+
+Run the following commands as `root` on a fresh Ubuntu 24.04 server:
 
 ```bash
 git clone https://github.com/dangerover/velopanel.git /opt/velopanel-src
@@ -40,65 +40,68 @@ cd /opt/velopanel-src
 sudo bash scripts/install-ubuntu.sh
 ```
 
-Kurulum tamamlandığında:
-- **VeloPanel (Root & Müşteri Girişi):** `http://<SUNUCU_IP>:8080`
-- **phpMyAdmin:** `http://<SUNUCU_IP>:8081`
-- **FTP / FTPS:** `<SUNUCU_IP>:21`
-- **İlk Yönetici Giriş Bilgileri:** Kurulum sonunda ekrana yazılır ve `/var/lib/velopanel/initial-credentials.txt` dosyasına kaydedilir.
+After installation completes:
+- **VeloPanel (Admin & Customer Login):** `http://<SERVER_IP>:8080`
+- **phpMyAdmin:** `http://<SERVER_IP>:8081`
+- **FTP / FTPS (FileZilla / WinSCP):** `<SERVER_IP>:21`
+- **Initial Admin Credentials:** Printed at the end of installation and saved to `/var/lib/velopanel/initial-credentials.txt`.
 
-> **LiteSpeed Enterprise (Ücretli veya 15 Gün Trial) Aktivasyonu:** Kurulum sonrası panele giriş yapıp sol menüden **Web Sunucusu / LiteSpeed** sekmesine girin; ücretli lisans anahtarınızı (`XXXX-XXXX-XXXX-XXXX`) veya **15 Gün Trial** seçeneğini girip tek tıkla kurup aktif edebilirsiniz.
+### Activating LiteSpeed Enterprise (Optional)
+1. Log in to VeloPanel as `admin` and open **Web Sunucusu / LiteSpeed** from the sidebar.
+2. Enter your paid **LiteSpeed Enterprise Serial Key** (or click **15-Day Trial** to evaluate), set a WebAdmin password, and click install.
+3. Once installed, switch the active web engine from **Nginx + PHP-FPM** to **LiteSpeed Enterprise** with one click. All existing sites and phpMyAdmin are synced automatically.
 
 ---
 
-## Yerel Geliştirme / Demo Modu (Docker)
+## Local Development / Demo Mode (Docker)
 
-Gerçek Linux sunucusu olmadan kendi bilgisayarınızda (Windows / macOS / Linux) **Mock/Demo** modunda denemek için:
+Test VeloPanel locally on Windows, macOS, or Linux in **Mock Mode** without a VPS:
 
 ```bash
 docker compose up --build
 ```
 
-Tarayıcıdan `http://localhost:8080` adresini açın (`admin` / `admin1234`).
+Open `http://localhost:8080` and sign in with `admin` / `admin1234`.
 
 ---
 
-## Kullanılan Portlar (UFW ile Otomatik Açılır)
+## Network Ports (Auto-Configured in UFW)
 
-| Port | Protokol | Servis |
+| Port | Protocol | Service |
 | --- | --- | --- |
 | `80` / `443` | TCP | HTTP / HTTPS (Nginx & LiteSpeed Enterprise) |
 | `443` | UDP | HTTP/3 QUIC (LiteSpeed Enterprise) |
-| `8080` | TCP | VeloPanel (Root + Site Müşteri Paneli) |
+| `8080` | TCP | VeloPanel Web UI & API |
 | `8081` | TCP | phpMyAdmin |
-| `7080` | TCP | LiteSpeed Enterprise WebAdmin Konsolu |
+| `7080` | TCP | LiteSpeed Enterprise WebAdmin Console |
 | `21` | TCP | Pure-FTPd (FTP / Explicit FTPS) |
-| `30000–30500` | TCP | Pure-FTPd Pasif Port Aralığı |
+| `30000–30500` | TCP | Pure-FTPd Passive Port Range |
 
 ---
 
-## Çevre Değişkenleri (Opsiyonel)
+## Environment Variables
 
-Systemd servis dosyası `/etc/systemd/system/velopanel.service` üzerinden özelleştirilebilir:
+Configurable via `/etc/systemd/system/velopanel.service`:
 
-| Değişken | Varsayılan | Açıklama |
+| Variable | Default | Description |
 | --- | --- | --- |
-| `VELOPANEL_MODE` | `linux` (root) / `mock` | Çalışma modu (`linux` veya `mock`) |
-| `VELOPANEL_ADDR` | `:8080` | Dinlenecek IP ve port |
-| `VELOPANEL_DATA_DIR` | `/var/lib/velopanel` | Durum (`state.json`) ve gizli anahtar dizini |
-| `VELOPANEL_WWW_ROOT` | `/var/www` | Site dosyalarının kök dizini |
-| `VELOPANEL_ADMIN_USER` | `admin` | İlk kurulumdaki root yönetici adı |
-| `VELOPANEL_ADMIN_PASS` | *(otomatik üretilir)* | İlk kurulumdaki root yönetici şifresi |
+| `VELOPANEL_MODE` | `linux` (when root) / `mock` | Execution driver (`linux` or `mock`) |
+| `VELOPANEL_ADDR` | `:8080` | Listen host and port |
+| `VELOPANEL_DATA_DIR` | `/var/lib/velopanel` | State (`state.json`) and session secret directory |
+| `VELOPANEL_WWW_ROOT` | `/var/www` | Web root parent directory for hosted sites |
+| `VELOPANEL_ADMIN_USER` | `admin` | Initial admin username |
+| `VELOPANEL_ADMIN_PASS` | *(auto-generated)* | Initial admin password |
 
 ---
 
-## Güncelleme & Servis Yönetimi
+## Service Management & Upgrading
 
 ```bash
-# Panel servis durumu ve loglar
+# Check status and follow logs
 systemctl status velopanel
 journalctl -u velopanel -f
 
-# Kaynak koddan yeniden derleyip güncelleme
+# Pull latest changes and rebuild single binary
 cd /opt/velopanel-src
 git pull
 cd web && npm install && npm run build
@@ -107,7 +110,16 @@ mv /usr/local/bin/velopanel.new /usr/local/bin/velopanel
 systemctl restart velopanel
 ```
 
-## Güvenlik Önerileri
-1. İlk girişten sonra **Ayarlar** sekmesinden yönetici şifrenizi değiştirin ve `/var/lib/velopanel/initial-credentials.txt` dosyasını silin.
-2. Sunucunuzda `passwd root` ile root şifresini güncelleyin ve SSH için anahtar tabanlı giriş kullanın.
-3. Site müşterilerine yalnızca kendi siteleri için **Panel Kullanıcıları** ekranından kısıtlı yetkili hesap açın.
+---
+
+## Security Recommendations
+
+1. Change the initial admin password immediately from **Settings** and delete `/var/lib/velopanel/initial-credentials.txt`.
+2. Use SSH key authentication and disable root password login in `/etc/ssh/sshd_config`.
+3. Create restricted **Site Panel Users** for individual sites instead of sharing the root admin login.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE).
