@@ -81,9 +81,11 @@ export const api = {
     preset: string
     public_subdir?: string
     create_database: boolean
+    database_password?: string
     install_wordpress: boolean
     create_panel_user?: boolean
     panel_username?: string
+    panel_password?: string
   }) =>
     req<{
       site: Site

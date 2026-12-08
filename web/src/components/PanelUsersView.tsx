@@ -10,6 +10,9 @@ import {
   Power,
   Shield,
   Pencil,
+  Eye,
+  EyeOff,
+  Sparkles,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
@@ -60,8 +63,17 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
   const [siteId, setSiteId] = useState(fixedSite?.id || '')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
+  const [showPass, setShowPass] = useState(true)
   const [perms, setPerms] = useState<SitePermissions>({ ...DEFAULT_PERMS })
   const [saving, setSaving] = useState(false)
+
+  const genPassword = () => {
+    const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%'
+    const arr = new Uint32Array(14)
+    crypto.getRandomValues(arr)
+    setPassword(Array.from(arr, (n) => chars[n % chars.length]).join(''))
+    setShowPass(true)
+  }
 
   const load = async () => {
     try {
@@ -375,15 +387,40 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
                   {editing
                     ? tx('Yeni Şifre (Değiştirmek istemiyorsanız boş bırakın)', 'New Password (Leave blank to keep unchanged)')
-                    : tx('Şifre (Boş bırakılırsa otomatik üretilir)', 'Password (Auto-generated if left blank)')}
+                    : tx('Şifre Belirle (En az 6 karakter — boş bırakılırsa otomatik üretilir)', 'Set Password (Min 6 chars — auto-generated if blank)')}
                 </label>
-                <input
-                  type="text"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  placeholder={editing ? tx('Değiştirmek için yeni şifre girin...', 'Enter new password to change...') : tx('Otomatik güçlü şifre...', 'Auto strong password...')}
-                  className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
-                />
+                <div className="flex gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type={showPass ? 'text' : 'password'}
+                      minLength={password.trim() ? 6 : undefined}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      placeholder={editing ? tx('Değiştirmek için yeni şifre girin...', 'Enter new password to change...') : tx('Şifre yazın veya Üret butonuna tıklayın...', 'Type a password or click Generate...')}
+                      className="w-full pl-3.5 pr-10 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white focus:outline-none focus:border-emerald-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPass((v) => !v)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                      title={showPass ? tx('Gizle', 'Hide') : tx('Göster', 'Show')}
+                    >
+                      {showPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={genPassword}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-300 text-xs font-semibold shrink-0 transition"
+                  >
+                    <Sparkles className="w-3.5 h-3.5" /> {tx('Üret', 'Generate')}
+                  </button>
+                </div>
+                {password.trim().length > 0 && password.trim().length < 6 && (
+                  <p className="text-[11px] text-amber-300 mt-1">
+                    {tx('Şifre en az 6 karakter olmalıdır.', 'Password must be at least 6 characters.')}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-2 pt-2 border-t border-[#1a253b]">

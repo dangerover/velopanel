@@ -11,6 +11,9 @@ import {
   Copy,
   Check,
   Settings,
+  Eye,
+  EyeOff,
+  Sparkles,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
@@ -22,6 +25,13 @@ interface Props {
 }
 
 const PHP_VERSIONS = ['8.4', '8.3', '8.2', '8.1', '7.4']
+
+function generateStrongPassword(len = 14) {
+  const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%'
+  const arr = new Uint32Array(len)
+  crypto.getRandomValues(arr)
+  return Array.from(arr, (n) => chars[n % chars.length]).join('')
+}
 
 export function SitesView({ onSelectSite, notify }: Props) {
   const { tx } = useI18n()
@@ -46,7 +56,11 @@ export function SitesView({ onSelectSite, notify }: Props) {
   const [phpVer, setPhpVer] = useState('8.3')
   const [pubDir, setPubDir] = useState('public_html')
   const [createDb, setCreateDb] = useState(true)
+  const [dbPassword, setDbPassword] = useState('')
   const [createPanelUser, setCreatePanelUser] = useState(true)
+  const [panelUsername, setPanelUsername] = useState('')
+  const [panelPassword, setPanelPassword] = useState('')
+  const [showPanelPass, setShowPanelPass] = useState(true)
   const [installWP, setInstallWP] = useState(false)
   const [submitting, setSubmitting] = useState(false)
 
@@ -84,12 +98,18 @@ export function SitesView({ onSelectSite, notify }: Props) {
         preset,
         public_subdir: pubDir,
         create_database: createDb,
+        database_password: createDb && dbPassword.trim() ? dbPassword.trim() : undefined,
         create_panel_user: createPanelUser,
+        panel_username: createPanelUser && panelUsername.trim() ? panelUsername.trim() : undefined,
+        panel_password: createPanelUser && panelPassword.trim() ? panelPassword.trim() : undefined,
         install_wordpress: installWP,
       })
       notify(tx(`${res.site.domain} başarıyla oluşturuldu!`, `${res.site.domain} created successfully!`))
       setShowModal(false)
       setDomain('')
+      setPanelUsername('')
+      setPanelPassword('')
+      setDbPassword('')
       if (res.database) {
         setCreatedDb(res.database)
       }
@@ -390,7 +410,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
                 </div>
               </div>
 
-              <div className="space-y-2 pt-2 border-t border-[#1e2b45]">
+              <div className="space-y-3 pt-2 border-t border-[#1e2b45]">
                 <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">
                   <input
                     type="checkbox"
@@ -401,6 +421,31 @@ export function SitesView({ onSelectSite, notify }: Props) {
                   {tx('Otomatik MariaDB veritabanı & kullanıcı oluştur', 'Automatically create MariaDB database & user')}
                 </label>
 
+                {createDb && (
+                  <div className="pl-6">
+                    <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                      {tx('Veritabanı Şifresi (Opsiyonel — boş bırakılırsa otomatik üretilir)', 'Database Password (Optional — auto-generated if blank)')}
+                    </label>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        minLength={dbPassword ? 6 : undefined}
+                        value={dbPassword}
+                        onChange={(e) => setDbPassword(e.target.value)}
+                        placeholder={tx('En az 6 karakter veya boş bırakın...', 'Min 6 chars or leave blank...')}
+                        className="flex-1 px-3 py-1.5 bg-[#090d16] border border-[#1e2b45] rounded-lg text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setDbPassword(generateStrongPassword(16))}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-[11px] text-emerald-300 font-medium shrink-0"
+                      >
+                        <Sparkles className="w-3 h-3" /> {tx('Üret', 'Generate')}
+                      </button>
+                    </div>
+                  </div>
+                )}
+
                 <label className="flex items-center gap-2.5 text-sm text-cyan-200 cursor-pointer">
                   <input
                     type="checkbox"
@@ -408,8 +453,61 @@ export function SitesView({ onSelectSite, notify }: Props) {
                     onChange={(e) => setCreatePanelUser(e.target.checked)}
                     className="rounded border-slate-600 bg-slate-900 text-cyan-500"
                   />
-                  {tx('Bu site için otomatik müşteri paneli hesabı oluştur (Site bazlı yetki)', 'Automatically create customer panel & FTP account for this site')}
+                  {tx('Bu site için müşteri paneli & FTP hesabı oluştur (Site bazlı yetki)', 'Create customer panel & FTP account for this site')}
                 </label>
+
+                {createPanelUser && (
+                  <div className="pl-6 grid grid-cols-1 sm:grid-cols-2 gap-2.5 p-3 rounded-xl bg-[#090d16] border border-cyan-500/20">
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                        {tx('Kullanıcı Adı (Opsiyonel)', 'Username (Optional)')}
+                      </label>
+                      <input
+                        type="text"
+                        value={panelUsername}
+                        onChange={(e) => setPanelUsername(e.target.value)}
+                        placeholder={domain ? domain.replace(/[^a-z0-9]/gi, '').slice(0, 14) : 'siteuser'}
+                        className="w-full px-3 py-1.5 bg-[#0f1623] border border-[#1e2b45] rounded-lg text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-slate-400 mb-1">
+                        {tx('Şifre (En az 6 karakter)', 'Password (Min 6 chars)')}
+                      </label>
+                      <div className="flex gap-1.5">
+                        <div className="relative flex-1">
+                          <input
+                            type={showPanelPass ? 'text' : 'password'}
+                            minLength={panelPassword ? 6 : undefined}
+                            value={panelPassword}
+                            onChange={(e) => setPanelPassword(e.target.value)}
+                            placeholder={tx('Otomatik veya yazın...', 'Auto or type...')}
+                            className="w-full pl-2.5 pr-8 py-1.5 bg-[#0f1623] border border-[#1e2b45] rounded-lg text-xs font-mono text-white focus:outline-none focus:border-cyan-500"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowPanelPass((v) => !v)}
+                            className="absolute right-2 top-1/2 -translate-y-1/2 text-slate-400 hover:text-white"
+                            title={showPanelPass ? tx('Gizle', 'Hide') : tx('Göster', 'Show')}
+                          >
+                            {showPanelPass ? <EyeOff className="w-3.5 h-3.5" /> : <Eye className="w-3.5 h-3.5" />}
+                          </button>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPanelPassword(generateStrongPassword(14))
+                            setShowPanelPass(true)
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-[11px] text-cyan-300 font-medium shrink-0"
+                          title={tx('Güçlü şifre üret', 'Generate strong password')}
+                        >
+                          <Sparkles className="w-3 h-3" />
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {preset === 'wordpress' && (
                   <label className="flex items-center gap-2.5 text-sm text-emerald-300 cursor-pointer">

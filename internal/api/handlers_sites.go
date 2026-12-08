@@ -56,9 +56,11 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		Preset           string   `json:"preset"`
 		PublicSubdir     string   `json:"public_subdir"`
 		CreateDatabase   bool     `json:"create_database"`
+		DatabasePassword string   `json:"database_password"`
 		InstallWordPress bool     `json:"install_wordpress"`
 		CreatePanelUser  bool     `json:"create_panel_user"`
 		PanelUsername    string   `json:"panel_username"`
+		PanelPassword    string   `json:"panel_password"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "Gecersiz istek")
@@ -73,6 +75,34 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 	if _, exists := s.store.GetSite(domain); exists {
 		writeError(w, http.StatusConflict, "Bu domain zaten ekli")
 		return
+	}
+
+	// Pre-validate optional custom panel user & DB passwords before provisioning files
+	if req.CreatePanelUser {
+		if u := strings.TrimSpace(req.PanelUsername); u != "" {
+			if !panelUserRe.MatchString(u) {
+				writeError(w, http.StatusBadRequest, "Panel username must be 3-32 characters (a-z, 0-9, ., _, -)")
+				return
+			}
+			if strings.EqualFold(u, s.store.GetAdmin().Username) {
+				writeError(w, http.StatusConflict, "Panel username conflicts with admin account")
+				return
+			}
+			if _, exists := s.store.GetPanelUserByUsername(u); exists {
+				writeError(w, http.StatusConflict, "Panel username already exists")
+				return
+			}
+		}
+		if p := strings.TrimSpace(req.PanelPassword); p != "" && len(p) < 6 {
+			writeError(w, http.StatusBadRequest, "Panel user password must be at least 6 characters")
+			return
+		}
+	}
+	if req.CreateDatabase {
+		if p := strings.TrimSpace(req.DatabasePassword); p != "" && len(p) < 6 {
+			writeError(w, http.StatusBadRequest, "Database password must be at least 6 characters")
+			return
+		}
 	}
 
 	preset := strings.ToLower(strings.TrimSpace(req.Preset))
@@ -147,7 +177,10 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		base := sanitizeDBBase(domain)
 		dbName := "db_" + base
 		dbUser := "u_" + base
-		dbPass := auth.GenerateRandomPassword(16)
+		dbPass := strings.TrimSpace(req.DatabasePassword)
+		if dbPass == "" {
+			dbPass = auth.GenerateRandomPassword(16)
+		}
 		if err := s.driver.CreateDatabase(dbName, dbUser, dbPass); err == nil {
 			dbRec := store.Database{
 				ID:        fmt.Sprintf("db_%d", time.Now().UnixNano()),
@@ -188,7 +221,10 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if _, exists := s.store.GetPanelUserByUsername(puName); !exists && !strings.EqualFold(puName, s.store.GetAdmin().Username) {
-			puPass := auth.GenerateRandomPassword(14)
+			puPass := strings.TrimSpace(req.PanelPassword)
+			if puPass == "" {
+				puPass = auth.GenerateRandomPassword(14)
+			}
 			if hash, err := auth.HashPassword(puPass); err == nil {
 				pu := store.PanelUser{
 					ID:           fmt.Sprintf("usr_%d", time.Now().UnixNano()),
