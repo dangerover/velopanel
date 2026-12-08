@@ -27,6 +27,13 @@ fi
 if systemctl is-active --quiet nginx; then
   nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
 fi
+# Refresh Pure-FTPd TLS certificate if renewed cert matches current hostname
+CUR_HOST=$(hostname -f 2>/dev/null || hostname 2>/dev/null || true)
+if [ -n "$CUR_HOST" ] && [ -f "/etc/letsencrypt/live/${CUR_HOST}/privkey.pem" ] && [ -f "/etc/letsencrypt/live/${CUR_HOST}/fullchain.pem" ]; then
+  cat "/etc/letsencrypt/live/${CUR_HOST}/privkey.pem" "/etc/letsencrypt/live/${CUR_HOST}/fullchain.pem" > /etc/ssl/private/pure-ftpd.pem 2>/dev/null || true
+  chmod 600 /etc/ssl/private/pure-ftpd.pem 2>/dev/null || true
+  systemctl reload-or-restart pure-ftpd >/dev/null 2>&1 || true
+fi
 `
 	if err := os.WriteFile(deployHookPath, []byte(hook), 0755); err != nil {
 		return err

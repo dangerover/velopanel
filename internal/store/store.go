@@ -190,9 +190,21 @@ type BackupScheduleConfig struct {
 	LastLog      string `json:"last_log,omitempty"`
 }
 
+type HostnameConfig struct {
+	Domain       string `json:"domain"`
+	SSLEnabled   bool   `json:"ssl_enabled"`
+	ForceHTTPS   bool   `json:"force_https"`
+	SSLIssuer    string `json:"ssl_issuer,omitempty"`
+	SSLExpiresAt string `json:"ssl_expires_at,omitempty"`
+	Email        string `json:"email,omitempty"`
+	SyncPureFTPd bool   `json:"sync_pureftpd"`
+	UpdatedAt    string `json:"updated_at,omitempty"`
+}
+
 type State struct {
 	Admin          Admin                `json:"admin"`
 	WebEngine      string               `json:"web_engine"` // "nginx", "openlitespeed", or "litespeed"
+	HostnameConfig HostnameConfig       `json:"hostname_config"`
 	AutoSSL        AutoSSLConfig        `json:"autossl"`
 	BackupSchedule BackupScheduleConfig `json:"backup_schedule"`
 	Sites          []Site               `json:"sites"`
@@ -806,5 +818,19 @@ func (s *Store) SetBackupSchedule(cfg BackupScheduleConfig) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.state.BackupSchedule = cfg
+	return s.saveLocked()
+}
+
+func (s *Store) GetHostnameConfig() HostnameConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state.HostnameConfig
+}
+
+func (s *Store) SetHostnameConfig(cfg HostnameConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg.UpdatedAt = time.Now().Format("2006-01-02 15:04:05")
+	s.state.HostnameConfig = cfg
 	return s.saveLocked()
 }

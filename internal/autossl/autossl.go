@@ -215,6 +215,31 @@ func (s *Service) runSweep(reason string) {
 		})
 	}
 
+	// Also refresh Server Hostname SSL status if configured
+	hCfg := s.store.GetHostnameConfig()
+	if hCfg.Domain != "" {
+		if hCfg.SSLEnabled {
+			if info, err := s.driver.CheckSSLInfo(hCfg.Domain); err == nil && info != nil && info.Enabled {
+				if info.ExpiresAt != "" {
+					hCfg.SSLExpiresAt = info.ExpiresAt
+				}
+				if info.Issuer != "" {
+					hCfg.SSLIssuer = info.Issuer
+				}
+				_ = s.store.SetHostnameConfig(hCfg)
+				s.appendLog(fmt.Sprintf("  [OK] Hostname (%s): Certificate valid (Expires: %s)", hCfg.Domain, hCfg.SSLExpiresAt))
+			}
+		} else if cfg.AutoIssueNew && (s.driver.Mode() != "linux" || (serverIP != "" && domainPointsToIP(hCfg.Domain, serverIP))) {
+			s.appendLog(fmt.Sprintf("  [ISSUING] Hostname (%s): Requesting Let's Encrypt SSL...", hCfg.Domain))
+			if res, err := s.driver.IssueHostnameSSL(&hCfg, sites, cfg.Email); err == nil {
+				_ = s.store.SetHostnameConfig(hCfg)
+				s.appendLog(fmt.Sprintf("  [ISSUED] Hostname (%s): SSL installed (Expires: %s)", hCfg.Domain, res.ExpiresAt))
+			} else {
+				s.appendLog(fmt.Sprintf("  [WARN] Hostname (%s): %s", hCfg.Domain, err.Error()))
+			}
+		}
+	}
+
 	s.appendLog("=== AutoSSL Tamamlandi ===")
 
 	finalCfg := s.store.GetAutoSSL()

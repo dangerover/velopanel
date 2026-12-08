@@ -1,7 +1,23 @@
-import React, { useState } from 'react'
-import { Shield, KeyRound, Server, Save, Languages } from 'lucide-react'
+import React, { useEffect, useState } from 'react'
+import {
+  Shield,
+  KeyRound,
+  Server,
+  Save,
+  Languages,
+  Globe,
+  ShieldCheck,
+  ShieldAlert,
+  RefreshCw,
+  ExternalLink,
+  CheckCircle2,
+  AlertTriangle,
+  Trash2,
+  Lock,
+} from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
+import type { HostnameStatus } from '../types'
 
 interface Props {
   username: string
@@ -12,12 +28,161 @@ interface Props {
 
 export function SettingsView({ username, mode, version, notify }: Props) {
   const { tx } = useI18n()
+
+  // Hostname & Panel SSL state
+  const [hostStatus, setHostStatus] = useState<HostnameStatus | null>(null)
+  const [managedZones, setManagedZones] = useState<string[]>([])
+  const [hostDomain, setHostDomain] = useState('')
+  const [hostEmail, setHostEmail] = useState('')
+  const [syncPureFTPd, setSyncPureFTPd] = useState(true)
+  const [forceHTTPS, setForceHTTPS] = useState(true)
+  const [autoAddDNS, setAutoAddDNS] = useState(true)
+  const [hostLoading, setHostLoading] = useState(false)
+  const [hostSaving, setHostSaving] = useState(false)
+  const [sslBusy, setSslBusy] = useState(false)
+
+  // Admin password state
   const [curPass, setCurPass] = useState('')
   const [newPass, setNewPass] = useState('')
   const [confirmPass, setConfirmPass] = useState('')
   const [saving, setSaving] = useState(false)
 
-  const submit = async (e: React.FormEvent) => {
+  const loadHostname = async () => {
+    setHostLoading(true)
+    try {
+      const res = await api.getHostname()
+      setHostStatus(res.hostname)
+      setManagedZones(res.managed_zones || [])
+      setHostDomain(res.hostname.domain || '')
+      setHostEmail(res.hostname.email || '')
+      setSyncPureFTPd(res.hostname.domain ? res.hostname.sync_pureftpd : true)
+      setForceHTTPS(res.hostname.ssl_enabled ? res.hostname.force_https : true)
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setHostLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    loadHostname()
+  }, [])
+
+  const cleanDomain = hostDomain.trim().toLowerCase()
+  const matchingZone = managedZones.find((z) => cleanDomain.endsWith('.' + z.toLowerCase()))
+
+  const saveHostname = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setHostSaving(true)
+    try {
+      const res = await api.updateHostname({
+        domain: cleanDomain,
+        force_https: hostStatus?.ssl_enabled ? forceHTTPS : undefined,
+        sync_pureftpd: syncPureFTPd,
+        email: hostEmail.trim(),
+        auto_add_dns: Boolean(matchingZone && autoAddDNS),
+      })
+      setHostStatus(res.hostname)
+      const dnsMsg = res.dns_added
+        ? tx(` (DNS A kaydı eklendi: ${res.dns_added})`, ` (DNS A record added: ${res.dns_added})`)
+        : ''
+      notify(
+        cleanDomain
+          ? tx(`Sunucu hostname "${cleanDomain}" alan adına bağlandı!${dnsMsg}`, `Server hostname bound to "${cleanDomain}"!${dnsMsg}`)
+          : tx('Hostname domain bağlantısı kaldırıldı', 'Hostname domain binding removed'),
+      )
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setHostSaving(false)
+    }
+  }
+
+  const issueSSL = async () => {
+    if (!cleanDomain) {
+      notify(tx('Önce bir hostname alan adı girip kaydedin', 'Enter and save a hostname domain first'), 'err')
+      return
+    }
+    setSslBusy(true)
+    try {
+      // Save domain binding first if user edited the input without saving
+      if (hostStatus?.domain !== cleanDomain) {
+        await api.updateHostname({
+          domain: cleanDomain,
+          sync_pureftpd: syncPureFTPd,
+          email: hostEmail.trim(),
+          auto_add_dns: Boolean(matchingZone && autoAddDNS),
+        })
+      }
+      const res = await api.issueHostnameSSL({
+        email: hostEmail.trim(),
+        sync_pureftpd: syncPureFTPd,
+      })
+      setHostStatus(res.hostname)
+      setForceHTTPS(res.hostname.force_https)
+      notify(
+        tx(
+          `Hostname için Let's Encrypt SSL kuruldu! Panel artık https://${res.hostname.domain} ve :8443 üzerinden erişilebilir.`,
+          `Let's Encrypt SSL issued for hostname! Panel is now live at https://${res.hostname.domain} and :8443.`,
+        ),
+      )
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setSslBusy(false)
+    }
+  }
+
+  const renewSSL = async () => {
+    setSslBusy(true)
+    try {
+      const res = await api.renewHostnameSSL()
+      setHostStatus(res.hostname)
+      notify(tx('Hostname SSL sertifikası yenilendi', 'Hostname SSL certificate renewed'))
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setSslBusy(false)
+    }
+  }
+
+  const removeSSL = async () => {
+    if (!window.confirm(tx('Hostname SSL sertifikası devre dışı bırakılsın mı?', 'Disable SSL for the server hostname?'))) {
+      return
+    }
+    setSslBusy(true)
+    try {
+      const res = await api.removeHostnameSSL()
+      setHostStatus(res.hostname)
+      notify(tx('Hostname SSL devre dışı bırakıldı', 'Hostname SSL disabled'))
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setSslBusy(false)
+    }
+  }
+
+  const toggleForceHTTPS = async () => {
+    if (!hostStatus?.domain) return
+    setHostSaving(true)
+    try {
+      const next = !hostStatus.force_https
+      const res = await api.updateHostname({
+        domain: hostStatus.domain,
+        force_https: next,
+        sync_pureftpd: syncPureFTPd,
+      })
+      setHostStatus(res.hostname)
+      setForceHTTPS(res.hostname.force_https)
+      notify(next ? tx('HTTPS zorunlu yönlendirme açıldı', 'Force HTTPS enabled') : tx('HTTPS zorunlu yönlendirme kapatıldı', 'Force HTTPS disabled'))
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setHostSaving(false)
+    }
+  }
+
+  const submitPassword = async (e: React.FormEvent) => {
     e.preventDefault()
     if (newPass !== confirmPass) {
       notify(tx('Yeni şifreler eşleşmiyor', 'New passwords do not match'), 'err')
@@ -38,12 +203,251 @@ export function SettingsView({ username, mode, version, notify }: Props) {
   }
 
   return (
-    <div className="space-y-6 max-w-3xl">
+    <div className="space-y-6 max-w-4xl">
       <div>
-        <h2 className="text-xl font-bold text-white">{tx('Ayarlar & Dil Tercihi', 'Settings & Preferences')}</h2>
+        <h2 className="text-xl font-bold text-white">{tx('Ayarlar, Hostname & Panel SSL', 'Settings, Hostname & Panel SSL')}</h2>
         <p className="text-xs text-slate-400 mt-1">
-          {tx('Panel dili, şifre yönetimi ve sistem bilgileri', 'Panel language, password management, and system info')}
+          {tx('Sunucu hostname alan adı, panel HTTPS/SSL sertifikası, arayüz dili ve şifre yönetimi', 'Server hostname domain, panel HTTPS/SSL certificate, interface language, and password management')}
         </p>
+      </div>
+
+      {/* Server Hostname & Panel SSL Card */}
+      <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-5">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h3 className="text-base font-bold text-white flex items-center gap-2">
+              <Globe className="w-5 h-5 text-emerald-400" />
+              {tx('Sunucu Hostname & Panel SSL', 'Server Hostname & Panel SSL')}
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              {tx(
+                'Sunucu hostname adresini bir alan adına (örn. panel.domain.com) bağlayın ve tek tıkla Let\'s Encrypt SSL kurun. Nginx, OpenLiteSpeed, LiteSpeed Enterprise (:443), doğrudan HTTPS (:8443) ve FTPS ile tam uyumludur.',
+                'Bind your server hostname to a domain (e.g. panel.domain.com) and issue Let\'s Encrypt SSL with one click. Works seamlessly across Nginx, OpenLiteSpeed, LiteSpeed Enterprise (:443), direct HTTPS (:8443), and FTPS.',
+              )}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={loadHostname}
+            disabled={hostLoading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs text-slate-300 self-start sm:self-auto"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${hostLoading ? 'animate-spin' : ''}`} />
+            {tx('Durumu Yenile', 'Refresh Status')}
+          </button>
+        </div>
+
+        {/* Status Summary Grid */}
+        {hostStatus && (
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
+            <div className="p-3.5 rounded-xl bg-[#090d16] border border-[#1a253b]">
+              <div className="text-slate-500">{tx('Sistem Hostname', 'OS Hostname')}</div>
+              <div className="text-white font-mono font-semibold mt-1 truncate" title={hostStatus.system_hostname}>
+                {hostStatus.system_hostname || '—'}
+              </div>
+              <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                IP: {hostStatus.server_ip || '—'} • {hostStatus.active_engine.toUpperCase()}
+              </div>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#090d16] border border-[#1a253b]">
+              <div className="text-slate-500">{tx('DNS Durumu', 'DNS Status')}</div>
+              {!hostStatus.domain ? (
+                <div className="text-slate-400 font-medium mt-1">{tx('Alan adı tanımlı değil', 'No domain bound')}</div>
+              ) : hostStatus.dns_ready ? (
+                <div className="inline-flex items-center gap-1.5 text-emerald-300 font-semibold mt-1">
+                  <CheckCircle2 className="w-3.5 h-3.5" /> {tx('DNS Hazır', 'DNS Ready')}
+                </div>
+              ) : (
+                <div className="inline-flex items-center gap-1.5 text-amber-300 font-semibold mt-1">
+                  <AlertTriangle className="w-3.5 h-3.5" /> {tx('A Kaydı Bekleniyor', 'Waiting for A Record')}
+                </div>
+              )}
+              {hostStatus.domain && (
+                <div className="text-[11px] text-slate-500 font-mono mt-0.5 truncate">
+                  {hostStatus.dns_resolved_ips?.length > 0
+                    ? `${tx('Çözümlenen', 'Resolved')}: ${hostStatus.dns_resolved_ips.join(', ')}`
+                    : `${hostStatus.domain} → ${hostStatus.server_ip}`}
+                </div>
+              )}
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-[#090d16] border border-[#1a253b]">
+              <div className="text-slate-500">{tx('Panel SSL Sertifikası', 'Panel SSL Certificate')}</div>
+              {hostStatus.ssl_enabled ? (
+                <>
+                  <div className="inline-flex items-center gap-1.5 text-emerald-300 font-semibold mt-1">
+                    <ShieldCheck className="w-3.5 h-3.5" /> {tx("Let's Encrypt Aktif", "Let's Encrypt Active")}
+                  </div>
+                  <div className="text-[11px] text-slate-500 font-mono mt-0.5">
+                    {tx('Bitiş', 'Expires')}: {hostStatus.ssl_expires_at || tx('Otomatik', 'Auto')}
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className="inline-flex items-center gap-1.5 text-amber-300 font-semibold mt-1">
+                    <ShieldAlert className="w-3.5 h-3.5" /> {tx('SSL Kurulu Değil', 'SSL Not Installed')}
+                  </div>
+                  <div className="text-[11px] text-slate-500 mt-0.5">
+                    {tx('HTTP :8080 üzerinden erişim', 'Accessible via HTTP :8080')}
+                  </div>
+                </>
+              )}
+            </div>
+          </div>
+        )}
+
+        {/* Active HTTPS URLs Banner */}
+        {hostStatus?.domain && hostStatus.ssl_enabled && (
+          <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-1 text-xs">
+              <div className="font-semibold text-emerald-300 flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                {tx('Güvenli Panel Erişim Adresleri (HTTPS)', 'Secure Panel Access URLs (HTTPS)')}
+              </div>
+              <div className="flex flex-wrap items-center gap-3 font-mono text-slate-200">
+                <a
+                  href={`https://${hostStatus.domain}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-emerald-300 hover:underline"
+                >
+                  https://{hostStatus.domain} <ExternalLink className="w-3 h-3" />
+                </a>
+                <span className="text-slate-600">|</span>
+                <a
+                  href={`https://${hostStatus.domain}:8443`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
+                >
+                  https://{hostStatus.domain}:8443 <ExternalLink className="w-3 h-3" />
+                </a>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={toggleForceHTTPS}
+                disabled={hostSaving}
+                className="px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 text-xs font-semibold"
+              >
+                {tx('HTTPS Zorunlu', 'Force HTTPS')}: {hostStatus.force_https ? tx('Açık', 'On') : tx('Kapalı', 'Off')}
+              </button>
+              <button
+                type="button"
+                onClick={renewSSL}
+                disabled={sslBusy}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-slate-200 text-xs font-medium"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${sslBusy ? 'animate-spin' : ''}`} /> {tx('Yenile', 'Renew')}
+              </button>
+              <button
+                type="button"
+                onClick={removeSSL}
+                disabled={sslBusy}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-medium"
+              >
+                <Trash2 className="w-3.5 h-3.5" /> {tx('SSL Kaldır', 'Remove SSL')}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Configure Hostname Form */}
+        <form onSubmit={saveHostname} className="space-y-4 pt-2 border-t border-[#1a253b]">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                {tx('Hostname Alan Adı (FQDN)', 'Hostname Domain (FQDN)')}
+              </label>
+              <input
+                type="text"
+                value={hostDomain}
+                onChange={(e) => setHostDomain(e.target.value)}
+                placeholder="panel.example.com"
+                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white focus:outline-none focus:border-emerald-500"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                {tx(
+                  `Barındırılan sitelerle çakışmaması için alt alan adı kullanın (örn. panel.domain.com → A kaydı: ${hostStatus?.server_ip || 'IP'}).`,
+                  `Use a dedicated subdomain to avoid colliding with hosted sites (e.g. panel.domain.com → A record: ${hostStatus?.server_ip || 'IP'}).`,
+                )}
+              </p>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                {tx("Let's Encrypt E-posta (Opsiyonel)", "Let's Encrypt Email (Optional)")}
+              </label>
+              <input
+                type="email"
+                value={hostEmail}
+                onChange={(e) => setHostEmail(e.target.value)}
+                placeholder="admin@example.com"
+                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
+              />
+              <p className="text-[11px] text-slate-500 mt-1">
+                {tx('Sertifika yenileme bildirimleri ve AutoSSL için kullanılır.', 'Used for certificate expiry notices and AutoSSL renewals.')}
+              </p>
+            </div>
+          </div>
+
+          <div className="space-y-2">
+            {matchingZone && (
+              <label className="flex items-center gap-2.5 text-xs text-cyan-200 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={autoAddDNS}
+                  onChange={(e) => setAutoAddDNS(e.target.checked)}
+                  className="rounded border-slate-600 bg-slate-900 text-cyan-500"
+                />
+                {tx(
+                  `BIND9 DNS bölgesine ("${matchingZone}") otomatik A kaydı ekle (${cleanDomain} → ${hostStatus?.server_ip || ''})`,
+                  `Automatically create DNS A record in BIND9 zone "${matchingZone}" (${cleanDomain} → ${hostStatus?.server_ip || ''})`,
+                )}
+              </label>
+            )}
+
+            <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={syncPureFTPd}
+                onChange={(e) => setSyncPureFTPd(e.target.checked)}
+                className="rounded border-slate-600 bg-slate-900 text-emerald-500"
+              />
+              {tx(
+                'SSL sertifikasını Pure-FTPd (FTPS) servisiyle otomatik senkronize et',
+                'Automatically sync hostname SSL certificate to Pure-FTPd (FTPS)',
+              )}
+            </label>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 pt-1">
+            <button
+              type="submit"
+              disabled={hostSaving}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] border border-[#24334d] text-white font-semibold text-xs sm:text-sm transition"
+            >
+              <Save className="w-4 h-4 text-emerald-400" />
+              {hostSaving ? tx('Kaydediliyor...', 'Saving...') : tx('Hostname Bağla & Kaydet', 'Bind & Save Hostname')}
+            </button>
+
+            <button
+              type="button"
+              onClick={issueSSL}
+              disabled={sslBusy || !cleanDomain}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 font-semibold text-xs sm:text-sm transition shadow-lg shadow-emerald-500/20"
+            >
+              <ShieldCheck className="w-4 h-4" />
+              {sslBusy
+                ? tx('SSL Kuruluyor...', 'Issuing SSL...')
+                : hostStatus?.ssl_enabled && hostStatus.domain === cleanDomain
+                  ? tx('SSL Yeniden Doğrula', 'Re-issue SSL')
+                  : tx("Hostname'e Ücretsiz SSL Kur", 'Issue Free Hostname SSL')}
+            </button>
+          </div>
+        </form>
       </div>
 
       {/* Language Selector */}
@@ -51,7 +455,7 @@ export function SettingsView({ username, mode, version, notify }: Props) {
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
             <Languages className="w-4 h-4 text-cyan-400" />
-            {tx('Arayüz Dili (Interface Language)', 'Interface Language')}
+            {tx('Arayüz Dili', 'Interface Language')}
           </h3>
           <p className="text-xs text-slate-400 mt-1">
             {tx('Türkçe ve İngilizce arasında anında geçiş yapabilirsiniz.', 'Switch instantaneously between Turkish and English.')}
@@ -60,11 +464,12 @@ export function SettingsView({ username, mode, version, notify }: Props) {
         <LangSwitch />
       </div>
 
+      {/* Admin Password */}
       <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-4">
         <h3 className="text-sm font-bold text-white flex items-center gap-2">
           <KeyRound className="w-4 h-4 text-emerald-400" /> {tx('Yönetici Şifresi Değiştir', 'Change Admin Password')} ({username})
         </h3>
-        <form onSubmit={submit} className="space-y-4 max-w-md">
+        <form onSubmit={submitPassword} className="space-y-4 max-w-md">
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Mevcut Şifre', 'Current Password')}</label>
             <input
@@ -107,6 +512,7 @@ export function SettingsView({ username, mode, version, notify }: Props) {
         </form>
       </div>
 
+      {/* System Info */}
       <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-3">
         <h3 className="text-sm font-bold text-white flex items-center gap-2">
           <Server className="w-4 h-4 text-cyan-400" /> {tx('VeloPanel Sistem Bilgisi', 'VeloPanel System Info')}

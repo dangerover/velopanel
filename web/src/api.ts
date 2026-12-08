@@ -13,6 +13,7 @@ import type {
   FileEntry,
   FTPAccount,
   FTPStatus,
+  HostnameStatus,
   LiteSpeedStatus,
   LiveMonitorReport,
   MetricsResponse,
@@ -405,4 +406,28 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   runScheduledBackup: () => req<{ ok: boolean; message: string }>('/api/backups/run-scheduled', { method: 'POST' }),
+
+  // Server Hostname & Panel SSL
+  getHostname: () => req<{ hostname: HostnameStatus; managed_zones: string[] }>('/api/system/hostname'),
+  updateHostname: (payload: {
+    domain: string
+    force_https?: boolean
+    sync_pureftpd?: boolean
+    email?: string
+    auto_add_dns?: boolean
+  }) => req<{ hostname: HostnameStatus; dns_added?: string }>('/api/system/hostname', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  }),
+  issueHostnameSSL: (payload: { email?: string; sync_pureftpd?: boolean }) =>
+    req<{ hostname: HostnameStatus; ssl: { enabled: boolean; issuer: string; expires_at: string; message: string } }>(
+      '/api/system/hostname/ssl/issue',
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  renewHostnameSSL: () =>
+    req<{ hostname: HostnameStatus; ssl: { enabled: boolean; issuer: string; expires_at: string; message: string } }>(
+      '/api/system/hostname/ssl/renew',
+      { method: 'POST' },
+    ),
+  removeHostnameSSL: () => req<{ hostname: HostnameStatus }>('/api/system/hostname/ssl', { method: 'DELETE' }),
 }

@@ -27,6 +27,7 @@ type LinuxDriver struct {
 	wwwRoot          string
 	mu               sync.RWMutex
 	activeEngine     string
+	hostnameCfg      store.HostnameConfig
 	lsInstallRunning  bool
 	lsInstallLog      strings.Builder
 	olsInstallRunning bool

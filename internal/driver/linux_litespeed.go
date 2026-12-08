@@ -538,6 +538,9 @@ func (d *LinuxDriver) SwitchWebEngine(engine string, sites []store.Site) error {
 				return err
 			}
 		}
+		if hCfg := d.getHostnameConfig(); hCfg.Domain != "" {
+			_ = os.WriteFile(hostnameLSWSConf, []byte(RenderLiteSpeedHostnameConfig(hCfg)), 0644)
+		}
 		d.stopAllWebEngines()
 		if _, err := runCmd(25*time.Second, "systemctl", "enable", "--now", "lshttpd"); err != nil {
 			if _, err2 := runCmd(25*time.Second, lswsCtrl, "start"); err2 != nil {
@@ -572,6 +575,12 @@ func (d *LinuxDriver) SwitchWebEngine(engine string, sites []store.Site) error {
 			enabled := d.nginxEnabledPath(sites[i].Domain)
 			if _, err := os.Lstat(enabled); os.IsNotExist(err) {
 				_ = os.Symlink(d.nginxAvailPath(sites[i].Domain), enabled)
+			}
+		}
+		if hCfg := d.getHostnameConfig(); hCfg.Domain != "" {
+			_ = os.WriteFile(hostnameNginxAvail, []byte(RenderNginxHostnameConfig(hCfg)), 0644)
+			if _, err := os.Lstat(hostnameNginxEnab); os.IsNotExist(err) {
+				_ = os.Symlink(hostnameNginxAvail, hostnameNginxEnab)
 			}
 		}
 		if _, err := runCmd(15*time.Second, "nginx", "-t"); err != nil {

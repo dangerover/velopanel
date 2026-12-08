@@ -5,6 +5,8 @@ import (
 	"io/fs"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"velopanel/internal/auth"
@@ -55,6 +57,11 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/system/monitor", s.requireAdmin(s.handleLiveMonitor))
 	mux.HandleFunc("POST /api/system/services/{name}/restart", s.requireAdmin(s.handleRestartService))
 	mux.HandleFunc("GET /api/system/activities", s.requireAdmin(s.handleActivities))
+	mux.HandleFunc("GET /api/system/hostname", s.requireAdmin(s.handleGetHostname))
+	mux.HandleFunc("PUT /api/system/hostname", s.requireAdmin(s.handleUpdateHostname))
+	mux.HandleFunc("POST /api/system/hostname/ssl/issue", s.requireAdmin(s.handleIssueHostnameSSL))
+	mux.HandleFunc("POST /api/system/hostname/ssl/renew", s.requireAdmin(s.handleRenewHostnameSSL))
+	mux.HandleFunc("DELETE /api/system/hostname/ssl", s.requireAdmin(s.handleRemoveHostnameSSL))
 
 	// Root / Admin-only Site Panel Users CRUD
 	mux.HandleFunc("GET /api/users", s.requireAdmin(s.handleListPanelUsers))
@@ -164,10 +171,30 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PUT /api/backups/schedule", s.requireAdmin(s.handleUpdateBackupSchedule))
 	mux.HandleFunc("POST /api/backups/run-scheduled", s.requireAdmin(s.handleRunScheduledBackup))
 
+	// Serve ACME HTTP-01 challenges for the server hostname directly (works behind any reverse proxy: LSWS, OLS, Nginx)
+	mux.HandleFunc("GET /.well-known/acme-challenge/{token}", s.handleHostnameACMEChallenge)
+
 	// Embedded React SPA
 	mux.Handle("/", s.spaHandler())
 
 	return withSecurityHeaders(withCSRFProtection(mux))
+}
+
+func (s *Server) handleHostnameACMEChallenge(w http.ResponseWriter, r *http.Request) {
+	token := strings.TrimSpace(r.PathValue("token"))
+	if token == "" || strings.Contains(token, "..") || strings.ContainsAny(token, "/\\") {
+		http.NotFound(w, r)
+		return
+	}
+	challengeFile := filepath.Join("/var/www/_velopanel_hostname/.well-known/acme-challenge", token)
+	b, err := os.ReadFile(challengeFile)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(b)
 }
 
 func (s *Server) spaHandler() http.Handler {

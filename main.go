@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/tls"
 	"embed"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
@@ -10,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"sync"
 	"syscall"
 	"time"
 
@@ -63,6 +66,7 @@ func main() {
 		drv = driver.NewMockDriver(cfg.WWWRoot)
 	}
 	drv.SetActiveEngine(st.GetWebEngine())
+	drv.SetHostnameConfig(st.GetHostnameConfig())
 	_ = drv.SyncCronJobs(st.ListCronJobs(""))
 
 	uiFS, err := fs.Sub(embeddedUI, "web/dist")
@@ -80,18 +84,79 @@ func main() {
 	authMgr := auth.NewManager(cfg.SessionSecret)
 	srv := api.NewServer(cfg, st, authMgr, drv, autoSSL, backupSched, uiFS)
 
+	handler := srv.Routes()
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           srv.Routes(),
+		Handler:           handler,
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
+	// Companion Direct HTTPS Server (:8443) with zero-downtime Let's Encrypt cert hot-reload
+	var certMu sync.RWMutex
+	var cachedDomain string
+	var cachedModTime time.Time
+	var cachedCert *tls.Certificate
+
+	getHostnameCert := func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
+		hCfg := st.GetHostnameConfig()
+		if hCfg.Domain == "" || !hCfg.SSLEnabled {
+			return nil, errors.New("hostname SSL is not configured")
+		}
+		certPath := fmt.Sprintf("/etc/letsencrypt/live/%s/fullchain.pem", hCfg.Domain)
+		keyPath := fmt.Sprintf("/etc/letsencrypt/live/%s/privkey.pem", hCfg.Domain)
+		fi, err := os.Stat(certPath)
+		if err != nil {
+			return nil, err
+		}
+		certMu.RLock()
+		if cachedCert != nil && cachedDomain == hCfg.Domain && fi.ModTime().Equal(cachedModTime) {
+			c := cachedCert
+			certMu.RUnlock()
+			return c, nil
+		}
+		certMu.RUnlock()
+
+		pair, err := tls.LoadX509KeyPair(certPath, keyPath)
+		if err != nil {
+			return nil, err
+		}
+		certMu.Lock()
+		cachedDomain = hCfg.Domain
+		cachedModTime = fi.ModTime()
+		cachedCert = &pair
+		certMu.Unlock()
+		return &pair, nil
+	}
+
+	httpsSrv := &http.Server{
+		Addr:              cfg.TLSAddr,
+		Handler:           handler,
+		ReadHeaderTimeout: 15 * time.Second,
+		TLSConfig: &tls.Config{
+			MinVersion:     tls.VersionTLS12,
+			GetCertificate: getHostnameCert,
+		},
+	}
+
 	go func() {
-		log.Printf("VeloPanel v%s baslatildi | mod=%s | adres=%s", cfg.Version, cfg.Mode, cfg.Addr)
+		log.Printf("VeloPanel v%s started | mode=%s | http=%s | https=%s", cfg.Version, cfg.Mode, cfg.Addr, cfg.TLSAddr)
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 			log.Fatalf("listen error: %v", err)
 		}
 	}()
+
+	if cfg.Mode == "linux" && cfg.TLSAddr != "" {
+		go func() {
+			ln, err := tls.Listen("tcp", cfg.TLSAddr, httpsSrv.TLSConfig)
+			if err != nil {
+				log.Printf("Direct HTTPS listener (%s) skipped: %v", cfg.TLSAddr, err)
+				return
+			}
+			if err := httpsSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
+				log.Printf("Direct HTTPS server error: %v", err)
+			}
+		}()
+	}
 
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
@@ -100,5 +165,6 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
-	log.Println("VeloPanel durduruldu.")
+	_ = httpsSrv.Shutdown(ctx)
+	log.Println("VeloPanel stopped.")
 }

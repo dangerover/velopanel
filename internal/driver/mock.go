@@ -674,3 +674,66 @@ func (m *MockDriver) GetBackupStorageStats() (*BackupStorageStats, error) {
 		FileCount: 2,
 	}, nil
 }
+
+func (m *MockDriver) SetHostnameConfig(cfg store.HostnameConfig) {}
+
+func (m *MockDriver) GetHostnameStatus(cfg store.HostnameConfig) (*HostnameStatus, error) {
+	sysHost, _ := os.Hostname()
+	if cfg.Domain != "" {
+		sysHost = cfg.Domain
+	}
+	st := &HostnameStatus{
+		SystemHostname: sysHost,
+		ServerIP:       "127.0.0.1",
+		Domain:         cfg.Domain,
+		DNSResolvedIPs: []string{"127.0.0.1"},
+		DNSReady:       cfg.Domain != "",
+		SSLEnabled:     cfg.SSLEnabled,
+		ForceHTTPS:     cfg.ForceHTTPS,
+		SSLIssuer:      cfg.SSLIssuer,
+		SSLExpiresAt:   cfg.SSLExpiresAt,
+		Email:          cfg.Email,
+		SyncPureFTPd:   cfg.SyncPureFTPd,
+		ActiveEngine:   m.GetActiveEngine(),
+		PanelHTTPURL:   "http://127.0.0.1:8080",
+		UpdatedAt:      cfg.UpdatedAt,
+	}
+	if cfg.Domain != "" && cfg.SSLEnabled {
+		st.PanelHTTPSURL = "https://" + cfg.Domain
+		st.PanelDirectHTTPSURL = "https://" + cfg.Domain + ":8443"
+	}
+	return st, nil
+}
+
+func (m *MockDriver) ConfigureHostname(cfg store.HostnameConfig, sites []store.Site) error {
+	if cfg.Domain != "" {
+		return ValidateDomain(cfg.Domain)
+	}
+	return nil
+}
+
+func (m *MockDriver) IssueHostnameSSL(cfg *store.HostnameConfig, sites []store.Site, email string) (*SSLResult, error) {
+	if err := ValidateDomain(cfg.Domain); err != nil {
+		return nil, err
+	}
+	exp := time.Now().AddDate(0, 3, 0).Format("2006-01-02")
+	cfg.SSLEnabled = true
+	cfg.ForceHTTPS = true
+	cfg.SSLIssuer = "Let's Encrypt (Demo)"
+	cfg.SSLExpiresAt = exp
+	return &SSLResult{Enabled: true, Issuer: cfg.SSLIssuer, ExpiresAt: exp, Message: "Demo hostname SSL issued"}, nil
+}
+
+func (m *MockDriver) RenewHostnameSSL(cfg *store.HostnameConfig) (*SSLResult, error) {
+	exp := time.Now().AddDate(0, 3, 0).Format("2006-01-02")
+	cfg.SSLExpiresAt = exp
+	return &SSLResult{Enabled: true, Issuer: "Let's Encrypt (Demo)", ExpiresAt: exp, Message: "Demo hostname SSL renewed"}, nil
+}
+
+func (m *MockDriver) RemoveHostnameSSL(cfg *store.HostnameConfig, sites []store.Site) error {
+	cfg.SSLEnabled = false
+	cfg.ForceHTTPS = false
+	cfg.SSLIssuer = ""
+	cfg.SSLExpiresAt = ""
+	return nil
+}

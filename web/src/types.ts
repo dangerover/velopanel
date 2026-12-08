@@ -425,3 +425,22 @@ export interface BackupStorageStats {
   free_bytes: number
   file_count: number
 }
+
+export interface HostnameStatus {
+  system_hostname: string
+  server_ip: string
+  domain: string
+  dns_resolved_ips: string[]
+  dns_ready: boolean
+  ssl_enabled: boolean
+  force_https: boolean
+  ssl_issuer?: string
+  ssl_expires_at?: string
+  email?: string
+  sync_pureftpd: boolean
+  active_engine: string
+  panel_https_url?: string
+  panel_direct_https_url?: string
+  panel_http_url?: string
+  updated_at?: string
+}

@@ -274,8 +274,18 @@ func (d *LinuxDriver) SyncOpenLiteSpeedSites(sites []store.Site, reload bool) er
 		}
 	}
 
+	// Write hostname vhost if configured
+	hCfg := d.getHostnameConfig()
+	if hCfg.Domain != "" {
+		hDir := filepath.Join(olsVHostsDir, hostnameOLSVHost)
+		_ = os.MkdirAll(hDir, 0755)
+		_ = os.WriteFile(filepath.Join(hDir, "vhconf.conf"), []byte(RenderOLSHostnameVHostConfig(hCfg)), 0644)
+	} else {
+		_ = os.RemoveAll(filepath.Join(olsVHostsDir, hostnameOLSVHost))
+	}
+
 	// Write master httpd_config.conf
-	if err := os.WriteFile(olsMasterConf, []byte(RenderOLSMasterConfig(sites)), 0644); err != nil {
+	if err := os.WriteFile(olsMasterConf, []byte(RenderOLSMasterConfig(sites, hCfg)), 0644); err != nil {
 		return err
 	}
 	_, _ = runCmd(5*time.Second, "chown", "-R", "lsadm:lsadm", "/usr/local/ols/conf")

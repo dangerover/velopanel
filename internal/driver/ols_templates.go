@@ -24,8 +24,8 @@ func resolveOLSLSPHP(ver string) string {
 	return "lsphp83"
 }
 
-// RenderOLSMasterConfig builds /usr/local/ols/conf/httpd_config.conf with all sites, LSPHP handlers, and phpMyAdmin (:8081).
-func RenderOLSMasterConfig(sites []store.Site) string {
+// RenderOLSMasterConfig builds /usr/local/ols/conf/httpd_config.conf with all sites, LSPHP handlers, hostname proxy, and phpMyAdmin (:8081).
+func RenderOLSMasterConfig(sites []store.Site, hostnameCfg store.HostnameConfig) string {
 	var b strings.Builder
 	b.WriteString(`# Managed by VeloPanel — OpenLiteSpeed Master Config
 serverName                $HOSTNAME
@@ -150,6 +150,29 @@ module cache {
 
 `)
 
+	// Optional Server Hostname reverse-proxy virtualhost -> 127.0.0.1:8080
+	if hostnameCfg.Domain != "" {
+		b.WriteString(`extprocessor velopanel_backend {
+  type                    proxy
+  address                 127.0.0.1:8080
+  maxConns                100
+  pcKeepAliveTimeout      60
+  initTimeout             60
+  retryTimeout            0
+  respBuffer              0
+}
+
+virtualhost _velopanel-hostname {
+  vhRoot                  /var/www/_velopanel_hostname
+  configFile              /usr/local/ols/conf/vhosts/_velopanel-hostname/vhconf.conf
+  allowSymbolLink         1
+  enableScript            0
+  restrained              0
+}
+
+`)
+	}
+
 	// Site virtualhosts
 	for _, st := range sites {
 		b.WriteString(fmt.Sprintf(`virtualhost %s {
@@ -165,6 +188,9 @@ module cache {
 
 	// HTTP Listener (:80)
 	b.WriteString("listener HTTP {\n  address                 *:80\n  secure                  0\n")
+	if hostnameCfg.Domain != "" {
+		b.WriteString(fmt.Sprintf("  map                     _velopanel-hostname %s\n", hostnameCfg.Domain))
+	}
 	for _, st := range sites {
 		domains := []string{st.Domain}
 		for _, a := range st.Aliases {
@@ -178,11 +204,13 @@ module cache {
 	b.WriteString("}\n\n")
 
 	// HTTPS Listener (:443) — uses fallback cert from OLS admin cert; per-vhost vhssl overrides with Let's Encrypt cert
-	hasSSL := false
-	for _, st := range sites {
-		if st.SSLEnabled {
-			hasSSL = true
-			break
+	hasSSL := hostnameCfg.Domain != "" && hostnameCfg.SSLEnabled
+	if !hasSSL {
+		for _, st := range sites {
+			if st.SSLEnabled {
+				hasSSL = true
+				break
+			}
 		}
 	}
 	if hasSSL {
@@ -193,6 +221,9 @@ module cache {
   certFile                $SERVER_ROOT/admin/conf/cert/admin.crt
   sslProtocol             24
 `)
+		if hostnameCfg.Domain != "" && hostnameCfg.SSLEnabled {
+			b.WriteString(fmt.Sprintf("  map                     _velopanel-hostname %s\n", hostnameCfg.Domain))
+		}
 		for _, st := range sites {
 			if !st.SSLEnabled {
 				continue

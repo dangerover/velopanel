@@ -310,6 +310,33 @@ type Driver interface {
 	RestoreSiteBackup(filePath string, site store.Site, restoreFiles, restoreDB bool) (string, error)
 	DeleteBackupFile(filePath string) error
 	GetBackupStorageStats() (*BackupStorageStats, error)
+
+	// Server Hostname Domain & Panel SSL
+	SetHostnameConfig(cfg store.HostnameConfig)
+	GetHostnameStatus(cfg store.HostnameConfig) (*HostnameStatus, error)
+	ConfigureHostname(cfg store.HostnameConfig, sites []store.Site) error
+	IssueHostnameSSL(cfg *store.HostnameConfig, sites []store.Site, email string) (*SSLResult, error)
+	RenewHostnameSSL(cfg *store.HostnameConfig) (*SSLResult, error)
+	RemoveHostnameSSL(cfg *store.HostnameConfig, sites []store.Site) error
+}
+
+type HostnameStatus struct {
+	SystemHostname      string   `json:"system_hostname"`
+	ServerIP            string   `json:"server_ip"`
+	Domain              string   `json:"domain"`
+	DNSResolvedIPs      []string `json:"dns_resolved_ips"`
+	DNSReady            bool     `json:"dns_ready"`
+	SSLEnabled          bool     `json:"ssl_enabled"`
+	ForceHTTPS          bool     `json:"force_https"`
+	SSLIssuer           string   `json:"ssl_issuer,omitempty"`
+	SSLExpiresAt        string   `json:"ssl_expires_at,omitempty"`
+	Email               string   `json:"email,omitempty"`
+	SyncPureFTPd        bool     `json:"sync_pureftpd"`
+	ActiveEngine        string   `json:"active_engine"`
+	PanelHTTPSURL       string   `json:"panel_https_url,omitempty"`
+	PanelDirectHTTPSURL string   `json:"panel_direct_https_url,omitempty"`
+	PanelHTTPURL        string   `json:"panel_http_url,omitempty"`
+	UpdatedAt           string   `json:"updated_at,omitempty"`
 }
 
 type BackupArchiveResult struct {

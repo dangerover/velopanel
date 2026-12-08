@@ -11,6 +11,7 @@ import (
 
 type Config struct {
 	Addr          string
+	TLSAddr       string
 	Mode          string // "linux" or "mock"
 	DataDir       string
 	WWWRoot       string
@@ -53,6 +54,11 @@ func Load() *Config {
 		addr = ":8080"
 	}
 
+	tlsAddr := strings.TrimSpace(os.Getenv("VELOPANEL_TLS_ADDR"))
+	if tlsAddr == "" {
+		tlsAddr = ":8443"
+	}
+
 	adminUser := strings.TrimSpace(os.Getenv("VELOPANEL_ADMIN_USER"))
 	if adminUser == "" {
 		adminUser = "admin"
@@ -66,6 +72,7 @@ func Load() *Config {
 
 	return &Config{
 		Addr:          addr,
+		TLSAddr:       tlsAddr,
 		Mode:          mode,
 		DataDir:       dataDir,
 		WWWRoot:       wwwRoot,
