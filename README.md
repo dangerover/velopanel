@@ -7,9 +7,10 @@
 ## Key Features
 
 - **Single-Binary Go Architecture:** ~7 MB static binary with embedded frontend assets, systemd integration, and near-zero memory footprint.
-- **Dual Web Server Engine (Nginx + LiteSpeed Enterprise):**
-  - **Nginx + PHP-FPM** (open-source, high-speed default)
-  - **LiteSpeed Web Server Enterprise (Paid License / 15-Day Official Trial):** One-click non-interactive installer, serial license management (`lshttpd -r` / `-V` / `-m`), **100% Apache `.htaccess` compatibility**, **LSPHP (LSAPI)**, **LSCache**, **HTTP/3 QUIC**, and one-click switching between Nginx and LiteSpeed Enterprise.
+- **Triple Web Server Engine (Nginx + OpenLiteSpeed + LiteSpeed Enterprise):**
+  - **Nginx + PHP-FPM** (open-source, ultra-lightweight default)
+  - **OpenLiteSpeed (Free / Open-Source):** Isolated side-by-side install (`/usr/local/ols`, WebAdmin `:7081`), free **LSCache**, **HTTP/3 QUIC**, **LSPHP (LSAPI)**, `.htaccess` rewrite support, and zero license required.
+  - **LiteSpeed Web Server Enterprise (Paid License / 15-Day Official Trial):** One-click non-interactive installer, serial license management (`lshttpd -r` / `-V` / `-m`), **100% Apache `.htaccess` compatibility**, **LSPHP**, **LSCache**, **HTTP/3 QUIC**, WebAdmin `:7080`, and one-click switching between all three web engines.
 - **Multi-PHP (7.4, 8.1, 8.2, 8.3, 8.4):** Switch any site's PHP version on the fly and tune per-version `php.ini` limits (`memory_limit`, `upload_max_filesize`, `post_max_size`, `max_execution_time`, `max_input_vars`, `display_errors`).
 - **AutoSSL (Daily Automated Let's Encrypt):** Runs daily on a configurable schedule (`03:15` default) with `certbot.timer` + automatic LiteSpeed/Nginx reload hooks. Automatically renews expiring certificates and issues free HTTPS + Force-HTTPS once a domain's DNS `A` record points to the server.
 - **Multi-Tenant Customer Panel (RBAC):** Separate **Root/Admin (WHM)** and **Site Customer (cPanel)** views on the same login URL. Grant 8 granular per-site permissions (`Files`, `Databases`, `FTP`, `Crons (www-data only)`, `SSL`, `PHP`, `Logs`, optional `VHost Config`) enforced server-side on every API route.
@@ -46,10 +47,10 @@ After installation completes:
 - **FTP / FTPS (FileZilla / WinSCP):** `<SERVER_IP>:21`
 - **Initial Admin Credentials:** Printed at the end of installation and saved to `/var/lib/velopanel/initial-credentials.txt`.
 
-### Activating LiteSpeed Enterprise (Optional)
+### Switching to OpenLiteSpeed or LiteSpeed Enterprise
 1. Log in to VeloPanel as `admin` and open **Web Sunucusu / LiteSpeed** from the sidebar.
-2. Enter your paid **LiteSpeed Enterprise Serial Key** (or click **15-Day Trial** to evaluate), set a WebAdmin password, and click install.
-3. Once installed, switch the active web engine from **Nginx + PHP-FPM** to **LiteSpeed Enterprise** with one click. All existing sites and phpMyAdmin are synced automatically.
+2. **OpenLiteSpeed (Free):** Click **Install OpenLiteSpeed** (isolated in `/usr/local/ols`, WebAdmin `:7081`), then switch to OpenLiteSpeed with one click.
+3. **LiteSpeed Enterprise (Paid / 15-Day Trial):** Enter your Enterprise Serial Key (or click **15-Day Trial**), set a WebAdmin password (`:7080`), and switch engines with one click. All existing sites, SSL certificates, and phpMyAdmin (`:8081`) sync automatically across all three engines.
 
 ---
 
@@ -69,11 +70,12 @@ Open `http://localhost:8080` and sign in with `admin` / `admin1234`.
 
 | Port | Protocol | Service |
 | --- | --- | --- |
-| `80` / `443` | TCP | HTTP / HTTPS (Nginx & LiteSpeed Enterprise) |
-| `443` | UDP | HTTP/3 QUIC (LiteSpeed Enterprise) |
+| `80` / `443` | TCP | HTTP / HTTPS (Nginx, OpenLiteSpeed & LiteSpeed Enterprise) |
+| `443` | UDP | HTTP/3 QUIC (OpenLiteSpeed & LiteSpeed Enterprise) |
 | `8080` | TCP | VeloPanel Web UI & API |
 | `8081` | TCP | phpMyAdmin |
 | `7080` | TCP | LiteSpeed Enterprise WebAdmin Console |
+| `7081` | TCP | OpenLiteSpeed WebAdmin Console |
 | `21` | TCP | Pure-FTPd (FTP / Explicit FTPS) |
 | `30000–30500` | TCP | Pure-FTPd Passive Port Range |
 

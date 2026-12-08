@@ -25,9 +25,10 @@ const (
 func (d *LinuxDriver) SetActiveEngine(engine string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if engine == "litespeed" {
-		d.activeEngine = "litespeed"
-	} else {
+	switch engine {
+	case "litespeed", "openlitespeed":
+		d.activeEngine = engine
+	default:
 		d.activeEngine = "nginx"
 	}
 }
@@ -50,13 +51,11 @@ func (d *LinuxDriver) isLiteSpeedActive() bool {
 	if !d.isLiteSpeedInstalled() {
 		return false
 	}
-	if out, err := runCmd(3*time.Second, lswsCtrl, "status"); err == nil && strings.Contains(strings.ToLower(out), "running") {
-		return true
+	exe := readLSHTTPDExePath()
+	if exe != "" {
+		return strings.HasPrefix(exe, "/usr/local/lsws/")
 	}
 	if out, err := runCmd(3*time.Second, "systemctl", "is-active", "lshttpd"); err == nil && strings.TrimSpace(out) == "active" {
-		return true
-	}
-	if out, err := runCmd(3*time.Second, "systemctl", "is-active", "lsws"); err == nil && strings.TrimSpace(out) == "active" {
 		return true
 	}
 	return false
@@ -513,6 +512,18 @@ func (d *LinuxDriver) SaveLiteSpeedVHostConfig(domain, content string) error {
 	return nil
 }
 
+func (d *LinuxDriver) stopAllWebEngines() {
+	_, _ = runCmd(15*time.Second, "systemctl", "stop", "nginx")
+	_, _ = runCmd(10*time.Second, "systemctl", "disable", "nginx")
+	_, _ = runCmd(15*time.Second, "systemctl", "stop", "lshttpd")
+	_, _ = runCmd(10*time.Second, "systemctl", "disable", "lshttpd")
+	_, _ = runCmd(10*time.Second, lswsCtrl, "stop")
+	_, _ = runCmd(15*time.Second, "systemctl", "stop", "openlitespeed")
+	_, _ = runCmd(10*time.Second, "systemctl", "disable", "openlitespeed")
+	_, _ = runCmd(10*time.Second, olsCtrl, "stop")
+	time.Sleep(500 * time.Millisecond)
+}
+
 func (d *LinuxDriver) SwitchWebEngine(engine string, sites []store.Site) error {
 	switch engine {
 	case "litespeed":
@@ -522,29 +533,39 @@ func (d *LinuxDriver) SwitchWebEngine(engine string, sites []store.Site) error {
 		if err := d.configureLiteSpeedIntegration(); err != nil {
 			return err
 		}
-		// Sync every site into LiteSpeed vhost configs
 		for i := range sites {
 			if err := d.writeLiteSpeedVHost(&sites[i], false); err != nil {
 				return err
 			}
 		}
-		// Stop Nginx to free ports 80/443/8081
-		_, _ = runCmd(20*time.Second, "systemctl", "stop", "nginx")
-		_, _ = runCmd(10*time.Second, "systemctl", "disable", "nginx")
-		// Stop any unmanaged lsws instance then start cleanly via systemd
-		_, _ = runCmd(15*time.Second, lswsCtrl, "stop")
+		d.stopAllWebEngines()
 		if _, err := runCmd(25*time.Second, "systemctl", "enable", "--now", "lshttpd"); err != nil {
 			if _, err2 := runCmd(25*time.Second, lswsCtrl, "start"); err2 != nil {
-				// Rollback back to Nginx
 				_, _ = runCmd(20*time.Second, "systemctl", "enable", "--now", "nginx")
-				return fmt.Errorf("LiteSpeed baslatilamadi (Nginx geri acildi): %w", err2)
+				return fmt.Errorf("LiteSpeed Enterprise baslatilamadi (Nginx geri acildi): %w", err2)
 			}
 		}
 		d.SetActiveEngine("litespeed")
 		return nil
 
+	case "openlitespeed":
+		if !d.isOpenLiteSpeedInstalled() {
+			return errors.New("Once OpenLiteSpeed kurulumunu tamamlayin")
+		}
+		if err := d.SyncOpenLiteSpeedSites(sites, false); err != nil {
+			return err
+		}
+		d.stopAllWebEngines()
+		if _, err := runCmd(25*time.Second, "systemctl", "enable", "--now", "openlitespeed"); err != nil {
+			if _, err2 := runCmd(25*time.Second, olsCtrl, "start"); err2 != nil {
+				_, _ = runCmd(20*time.Second, "systemctl", "enable", "--now", "nginx")
+				return fmt.Errorf("OpenLiteSpeed baslatilamadi (Nginx geri acildi): %w", err2)
+			}
+		}
+		d.SetActiveEngine("openlitespeed")
+		return nil
+
 	case "nginx":
-		// Sync all sites into Nginx configs first
 		for i := range sites {
 			cfg := RenderNginxConfig(&sites[i])
 			_ = os.WriteFile(d.nginxAvailPath(sites[i].Domain), []byte(cfg), 0644)
@@ -556,11 +577,7 @@ func (d *LinuxDriver) SwitchWebEngine(engine string, sites []store.Site) error {
 		if _, err := runCmd(15*time.Second, "nginx", "-t"); err != nil {
 			return fmt.Errorf("Nginx yapilandirma dogrulamasi basarisiz: %w", err)
 		}
-		// Stop LiteSpeed
-		_, _ = runCmd(20*time.Second, "systemctl", "stop", "lsws")
-		_, _ = runCmd(10*time.Second, lswsCtrl, "stop")
-		_, _ = runCmd(10*time.Second, "systemctl", "disable", "lsws")
-		// Start Nginx
+		d.stopAllWebEngines()
 		if _, err := runCmd(20*time.Second, "systemctl", "enable", "--now", "nginx"); err != nil {
 			return err
 		}

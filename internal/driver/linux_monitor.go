@@ -206,6 +206,8 @@ func classifySoftware(comm, args string) (key, label, category string) {
 	c := strings.ToLower(comm)
 	a := strings.ToLower(args)
 	switch {
+	case strings.Contains(c, "openlitespeed") || strings.Contains(a, "/usr/local/ols/"):
+		return "openlitespeed", "OpenLiteSpeed (Free)", "web"
 	case strings.Contains(c, "litespeed") || strings.Contains(c, "lshttpd") || strings.Contains(c, "lscgid"):
 		return "litespeed", "LiteSpeed Enterprise", "web"
 	case strings.HasPrefix(c, "lsphp") || strings.Contains(a, "/lsphp"):

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react'
 import {
   Flame,
   Zap,
+  Wind,
   KeyRound,
   CheckCircle2,
   ShieldCheck,
@@ -16,7 +17,7 @@ import {
   MoveRight,
 } from 'lucide-react'
 import { api } from '../api'
-import type { LiteSpeedStatus } from '../types'
+import type { LiteSpeedStatus, OpenLiteSpeedStatus } from '../types'
 
 interface Props {
   notify: (msg: string, type?: 'ok' | 'err') => void
@@ -24,16 +25,22 @@ interface Props {
 
 export function LiteSpeedView({ notify }: Props) {
   const [status, setStatus] = useState<LiteSpeedStatus | null>(null)
+  const [ols, setOls] = useState<OpenLiteSpeedStatus | null>(null)
   const [loading, setLoading] = useState(true)
   const [switching, setSwitching] = useState(false)
 
-  // Install form
+  // Enterprise Install form
   const [installSerial, setInstallSerial] = useState('')
   const [adminPass, setAdminPass] = useState('')
   const [installLSPHP, setInstallLSPHP] = useState(true)
   const [startingInstall, setStartingInstall] = useState(false)
 
-  // License management
+  // OpenLiteSpeed Install form
+  const [olsAdminPass, setOlsAdminPass] = useState('')
+  const [olsInstallLSPHP, setOlsInstallLSPHP] = useState(true)
+  const [startingOls, setStartingOls] = useState(false)
+
+  // Enterprise License management
   const [newSerial, setNewSerial] = useState('')
   const [licenseBusy, setLicenseBusy] = useState(false)
   const [cliOutput, setCliOutput] = useState('')
@@ -42,6 +49,7 @@ export function LiteSpeedView({ notify }: Props) {
     try {
       const res = await api.litespeedStatus()
       setStatus(res.litespeed)
+      setOls(res.openlitespeed)
     } catch (e: any) {
       notify(e.message, 'err')
     } finally {
@@ -53,19 +61,23 @@ export function LiteSpeedView({ notify }: Props) {
     load()
   }, [])
 
-  // Auto-poll while installation is running
   useEffect(() => {
-    if (!status?.install_running) return
+    if (!status?.install_running && !ols?.install_running) return
     const id = setInterval(load, 3000)
     return () => clearInterval(id)
-  }, [status?.install_running])
+  }, [status?.install_running, ols?.install_running])
 
-  const switchEngine = async (engine: 'nginx' | 'litespeed') => {
+  const switchEngine = async (engine: 'nginx' | 'openlitespeed' | 'litespeed') => {
     if (status?.web_engine === engine) return
-    const label = engine === 'litespeed' ? 'LiteSpeed Enterprise' : 'Nginx + PHP-FPM'
+    const labels = {
+      nginx: 'Nginx + PHP-FPM',
+      openlitespeed: 'OpenLiteSpeed (Ücretsiz)',
+      litespeed: 'LiteSpeed Enterprise',
+    }
+    const label = labels[engine]
     if (
       !window.confirm(
-        `Aktif web sunucusunu "${label}" olarak değiştirmek istiyor musunuz?\n\nTüm mevcut sitelerinizin yapılandırması otomatik senkronize edilecek ve 80/443 portları yeni motora devredilecektir.`,
+        `Aktif web sunucusunu "${label}" olarak değiştirmek istiyor musunuz?\n\nTüm mevcut siteleriniz ve phpMyAdmin otomatik senkronize edilecek ve 80/443/8081 portları yeni motora devredilecektir.`,
       )
     ) {
       return
@@ -82,7 +94,7 @@ export function LiteSpeedView({ notify }: Props) {
     }
   }
 
-  const startInstall = async (e: React.FormEvent) => {
+  const startInstallEnterprise = async (e: React.FormEvent) => {
     e.preventDefault()
     setStartingInstall(true)
     try {
@@ -97,6 +109,23 @@ export function LiteSpeedView({ notify }: Props) {
       notify(err.message, 'err')
     } finally {
       setStartingInstall(false)
+    }
+  }
+
+  const startInstallOLS = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setStartingOls(true)
+    try {
+      await api.installOpenLiteSpeed({
+        admin_password: olsAdminPass,
+        install_lsphp: olsInstallLSPHP,
+      })
+      notify('OpenLiteSpeed kurulumu arka planda başlatıldı!')
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setStartingOls(false)
     }
   }
 
@@ -124,7 +153,7 @@ export function LiteSpeedView({ notify }: Props) {
     try {
       const res = await api.verifyLiteSpeedLicense()
       setCliOutput(res.output || 'Lisans doğrulandı.')
-      notify('Lisans sunucusu ile doğrulama tamamlandı')
+      notify('Lisans doğrulama tamamlandı')
       await load()
     } catch (err: any) {
       setCliOutput(err.message)
@@ -135,17 +164,13 @@ export function LiteSpeedView({ notify }: Props) {
   }
 
   const migrateLicense = async () => {
-    if (
-      !window.confirm(
-        'LiteSpeed Enterprise lisansını başka sunucuya taşımak için serbest bırakmak (lshttpd -m) istiyor musunuz?',
-      )
-    ) {
+    if (!window.confirm('LiteSpeed Enterprise lisansını başka sunucuya taşımak için serbest bırakmak istiyor musunuz?')) {
       return
     }
     setLicenseBusy(true)
     try {
       const res = await api.migrateLiteSpeedLicense()
-      setCliOutput(res.output || 'Lisans taşıma işlemi tamamlandı.')
+      setCliOutput(res.output || 'Lisans taşıma tamamlandı.')
       notify('Lisans taşıma komutu çalıştırıldı')
       await load()
     } catch (err: any) {
@@ -156,10 +181,20 @@ export function LiteSpeedView({ notify }: Props) {
     }
   }
 
-  const control = async (action: 'start' | 'stop' | 'restart' | 'reload') => {
+  const controlLS = async (action: 'start' | 'stop' | 'restart' | 'reload') => {
     try {
       await api.controlLiteSpeed(action)
-      notify(`LiteSpeed ${action} komutu uygulandı`)
+      notify(`LiteSpeed Enterprise ${action} uygulandı`)
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const controlOLS = async (action: 'start' | 'stop' | 'restart' | 'reload') => {
+    try {
+      await api.controlOpenLiteSpeed(action)
+      notify(`OpenLiteSpeed ${action} uygulandı`)
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -177,23 +212,24 @@ export function LiteSpeedView({ notify }: Props) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            <Flame className="w-5 h-5 text-amber-400" /> Web Sunucusu & LiteSpeed Enterprise
+            <Flame className="w-5 h-5 text-amber-400" /> Web Sunucusu Motorları (Nginx • OpenLiteSpeed • Enterprise)
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Nginx + PHP-FPM ile ücretli LiteSpeed Web Server Enterprise (LSWS + LSPHP + LSCache + HTTP/3) arasında tek tıkla geçiş yapın
+            Nginx + PHP-FPM, ücretsiz OpenLiteSpeed ve ücretli LiteSpeed Enterprise arasında tek tıkla geçiş yapın
           </p>
         </div>
         <button
           onClick={load}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-slate-200 border border-[#24334d]"
         >
-          <RefreshCw className={`w-3.5 h-3.5 ${status.install_running ? 'animate-spin' : ''}`} /> Durumu Yenile
+          <RefreshCw className={`w-3.5 h-3.5 ${status.install_running || ols?.install_running ? 'animate-spin' : ''}`} />{' '}
+          Durumu Yenile
         </button>
       </div>
 
-      {/* Engine Comparison & Switcher */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {/* Nginx Card */}
+      {/* 3-Engine Switcher Cards */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* 1. Nginx */}
         <div
           className={`rounded-2xl p-5 border transition flex flex-col justify-between gap-4 ${
             status.web_engine === 'nginx'
@@ -202,31 +238,31 @@ export function LiteSpeedView({ notify }: Props) {
           }`}
         >
           <div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center shrink-0">
                   <Zap className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white">Nginx + PHP-FPM</h3>
-                  <div className="text-xs text-slate-400">Açık Kaynak • Ultra Hafif</div>
+                  <h3 className="text-sm font-bold text-white">Nginx + PHP-FPM</h3>
+                  <div className="text-[11px] text-slate-400">Açık Kaynak • Ultra Hafif</div>
                 </div>
               </div>
               {status.web_engine === 'nginx' && (
-                <span className="px-2.5 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-semibold">
-                  Aktif Motor
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold">
+                  Aktif
                 </span>
               )}
             </div>
             <ul className="mt-4 space-y-1.5 text-xs text-slate-300">
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> PHP 7.4, 8.1, 8.2, 8.3, 8.4 FPM desteği
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> PHP 7.4–8.4 FPM desteği
               </li>
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Ücretsiz, lisans gerektirmez, minimum RAM
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> Ücretsiz, minimum RAM
               </li>
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" /> Laravel, WordPress ve özel PHP için yüksek hız
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> Laravel & özel PHP için ideal
               </li>
             </ul>
           </div>
@@ -237,11 +273,69 @@ export function LiteSpeedView({ notify }: Props) {
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold transition disabled:opacity-50 bg-[#161f30] hover:bg-emerald-500 hover:text-slate-950 text-slate-200 border border-[#24334d]"
           >
             <ArrowRightLeft className="w-3.5 h-3.5" />
-            {status.web_engine === 'nginx' ? 'Şu An Aktif' : switching ? 'Geçiş Yapılıyor...' : "Nginx'e Geç"}
+            {status.web_engine === 'nginx' ? 'Şu An Aktif' : switching ? 'Geçiliyor...' : "Nginx'e Geç"}
           </button>
         </div>
 
-        {/* LiteSpeed Enterprise Card */}
+        {/* 2. OpenLiteSpeed (Free) */}
+        <div
+          className={`rounded-2xl p-5 border transition flex flex-col justify-between gap-4 ${
+            status.web_engine === 'openlitespeed'
+              ? 'bg-cyan-500/10 border-cyan-500/50 shadow-lg shadow-cyan-500/10'
+              : 'bg-[#0f1623] border-[#1e2b45]'
+          }`}
+        >
+          <div>
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5">
+                <div className="w-10 h-10 rounded-xl bg-cyan-500/15 text-cyan-400 flex items-center justify-center shrink-0">
+                  <Wind className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-white">OpenLiteSpeed</h3>
+                  <div className="text-[11px] text-cyan-300/90">Ücretsiz • Açık Kaynak • Lisanssız</div>
+                </div>
+              </div>
+              {status.web_engine === 'openlitespeed' ? (
+                <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[11px] font-semibold">
+                  Aktif
+                </span>
+              ) : (
+                <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[11px]">
+                  {ols?.installed ? 'Kurulu' : 'Kurulu Değil'}
+                </span>
+              )}
+            </div>
+            <ul className="mt-4 space-y-1.5 text-xs text-slate-300">
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" /> Ücretsiz <b>LSCache</b> + <b>HTTP/3 QUIC</b>
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" /> Yüksek hızlı <b>LSAPI / LSPHP</b> (8.1–8.4)
+              </li>
+              <li className="flex items-center gap-2">
+                <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" /> Rewrite <code className="text-cyan-300">.htaccess</code> desteği + WebAdmin :7081
+              </li>
+            </ul>
+          </div>
+
+          <button
+            disabled={!ols?.installed || status.web_engine === 'openlitespeed' || switching}
+            onClick={() => switchEngine('openlitespeed')}
+            className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold transition disabled:opacity-45 bg-cyan-500 hover:bg-cyan-400 text-slate-950"
+          >
+            <ArrowRightLeft className="w-3.5 h-3.5" />
+            {status.web_engine === 'openlitespeed'
+              ? 'Şu An Aktif'
+              : !ols?.installed
+                ? 'Önce Aşağıdan Kurun'
+                : switching
+                  ? 'Geçiliyor...'
+                  : "OpenLiteSpeed'e Geç"}
+          </button>
+        </div>
+
+        {/* 3. LiteSpeed Enterprise */}
         <div
           className={`rounded-2xl p-5 border transition flex flex-col justify-between gap-4 ${
             status.web_engine === 'litespeed'
@@ -250,35 +344,35 @@ export function LiteSpeedView({ notify }: Props) {
           }`}
         >
           <div>
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <div className="flex items-center gap-2.5">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 text-amber-400 flex items-center justify-center shrink-0">
                   <Flame className="w-5 h-5" />
                 </div>
                 <div>
-                  <h3 className="text-base font-bold text-white">LiteSpeed Enterprise (LSWS)</h3>
-                  <div className="text-xs text-amber-300/90">Ücretli Enterprise / 15 Gün Trial</div>
+                  <h3 className="text-sm font-bold text-white">LiteSpeed Enterprise</h3>
+                  <div className="text-[11px] text-amber-300/90">Ücretli Lisans / 15 Gün Trial</div>
                 </div>
               </div>
               {status.web_engine === 'litespeed' ? (
-                <span className="px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-semibold">
-                  Aktif Motor
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-semibold">
+                  Aktif
                 </span>
               ) : (
-                <span className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 text-xs font-medium">
-                  {status.installed ? 'Kurulu (Hazır)' : 'Kurulu Değil'}
+                <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[11px]">
+                  {status.installed ? 'Kurulu' : 'Kurulu Değil'}
                 </span>
               )}
             </div>
             <ul className="mt-4 space-y-1.5 text-xs text-slate-300">
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400" /> %100 cPanel / Apache <code className="text-amber-300">.htaccess</code> uyumluluğu (yeniden başlatmasız)
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" /> %100 cPanel/Apache <code className="text-amber-300">.htaccess</code> uyumu
               </li>
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400" /> Yerleşik <b>LSCache</b> (WordPress/WooCommerce) + <b>HTTP/3 QUIC</b>
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" /> Kurumsal <b>LSCache</b> + <b>HTTP/3</b> + ModSecurity
               </li>
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400" /> Yüksek hızlı <b>LSAPI / LSPHP</b> (7.4–8.4) + Enterprise DDoS koruması
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" /> Lisans yönetimi (`-r/-V/-m`) + WebAdmin :7080
               </li>
             </ul>
           </div>
@@ -292,15 +386,132 @@ export function LiteSpeedView({ notify }: Props) {
             {status.web_engine === 'litespeed'
               ? 'Şu An Aktif'
               : !status.installed
-                ? 'Önce Aşağıdan Kurulum Yapın'
+                ? 'Önce Aşağıdan Kurun'
                 : switching
-                  ? 'Geçiş Yapılıyor...'
+                  ? 'Geçiliyor...'
                   : "LiteSpeed Enterprise'a Geç"}
           </button>
         </div>
       </div>
 
-      {/* Installer Panel (when not installed OR install is running) */}
+      {/* OpenLiteSpeed Install / Management Card */}
+      {ols && (
+        <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <Wind className="w-4 h-4 text-cyan-400" /> OpenLiteSpeed (Ücretsiz) Yönetimi
+              </h3>
+              <p className="text-xs text-slate-400 mt-0.5">
+                {ols.installed
+                  ? `${ols.version || 'OpenLiteSpeed'} • İzole /usr/local/ols kurulumu • Lisans gerektirmez`
+                  : 'LiteSpeed Enterprise kurulumunu etkilemeden /usr/local/ols dizinine izole kurulur.'}
+              </p>
+            </div>
+            {ols.installed && (
+              <div className="flex items-center gap-2">
+                <span
+                  className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
+                    ols.active ? 'bg-cyan-500/15 text-cyan-300' : 'bg-slate-800 text-slate-400'
+                  }`}
+                >
+                  {ols.active ? 'Çalışıyor' : 'Hazır (Durduruldu)'}
+                </span>
+                <a
+                  href={`https://${webAdminHost}:${ols.webadmin_port || 7081}`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-semibold text-cyan-300 border border-[#24334d]"
+                >
+                  OLS WebAdmin (:{ols.webadmin_port || 7081}) <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+              </div>
+            )}
+          </div>
+
+          {!ols.installed && !ols.install_running && (
+            <form onSubmit={startInstallOLS} className="flex flex-wrap items-end gap-3">
+              <div className="flex-1 min-w-[220px]">
+                <label className="block text-xs text-slate-400 mb-1.5">OLS WebAdmin Şifresi (Port 7081, kullanıcı: admin)</label>
+                <input
+                  type="password"
+                  required
+                  minLength={6}
+                  value={olsAdminPass}
+                  onChange={(e) => setOlsAdminPass(e.target.value)}
+                  placeholder="En az 6 karakter"
+                  className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                />
+              </div>
+              <label className="inline-flex items-center gap-2 text-xs text-slate-300 pb-2.5 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={olsInstallLSPHP}
+                  onChange={(e) => setOlsInstallLSPHP(e.target.checked)}
+                  className="rounded border-slate-600 bg-slate-900 text-cyan-500"
+                />
+                LSPHP paketlerini kontrol et/kur
+              </label>
+              <button
+                type="submit"
+                disabled={startingOls}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs"
+              >
+                <Download className="w-4 h-4" /> {startingOls ? 'Başlatılıyor...' : 'OpenLiteSpeed Kur'}
+              </button>
+            </form>
+          )}
+
+          {ols.installed && (
+            <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1a253b]">
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => controlOLS('start')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-semibold"
+                >
+                  <Play className="w-3.5 h-3.5" /> Başlat
+                </button>
+                <button
+                  onClick={() => controlOLS('reload')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 text-cyan-300 text-xs font-semibold"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Reload
+                </button>
+                <button
+                  onClick={() => controlOLS('restart')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-300 text-xs font-semibold"
+                >
+                  <RotateCw className="w-3.5 h-3.5" /> Yeniden Başlat
+                </button>
+                <button
+                  onClick={() => controlOLS('stop')}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-300 text-xs font-semibold"
+                >
+                  <Square className="w-3.5 h-3.5" /> Durdur
+                </button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {(ols.lsphp_versions || []).map((v) => (
+                  <span
+                    key={v}
+                    className="px-2 py-0.5 rounded bg-indigo-500/15 border border-indigo-500/25 text-indigo-300 text-[11px] font-mono"
+                  >
+                    lsphp{v.replace('.', '')}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {(ols.install_running || ols.install_log) && (
+            <pre className="p-3.5 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] max-h-56 overflow-auto whitespace-pre-wrap">
+              {ols.install_log || 'Kurulum başlatılıyor...'}
+            </pre>
+          )}
+        </div>
+      )}
+
+      {/* Enterprise Installer Panel */}
       {(!status.installed || status.install_running) && (
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-5">
           <div>
@@ -308,15 +519,15 @@ export function LiteSpeedView({ notify }: Props) {
               <Download className="w-4 h-4 text-amber-400" /> LiteSpeed Web Server Enterprise Kurulumu
             </h3>
             <p className="text-xs text-slate-400 mt-1">
-              Ücretli Enterprise lisans anahtarınızı girebilir veya test etmek için resmi 15 günlük ücretsiz Enterprise Trial (<code className="text-amber-300">TRIAL</code>) ile kurulum yapabilirsiniz. Kurulum sırasında mevcut Nginx siteleriniz etkilenmez.
+              Ücretli Enterprise lisans anahtarınızı girebilir veya 15 günlük ücretsiz Enterprise Trial (<code className="text-amber-300">TRIAL</code>) ile kurulum yapabilirsiniz.
             </p>
           </div>
 
           {!status.install_running && (
-            <form onSubmit={startInstall} className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <form onSubmit={startInstallEnterprise} className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  LiteSpeed Enterprise Lisans Anahtarı (Serial Key)
+                  Enterprise Lisans Anahtarı (Serial Key)
                 </label>
                 <div className="flex gap-2">
                   <input
@@ -338,7 +549,7 @@ export function LiteSpeedView({ notify }: Props) {
 
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  WebAdmin Konsol Şifresi (Port 7080, kullanıcı: admin)
+                  WebAdmin Şifresi (Port 7080, kullanıcı: admin)
                 </label>
                 <input
                   type="password"
@@ -346,7 +557,7 @@ export function LiteSpeedView({ notify }: Props) {
                   minLength={6}
                   value={adminPass}
                   onChange={(e) => setAdminPass(e.target.value)}
-                  placeholder="En az 6 karakter güçlü şifre"
+                  placeholder="En az 6 karakter"
                   className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                 />
               </div>
@@ -359,7 +570,7 @@ export function LiteSpeedView({ notify }: Props) {
                     onChange={(e) => setInstallLSPHP(e.target.checked)}
                     className="rounded border-slate-600 bg-slate-900 text-amber-500"
                   />
-                  Resmi LiteSpeed reposundan LSPHP 7.4, 8.1, 8.2, 8.3 ve 8.4 paketlerini otomatik kur
+                  Resmi LiteSpeed reposundan LSPHP paketlerini kur
                 </label>
 
                 <button
@@ -368,7 +579,7 @@ export function LiteSpeedView({ notify }: Props) {
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition"
                 >
                   <Flame className="w-4 h-4" />
-                  {startingInstall ? 'Başlatılıyor...' : 'LiteSpeed Enterprise Kurulumunu Başlat'}
+                  {startingInstall ? 'Başlatılıyor...' : 'LiteSpeed Enterprise Kur'}
                 </button>
               </div>
             </form>
@@ -376,14 +587,12 @@ export function LiteSpeedView({ notify }: Props) {
 
           {(status.install_running || status.install_log) && (
             <div className="space-y-2">
-              <div className="flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-2 font-semibold text-amber-300">
-                  <Terminal className="w-4 h-4" />
-                  {status.install_running ? 'Kurulum devam ediyor (otomatik güncellenir)...' : 'Son Kurulum Çıktısı'}
-                </span>
+              <div className="text-xs font-semibold text-amber-300 flex items-center gap-2">
+                <Terminal className="w-4 h-4" />
+                {status.install_running ? 'Kurulum devam ediyor...' : 'Son Kurulum Çıktısı'}
               </div>
-              <pre className="p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] leading-relaxed max-h-72 overflow-auto whitespace-pre-wrap">
-                {status.install_log || 'Kurulum başlatılıyor...'}
+              <pre className="p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] max-h-64 overflow-auto whitespace-pre-wrap">
+                {status.install_log || 'Başlatılıyor...'}
               </pre>
             </div>
           )}
@@ -393,7 +602,6 @@ export function LiteSpeedView({ notify }: Props) {
       {/* Installed Enterprise License & Service Control */}
       {status.installed && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          {/* License Management */}
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-5">
             <div className="flex items-start justify-between gap-3">
               <div>
@@ -424,7 +632,7 @@ export function LiteSpeedView({ notify }: Props) {
 
             <form onSubmit={applyLicense} className="space-y-3">
               <label className="block text-xs font-medium text-slate-400">
-                Yeni Ücretli Enterprise Lisans Anahtarı Uygula / Yükselt (<code className="text-amber-300">lshttpd -r</code>)
+                Ücretli Enterprise Lisans Anahtarı Uygula / Yükselt (<code className="text-amber-300">lshttpd -r</code>)
               </label>
               <div className="flex gap-2">
                 <input
@@ -458,7 +666,7 @@ export function LiteSpeedView({ notify }: Props) {
                 disabled={licenseBusy}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-xs font-medium text-rose-300"
               >
-                <MoveRight className="w-3.5 h-3.5" /> Lisansı Taşı / Serbest Bırak (-m)
+                <MoveRight className="w-3.5 h-3.5" /> Lisansı Taşı (-m)
               </button>
             </div>
 
@@ -469,10 +677,9 @@ export function LiteSpeedView({ notify }: Props) {
             )}
           </div>
 
-          {/* Service Control, LSPHP & WebAdmin */}
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-5">
             <div className="flex items-center justify-between">
-              <h3 className="text-base font-bold text-white">Servis & LSPHP Durumu</h3>
+              <h3 className="text-base font-bold text-white">Enterprise Servis & LSPHP</h3>
               <span
                 className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
                   status.active ? 'bg-emerald-500/15 text-emerald-300' : 'bg-slate-800 text-slate-400'
@@ -484,26 +691,26 @@ export function LiteSpeedView({ notify }: Props) {
 
             <div className="flex flex-wrap gap-2">
               <button
-                onClick={() => control('start')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold"
+                onClick={() => controlLS('start')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-semibold"
               >
                 <Play className="w-3.5 h-3.5" /> Başlat
               </button>
               <button
-                onClick={() => control('reload')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-xs font-semibold"
+                onClick={() => controlLS('reload')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 text-cyan-300 text-xs font-semibold"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Graceful Reload
               </button>
               <button
-                onClick={() => control('restart')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-xs font-semibold"
+                onClick={() => controlLS('restart')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 text-amber-300 text-xs font-semibold"
               >
                 <RotateCw className="w-3.5 h-3.5" /> Yeniden Başlat
               </button>
               <button
-                onClick={() => control('stop')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 text-xs font-semibold"
+                onClick={() => controlLS('stop')}
+                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-300 text-xs font-semibold"
               >
                 <Square className="w-3.5 h-3.5" /> Durdur
               </button>
@@ -512,24 +719,20 @@ export function LiteSpeedView({ notify }: Props) {
             <div className="space-y-2 pt-3 border-t border-[#1a253b]">
               <div className="text-xs font-medium text-slate-400">Kurulu LSPHP (LSAPI) Sürümleri</div>
               <div className="flex flex-wrap gap-2">
-                {(status.lsphp_versions || []).length === 0 ? (
-                  <span className="text-xs text-slate-500">Henüz LSPHP paketi tespit edilmedi</span>
-                ) : (
-                  status.lsphp_versions.map((v) => (
-                    <span
-                      key={v}
-                      className="px-2.5 py-1 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-mono font-semibold"
-                    >
-                      lsphp{v.replace('.', '')} (PHP {v})
-                    </span>
-                  ))
-                )}
+                {(status.lsphp_versions || []).map((v) => (
+                  <span
+                    key={v}
+                    className="px-2.5 py-1 rounded-lg bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 text-xs font-mono font-semibold"
+                  >
+                    lsphp{v.replace('.', '')} (PHP {v})
+                  </span>
+                ))}
               </div>
             </div>
 
             <div className="pt-3 border-t border-[#1a253b] flex items-center justify-between flex-wrap gap-3">
               <div>
-                <div className="text-xs font-semibold text-white">LiteSpeed WebAdmin Konsolu</div>
+                <div className="text-xs font-semibold text-white">Enterprise WebAdmin Konsolu</div>
                 <div className="text-[11px] text-slate-500">HTTP/3 QUIC (UDP 443) ve gelişmiş LSWS ayarları</div>
               </div>
               <a

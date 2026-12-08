@@ -11,7 +11,48 @@ func (s *Server) handleLiteSpeedStatus(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"litespeed": st})
+	ols, _ := s.driver.GetOpenLiteSpeedStatus()
+	writeJSON(w, http.StatusOK, map[string]any{
+		"litespeed":     st,
+		"openlitespeed": ols,
+	})
+}
+
+func (s *Server) handleOpenLiteSpeedInstall(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		AdminPassword string `json:"admin_password"`
+		InstallLSPHP  bool   `json:"install_lsphp"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "Gecersiz istek")
+		return
+	}
+	if err := s.driver.InstallOpenLiteSpeed(req.AdminPassword, req.InstallLSPHP); err != nil {
+		s.store.LogActivity("ols_install", "OpenLiteSpeed", "error", err.Error())
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.store.LogActivity("ols_install", "OpenLiteSpeed", "ok", "OpenLiteSpeed kurulumu baslatildi")
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"ok":      true,
+		"message": "OpenLiteSpeed kurulumu arka planda baslatildi",
+	})
+}
+
+func (s *Server) handleOpenLiteSpeedControl(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Action string `json:"action"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "Gecersiz istek")
+		return
+	}
+	if err := s.driver.ControlOpenLiteSpeed(req.Action); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.store.LogActivity("ols_"+req.Action, "openlitespeed", "ok", "OpenLiteSpeed servis islemi tamamlandi")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleLiteSpeedInstall(w http.ResponseWriter, r *http.Request) {
@@ -102,8 +143,8 @@ func (s *Server) handleSwitchWebEngine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	eng := strings.ToLower(strings.TrimSpace(req.Engine))
-	if eng != "nginx" && eng != "litespeed" {
-		writeError(w, http.StatusBadRequest, "Gecersiz web sunucu motoru (nginx veya litespeed)")
+	if eng != "nginx" && eng != "litespeed" && eng != "openlitespeed" {
+		writeError(w, http.StatusBadRequest, "Gecersiz web sunucu motoru (nginx, openlitespeed veya litespeed)")
 		return
 	}
 	sites := s.store.ListSites()

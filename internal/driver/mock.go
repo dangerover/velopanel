@@ -18,9 +18,12 @@ type MockDriver struct {
 	activeEngine string
 	lsInstalled  bool
 	lsActive     bool
+	olsInstalled bool
+	olsActive    bool
 	lsSerial     string
 	nginxConfs   map[string]string
 	lsConfs      map[string]string
+	olsConfs     map[string]string
 	phpInis      map[string]PHPIni
 	dbStats      map[string]DatabaseInfo
 }
@@ -42,8 +45,10 @@ func NewMockDriver(wwwRoot string) *MockDriver {
 		wwwRoot:      wwwRoot,
 		startTime:    time.Now(),
 		activeEngine: "nginx",
+		olsInstalled: true,
 		nginxConfs:   make(map[string]string),
 		lsConfs:      make(map[string]string),
+		olsConfs:     make(map[string]string),
 		phpInis:      inis,
 		dbStats:      make(map[string]DatabaseInfo),
 	}
@@ -267,9 +272,10 @@ func (m *MockDriver) GetDatabaseStats() (map[string]DatabaseInfo, error) {
 func (m *MockDriver) SetActiveEngine(engine string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if engine == "litespeed" {
-		m.activeEngine = "litespeed"
-	} else {
+	switch engine {
+	case "litespeed", "openlitespeed":
+		m.activeEngine = engine
+	default:
 		m.activeEngine = "nginx"
 	}
 }
@@ -355,16 +361,72 @@ func (m *MockDriver) ControlLiteSpeed(action string) error {
 func (m *MockDriver) SwitchWebEngine(engine string, sites []store.Site) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if engine == "litespeed" {
+	switch engine {
+	case "litespeed":
 		if !m.lsInstalled {
 			return fmt.Errorf("Once LiteSpeed Enterprise kurulumunu tamamlayin")
 		}
 		m.activeEngine = "litespeed"
 		m.lsActive = true
-	} else {
+		m.olsActive = false
+	case "openlitespeed":
+		if !m.olsInstalled {
+			return fmt.Errorf("Once OpenLiteSpeed kurulumunu tamamlayin")
+		}
+		m.activeEngine = "openlitespeed"
+		m.olsActive = true
+		m.lsActive = false
+	default:
 		m.activeEngine = "nginx"
 		m.lsActive = false
+		m.olsActive = false
 	}
+	return nil
+}
+
+func (m *MockDriver) GetOpenLiteSpeedStatus() (*OpenLiteSpeedStatus, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return &OpenLiteSpeedStatus{
+		Installed:     m.olsInstalled,
+		Active:        m.olsActive,
+		WebEngine:     m.activeEngine,
+		Version:       "LiteSpeed/1.9.5 Open (Demo)",
+		WebAdminPort:  7081,
+		QUICEnabled:   true,
+		LSPHPVersions: supportedPHPVersions,
+	}, nil
+}
+
+func (m *MockDriver) InstallOpenLiteSpeed(adminPass string, installLSPHP bool) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.olsInstalled = true
+	return nil
+}
+
+func (m *MockDriver) ControlOpenLiteSpeed(action string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.olsActive = action != "stop"
+	return nil
+}
+
+func (m *MockDriver) SyncOpenLiteSpeedSites(sites []store.Site, reload bool) error { return nil }
+
+func (m *MockDriver) GetOLSVHostConfig(domain string) (string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if c, ok := m.olsConfs[domain]; ok {
+		return c, nil
+	}
+	return "# Demo OpenLiteSpeed VHost for " + domain + "\n", nil
+}
+
+func (m *MockDriver) SaveOLSVHostConfig(domain, content string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.olsConfs[domain] = content
 	return nil
 }
 

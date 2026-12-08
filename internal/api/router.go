@@ -97,13 +97,15 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/databases/{id}/export", s.requireAuth(s.handleExportDatabase))
 	mux.HandleFunc("DELETE /api/databases/{id}", s.requireAuth(s.handleDeleteDatabase))
 
-	// Web Server Engine & LiteSpeed Enterprise (Admin only)
+	// Web Server Engine, OpenLiteSpeed & LiteSpeed Enterprise (Admin only)
 	mux.HandleFunc("GET /api/litespeed/status", s.requireAdmin(s.handleLiteSpeedStatus))
 	mux.HandleFunc("POST /api/litespeed/install", s.requireAdmin(s.handleLiteSpeedInstall))
 	mux.HandleFunc("POST /api/litespeed/license/apply", s.requireAdmin(s.handleLiteSpeedLicenseApply))
 	mux.HandleFunc("POST /api/litespeed/license/verify", s.requireAdmin(s.handleLiteSpeedLicenseVerify))
 	mux.HandleFunc("POST /api/litespeed/license/migrate", s.requireAdmin(s.handleLiteSpeedLicenseMigrate))
 	mux.HandleFunc("POST /api/litespeed/control", s.requireAdmin(s.handleLiteSpeedControl))
+	mux.HandleFunc("POST /api/openlitespeed/install", s.requireAdmin(s.handleOpenLiteSpeedInstall))
+	mux.HandleFunc("POST /api/openlitespeed/control", s.requireAdmin(s.handleOpenLiteSpeedControl))
 	mux.HandleFunc("POST /api/webserver/switch", s.requireAdmin(s.handleSwitchWebEngine))
 
 	// Cron Jobs (Scoped inside handler for site users; root user blocked for site users)

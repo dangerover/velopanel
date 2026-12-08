@@ -122,10 +122,16 @@ export function Dashboard({ onNavigate, notify }: Props) {
               className={`text-xs font-semibold px-2.5 py-0.5 rounded-full border transition ${
                 m.web_engine === 'litespeed'
                   ? 'bg-amber-500/15 text-amber-300 border-amber-500/35 hover:bg-amber-500/25'
-                  : 'bg-cyan-500/15 text-cyan-300 border-cyan-500/30 hover:bg-cyan-500/25'
+                  : m.web_engine === 'openlitespeed'
+                    ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/35 hover:bg-cyan-500/25'
+                    : 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/25'
               }`}
             >
-              {m.web_engine === 'litespeed' ? 'LiteSpeed Enterprise' : 'Nginx + PHP-FPM'}
+              {m.web_engine === 'litespeed'
+                ? 'LiteSpeed Enterprise'
+                : m.web_engine === 'openlitespeed'
+                  ? 'OpenLiteSpeed (Free)'
+                  : 'Nginx + PHP-FPM'}
             </button>
           </div>
           <p className="text-xs text-slate-400 mt-1 flex items-center gap-3 flex-wrap">

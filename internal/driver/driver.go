@@ -135,6 +135,18 @@ type SystemMetrics struct {
 	Services      []ServiceInfo `json:"services"`
 }
 
+type OpenLiteSpeedStatus struct {
+	Installed      bool     `json:"installed"`
+	Active         bool     `json:"active"`
+	WebEngine      string   `json:"web_engine"`
+	Version        string   `json:"version"`
+	WebAdminPort   int      `json:"webadmin_port"`
+	QUICEnabled    bool     `json:"quic_enabled"`
+	LSPHPVersions  []string `json:"lsphp_versions"`
+	InstallRunning bool     `json:"install_running"`
+	InstallLog     string   `json:"install_log"`
+}
+
 type LiteSpeedStatus struct {
 	Installed      bool     `json:"installed"`
 	Active         bool     `json:"active"`
@@ -246,6 +258,12 @@ type Driver interface {
 	SwitchWebEngine(engine string, sites []store.Site) error
 	GetLiteSpeedVHostConfig(domain string) (string, error)
 	SaveLiteSpeedVHostConfig(domain, content string) error
+	GetOpenLiteSpeedStatus() (*OpenLiteSpeedStatus, error)
+	InstallOpenLiteSpeed(adminPass string, installLSPHP bool) error
+	ControlOpenLiteSpeed(action string) error
+	SyncOpenLiteSpeedSites(sites []store.Site, reload bool) error
+	GetOLSVHostConfig(domain string) (string, error)
+	SaveOLSVHostConfig(domain, content string) error
 
 	// Cron Jobs
 	SyncCronJobs(jobs []store.CronJob) error

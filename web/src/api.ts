@@ -10,6 +10,7 @@ import type {
   LiteSpeedStatus,
   LiveMonitorReport,
   MetricsResponse,
+  OpenLiteSpeedStatus,
   PanelUser,
   PHPIni,
   PHPVersionInfo,
@@ -205,8 +206,16 @@ export const api = {
     }),
   phpMyAdminStatus: () => req<{ installed: boolean; port: number; path: string }>('/api/phpmyadmin/status'),
 
-  // LiteSpeed Enterprise & Web Engine
-  litespeedStatus: () => req<{ litespeed: LiteSpeedStatus }>('/api/litespeed/status'),
+  // LiteSpeed Enterprise, OpenLiteSpeed & Web Engine
+  litespeedStatus: () =>
+    req<{ litespeed: LiteSpeedStatus; openlitespeed: OpenLiteSpeedStatus }>('/api/litespeed/status'),
+  installOpenLiteSpeed: (payload: { admin_password: string; install_lsphp: boolean }) =>
+    req<{ ok: boolean; message: string }>('/api/openlitespeed/install', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  controlOpenLiteSpeed: (action: 'start' | 'stop' | 'restart' | 'reload') =>
+    req('/api/openlitespeed/control', { method: 'POST', body: JSON.stringify({ action }) }),
   installLiteSpeed: (payload: { serial: string; admin_password: string; install_lsphp: boolean }) =>
     req<{ ok: boolean; message: string }>('/api/litespeed/install', {
       method: 'POST',
@@ -223,8 +232,8 @@ export const api = {
     req<{ ok: boolean; output: string }>('/api/litespeed/license/migrate', { method: 'POST' }),
   controlLiteSpeed: (action: 'start' | 'stop' | 'restart' | 'reload') =>
     req('/api/litespeed/control', { method: 'POST', body: JSON.stringify({ action }) }),
-  switchWebEngine: (engine: 'nginx' | 'litespeed') =>
-    req<{ ok: boolean; web_engine: 'nginx' | 'litespeed' }>('/api/webserver/switch', {
+  switchWebEngine: (engine: 'nginx' | 'openlitespeed' | 'litespeed') =>
+    req<{ ok: boolean; web_engine: 'nginx' | 'openlitespeed' | 'litespeed' }>('/api/webserver/switch', {
       method: 'POST',
       body: JSON.stringify({ engine }),
     }),

@@ -135,6 +135,9 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if s.driver.GetActiveEngine() == "openlitespeed" {
+		_ = s.driver.SyncOpenLiteSpeedSites(s.store.ListSites(), true)
+	}
 	s.store.LogActivity("site_create", domain, "ok", fmt.Sprintf("Preset: %s, PHP %s", preset, phpVer))
 
 	resp := map[string]any{"site": site}
@@ -314,6 +317,9 @@ func (s *Server) handleUpdateSite(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if s.driver.GetActiveEngine() == "openlitespeed" {
+		_ = s.driver.SyncOpenLiteSpeedSites(s.store.ListSites(), true)
+	}
 	s.store.LogActivity("site_update", site.Domain, "ok", fmt.Sprintf("PHP %s, Preset: %s", site.PHPVersion, site.Preset))
 	writeJSON(w, http.StatusOK, map[string]any{"site": site})
 }
@@ -330,6 +336,9 @@ func (s *Server) handleDeleteSite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_ = s.store.DeleteSite(site.ID)
+	if s.driver.GetActiveEngine() == "openlitespeed" {
+		_ = s.driver.SyncOpenLiteSpeedSites(s.store.ListSites(), true)
+	}
 	_ = s.store.DeleteCronJobsBySite(site.ID)
 	_ = s.store.DeletePanelUsersBySite(site.ID)
 	_ = s.driver.SyncCronJobs(s.store.ListCronJobs(""))
@@ -363,6 +372,9 @@ func (s *Server) handleIssueSSL(w http.ResponseWriter, r *http.Request) {
 	site.SSLIssuer = res.Issuer
 	site.SSLExpiresAt = res.ExpiresAt
 	_ = s.store.UpsertSite(site)
+	if s.driver.GetActiveEngine() == "openlitespeed" {
+		_ = s.driver.SyncOpenLiteSpeedSites(s.store.ListSites(), true)
+	}
 	s.store.LogActivity("ssl_issue", site.Domain, "ok", "Let's Encrypt SSL aktif edildi")
 	writeJSON(w, http.StatusOK, map[string]any{"site": site, "ssl": res})
 }
@@ -413,9 +425,12 @@ func (s *Server) handleGetNginx(w http.ResponseWriter, r *http.Request) {
 	}
 	var cfg string
 	var err error
-	if engine == "litespeed" {
+	switch engine {
+	case "litespeed":
 		cfg, err = s.driver.GetLiteSpeedVHostConfig(site.Domain)
-	} else {
+	case "openlitespeed":
+		cfg, err = s.driver.GetOLSVHostConfig(site.Domain)
+	default:
 		cfg, err = s.driver.GetNginxConfig(site.Domain)
 	}
 	if err != nil {
@@ -444,9 +459,12 @@ func (s *Server) handleSaveNginx(w http.ResponseWriter, r *http.Request) {
 		engine = s.driver.GetActiveEngine()
 	}
 	var err error
-	if engine == "litespeed" {
+	switch engine {
+	case "litespeed":
 		err = s.driver.SaveLiteSpeedVHostConfig(site.Domain, req.Config)
-	} else {
+	case "openlitespeed":
+		err = s.driver.SaveOLSVHostConfig(site.Domain, req.Config)
+	default:
 		err = s.driver.SaveNginxConfig(site.Domain, req.Config)
 	}
 	if err != nil {

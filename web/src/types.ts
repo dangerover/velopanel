@@ -55,14 +55,26 @@ export interface SystemMetrics {
   disk_used_gb: number
   disk_percent: number
   mode: string
-  web_engine?: 'nginx' | 'litespeed'
+  web_engine?: 'nginx' | 'openlitespeed' | 'litespeed'
   services: ServiceInfo[]
+}
+
+export interface OpenLiteSpeedStatus {
+  installed: boolean
+  active: boolean
+  web_engine: 'nginx' | 'openlitespeed' | 'litespeed'
+  version: string
+  webadmin_port: number
+  quic_enabled: boolean
+  lsphp_versions: string[]
+  install_running: boolean
+  install_log: string
 }
 
 export interface LiteSpeedStatus {
   installed: boolean
   active: boolean
-  web_engine: 'nginx' | 'litespeed'
+  web_engine: 'nginx' | 'openlitespeed' | 'litespeed'
   version: string
   edition: string
   license_status: string

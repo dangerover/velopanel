@@ -27,8 +27,10 @@ type LinuxDriver struct {
 	wwwRoot          string
 	mu               sync.RWMutex
 	activeEngine     string
-	lsInstallRunning bool
-	lsInstallLog     strings.Builder
+	lsInstallRunning  bool
+	lsInstallLog      strings.Builder
+	olsInstallRunning bool
+	olsInstallLog     strings.Builder
 	updCache         *UpdatesReport
 	updRunning       bool
 	updTarget        string
@@ -184,6 +186,9 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 	services := []struct{ unit, label string }{
 		{"nginx", "Nginx Web Server"},
 	}
+	if d.isOpenLiteSpeedInstalled() {
+		services = append(services, struct{ unit, label string }{"openlitespeed", "OpenLiteSpeed (Free)"})
+	}
 	if d.isLiteSpeedInstalled() {
 		services = append(services, struct{ unit, label string }{"lsws", "LiteSpeed Enterprise"})
 	}
@@ -209,6 +214,13 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 			} else {
 				status = "inactive"
 			}
+		} else if svc.unit == "openlitespeed" {
+			active = d.isOpenLiteSpeedActive()
+			if active {
+				status = "active"
+			} else {
+				status = "inactive"
+			}
 		} else {
 			status, _ = runCmd(3*time.Second, "systemctl", "is-active", svc.unit)
 			status = strings.TrimSpace(status)
@@ -229,7 +241,7 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 }
 
 func (d *LinuxDriver) isAllowedService(name string) bool {
-	if name == "nginx" || name == "mariadb" || name == "lsws" || name == "pure-ftpd" {
+	if name == "nginx" || name == "mariadb" || name == "lsws" || name == "openlitespeed" || name == "pure-ftpd" {
 		return true
 	}
 	for _, v := range supportedPHPVersions {
@@ -246,6 +258,9 @@ func (d *LinuxDriver) RestartService(name string) error {
 	}
 	if name == "lsws" {
 		return d.ControlLiteSpeed("restart")
+	}
+	if name == "openlitespeed" {
+		return d.ControlOpenLiteSpeed("restart")
 	}
 	if name == "nginx" {
 		if _, err := runCmd(10*time.Second, "nginx", "-t"); err != nil {
@@ -299,13 +314,27 @@ func (d *LinuxDriver) UpdateSiteConfig(site *store.Site) error {
 			site.ForceHTTPS = false
 		}
 	}
-	// Keep both engine vhost files in sync; reload whichever engine is active
-	if d.GetActiveEngine() == "litespeed" {
+	// Keep engine vhost files in sync; reload whichever engine is active
+	eng := d.GetActiveEngine()
+	if eng == "openlitespeed" {
 		_ = os.WriteFile(d.nginxAvailPath(site.Domain), []byte(RenderNginxConfig(site)), 0644)
+		if d.isLiteSpeedInstalled() {
+			_ = d.writeLiteSpeedVHost(site, false)
+		}
+		return d.writeSingleOLSVHost(site, true)
+	}
+	if eng == "litespeed" {
+		_ = os.WriteFile(d.nginxAvailPath(site.Domain), []byte(RenderNginxConfig(site)), 0644)
+		if d.isOpenLiteSpeedInstalled() {
+			_ = d.writeSingleOLSVHost(site, false)
+		}
 		return d.writeLiteSpeedVHost(site, true)
 	}
 	if d.isLiteSpeedInstalled() {
 		_ = d.writeLiteSpeedVHost(site, false)
+	}
+	if d.isOpenLiteSpeedInstalled() {
+		_ = d.writeSingleOLSVHost(site, false)
 	}
 	cfg := RenderNginxConfig(site)
 	return d.writeAndReloadNginx(site.Domain, cfg)
@@ -352,9 +381,13 @@ func (d *LinuxDriver) DeleteSite(site *store.Site, deleteFiles bool) error {
 	_ = os.Remove(d.nginxEnabledPath(site.Domain))
 	_ = os.Remove(d.nginxAvailPath(site.Domain))
 	_ = os.Remove(d.lswsSitePath(site.Domain))
-	if d.GetActiveEngine() == "litespeed" {
+	_ = os.RemoveAll(filepath.Join(olsVHostsDir, site.Domain))
+	switch d.GetActiveEngine() {
+	case "litespeed":
 		_ = d.ControlLiteSpeed("reload")
-	} else {
+	case "openlitespeed":
+		_ = d.ControlOpenLiteSpeed("reload")
+	default:
 		_, _ = runCmd(15*time.Second, "systemctl", "reload", "nginx")
 	}
 
@@ -396,8 +429,11 @@ func (d *LinuxDriver) GetSiteLogs(domain, kind string, lines int) (string, error
 		suffix = "access.log"
 	}
 	logPath := fmt.Sprintf("/var/log/nginx/%s.%s", domain, suffix)
-	if d.GetActiveEngine() == "litespeed" {
+	switch d.GetActiveEngine() {
+	case "litespeed":
 		logPath = fmt.Sprintf("/var/log/lsws/%s.%s", domain, suffix)
+	case "openlitespeed":
+		logPath = fmt.Sprintf("/var/log/ols/%s.%s", domain, suffix)
 	}
 	if _, err := os.Stat(logPath); os.IsNotExist(err) {
 		return "(Henuz log kaydi bulunmuyor)", nil
@@ -421,8 +457,11 @@ func (d *LinuxDriver) ClearSiteLogs(domain, kind string) error {
 		suffix = "access.log"
 	}
 	logPath := fmt.Sprintf("/var/log/nginx/%s.%s", domain, suffix)
-	if d.GetActiveEngine() == "litespeed" {
+	switch d.GetActiveEngine() {
+	case "litespeed":
 		logPath = fmt.Sprintf("/var/log/lsws/%s.%s", domain, suffix)
+	case "openlitespeed":
+		logPath = fmt.Sprintf("/var/log/ols/%s.%s", domain, suffix)
 	}
 	return os.WriteFile(logPath, []byte(""), 0644)
 }
@@ -537,9 +576,12 @@ func (d *LinuxDriver) RenewSSL(domain string) (*SSLResult, error) {
 	if err != nil {
 		return nil, fmt.Errorf("SSL yenileme hatasi: %s", out)
 	}
-	if d.GetActiveEngine() == "litespeed" {
+	switch d.GetActiveEngine() {
+	case "litespeed":
 		_ = d.ControlLiteSpeed("reload")
-	} else {
+	case "openlitespeed":
+		_ = d.ControlOpenLiteSpeed("reload")
+	default:
 		_, _ = runCmd(15*time.Second, "systemctl", "reload", "nginx")
 	}
 	info, _ := d.CheckSSLInfo(domain)

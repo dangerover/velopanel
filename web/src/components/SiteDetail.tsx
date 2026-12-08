@@ -50,9 +50,9 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
   const [sslEmail, setSslEmail] = useState('')
   const [sslLoading, setSslLoading] = useState(false)
 
-  // Nginx / LiteSpeed VHost
+  // Nginx / OpenLiteSpeed / LiteSpeed VHost
   const [nginxCfg, setNginxCfg] = useState('')
-  const [vhostEngine, setVhostEngine] = useState<'nginx' | 'litespeed'>('nginx')
+  const [vhostEngine, setVhostEngine] = useState<'nginx' | 'openlitespeed' | 'litespeed'>('nginx')
   const [savingNginx, setSavingNginx] = useState(false)
 
   // Logs
@@ -81,7 +81,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
         .getNginx(site.id)
         .then((r) => {
           setNginxCfg(r.config)
-          setVhostEngine((r.engine as 'nginx' | 'litespeed') || 'nginx')
+          setVhostEngine((r.engine as 'nginx' | 'openlitespeed' | 'litespeed') || 'nginx')
         })
         .catch((e) => notify(e.message, 'err'))
     }

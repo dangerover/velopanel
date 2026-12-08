@@ -15,8 +15,14 @@ func (d *LinuxDriver) EnsureAutoSSLSystemHook() error {
 	_ = os.MkdirAll("/etc/letsencrypt/renewal-hooks/deploy", 0755)
 	hook := `#!/usr/bin/env bash
 # Managed by VeloPanel AutoSSL — reloads active web server after certificate renewal
-if [ -x /usr/local/lsws/bin/lswsctrl ] && /usr/local/lsws/bin/lswsctrl status >/dev/null 2>&1; then
-  /usr/local/lsws/bin/lswsctrl reload >/dev/null 2>&1 || true
+if [ -f /tmp/lshttpd/lshttpd.pid ]; then
+  PID=$(cat /tmp/lshttpd/lshttpd.pid 2>/dev/null || true)
+  EXE=$(readlink "/proc/${PID}/exe" 2>/dev/null || true)
+  if [[ "$EXE" == /usr/local/ols/* ]]; then
+    /usr/local/ols/bin/lswsctrl reload >/dev/null 2>&1 || true
+  elif [[ "$EXE" == /usr/local/lsws/* ]]; then
+    /usr/local/lsws/bin/lswsctrl reload >/dev/null 2>&1 || true
+  fi
 fi
 if systemctl is-active --quiet nginx; then
   nginx -t >/dev/null 2>&1 && systemctl reload nginx >/dev/null 2>&1 || true
@@ -35,9 +41,12 @@ func (d *LinuxDriver) RenewAllSSL() (string, error) {
 	if err != nil {
 		return out, fmt.Errorf("certbot renew hatasi: %w", err)
 	}
-	if d.GetActiveEngine() == "litespeed" {
+	switch d.GetActiveEngine() {
+	case "litespeed":
 		_ = d.ControlLiteSpeed("reload")
-	} else {
+	case "openlitespeed":
+		_ = d.ControlOpenLiteSpeed("reload")
+	default:
 		_, _ = runCmd(15*time.Second, "systemctl", "reload", "nginx")
 	}
 	return out, nil
