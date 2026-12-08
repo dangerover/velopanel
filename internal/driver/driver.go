@@ -1,0 +1,425 @@
+package driver
+
+import (
+	"archive/zip"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+
+	"velopanel/internal/store"
+)
+
+var (
+	domainRegex = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$`)
+	dbIdentRe   = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{1,31}$`)
+	phpVerRe    = regexp.MustCompile(`^(7\.4|8\.[0-5])$`)
+	lsSerialRe  = regexp.MustCompile(`^(TRIAL|[A-Za-z0-9\-]{8,64})$`)
+	cronFieldRe = regexp.MustCompile(`^[0-9\*\/,\-]+$`)
+	ftpUserRe   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._@\-]{1,47}$`)
+)
+
+func ValidateFTPUsername(u string) error {
+	if !ftpUserRe.MatchString(u) {
+		return fmt.Errorf("gecersiz FTP kullanici adi (2-48 karakter, a-z 0-9 . _ - @): %q", u)
+	}
+	return nil
+}
+
+func ValidateCronSchedule(expr string) error {
+	expr = strings.TrimSpace(expr)
+	switch expr {
+	case "@reboot", "@yearly", "@annually", "@monthly", "@weekly", "@daily", "@midnight", "@hourly":
+		return nil
+	}
+	fields := strings.Fields(expr)
+	if len(fields) != 5 {
+		return errors.New("gecersiz cron zamanlamasi (5 alan gerekli, orn: */5 * * * * veya @daily)")
+	}
+	for _, f := range fields {
+		if !cronFieldRe.MatchString(f) {
+			return fmt.Errorf("gecersiz cron alani: %q", f)
+		}
+	}
+	return nil
+}
+
+func ValidateCronUser(u string) error {
+	if u != "www-data" && u != "root" {
+		return errors.New("cron kullanicisi yalnizca 'www-data' veya 'root' olabilir")
+	}
+	return nil
+}
+
+func ValidateCronCommand(cmd string) error {
+	cmd = strings.TrimSpace(cmd)
+	if cmd == "" {
+		return errors.New("cron komutu bos olamaz")
+	}
+	if strings.ContainsAny(cmd, "\r\n") {
+		return errors.New("cron komutu tek satir olmalidir")
+	}
+	return nil
+}
+
+func ValidateLiteSpeedSerial(s string) error {
+	s = strings.TrimSpace(s)
+	if !lsSerialRe.MatchString(s) {
+		return errors.New("gecersiz LiteSpeed seri anahtari (TRIAL veya gecerli Enterprise lisans anahtari girin)")
+	}
+	return nil
+}
+
+func MaskSerial(s string) string {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return ""
+	}
+	if strings.EqualFold(s, "TRIAL") {
+		return "TRIAL (15 Gunluk Enterprise Deneme)"
+	}
+	if len(s) <= 8 {
+		return "****"
+	}
+	return s[:4] + "-****-****-" + s[len(s)-4:]
+}
+
+func ValidateDomain(d string) error {
+	d = strings.ToLower(strings.TrimSpace(d))
+	if len(d) < 3 || len(d) > 253 || !domainRegex.MatchString(d) {
+		return fmt.Errorf("gecersiz domain adi: %q", d)
+	}
+	return nil
+}
+
+func ValidateDBIdent(s string) error {
+	if !dbIdentRe.MatchString(s) {
+		return fmt.Errorf("gecersiz veritabani/kullanici adi (harf ile baslamali, 2-32 karakter, sadece a-z 0-9 _): %q", s)
+	}
+	return nil
+}
+
+func ValidatePHPVersion(v string) error {
+	if v == "none" || v == "" {
+		return nil
+	}
+	if !phpVerRe.MatchString(v) {
+		return fmt.Errorf("desteklenmeyen PHP surumu: %q", v)
+	}
+	return nil
+}
+
+type SystemMetrics struct {
+	Hostname      string        `json:"hostname"`
+	OS            string        `json:"os"`
+	Kernel        string        `json:"kernel"`
+	IPAddress     string        `json:"ip_address"`
+	UptimeSeconds int64         `json:"uptime_seconds"`
+	CPUCores      int           `json:"cpu_cores"`
+	CPUPercent    float64       `json:"cpu_percent"`
+	Load1         float64       `json:"load_1"`
+	Load5         float64       `json:"load_5"`
+	Load15        float64       `json:"load_15"`
+	MemTotalMB    uint64        `json:"mem_total_mb"`
+	MemUsedMB     uint64        `json:"mem_used_mb"`
+	MemPercent    float64       `json:"mem_percent"`
+	DiskTotalGB   float64       `json:"disk_total_gb"`
+	DiskUsedGB    float64       `json:"disk_used_gb"`
+	DiskPercent   float64       `json:"disk_percent"`
+	Mode          string        `json:"mode"`
+	WebEngine     string        `json:"web_engine"`
+	Services      []ServiceInfo `json:"services"`
+}
+
+type LiteSpeedStatus struct {
+	Installed      bool     `json:"installed"`
+	Active         bool     `json:"active"`
+	WebEngine      string   `json:"web_engine"` // "nginx" or "litespeed"
+	Version        string   `json:"version"`
+	Edition        string   `json:"edition"` // "Enterprise" or ""
+	LicenseStatus  string   `json:"license_status"`
+	LicenseType    string   `json:"license_type"` // "enterprise", "trial", "missing"
+	SerialMasked   string   `json:"serial_masked"`
+	WebAdminPort   int      `json:"webadmin_port"`
+	QUICEnabled    bool     `json:"quic_enabled"`
+	LSPHPVersions  []string `json:"lsphp_versions"`
+	InstallRunning bool     `json:"install_running"`
+	InstallLog     string   `json:"install_log"`
+}
+
+type ServiceInfo struct {
+	Name   string `json:"name"`
+	Label  string `json:"label"`
+	Active bool   `json:"active"`
+	Status string `json:"status"`
+	Memory string `json:"memory,omitempty"`
+}
+
+type PHPVersionInfo struct {
+	Version    string   `json:"version"`
+	Installed  bool     `json:"installed"`
+	Active     bool     `json:"active"`
+	SocketPath string   `json:"socket_path"`
+	IniPath    string   `json:"ini_path"`
+	Extensions []string `json:"extensions"`
+	Settings   PHPIni   `json:"settings"`
+}
+
+type PHPIni struct {
+	MemoryLimit       string `json:"memory_limit"`
+	UploadMaxFilesize string `json:"upload_max_filesize"`
+	PostMaxSize       string `json:"post_max_size"`
+	MaxExecutionTime  string `json:"max_execution_time"`
+	MaxInputVars      string `json:"max_input_vars"`
+	DisplayErrors     string `json:"display_errors"`
+}
+
+type SSLResult struct {
+	Enabled   bool   `json:"enabled"`
+	Issuer    string `json:"issuer"`
+	ExpiresAt string `json:"expires_at"`
+	Message   string `json:"message"`
+}
+
+type FileEntry struct {
+	Name    string    `json:"name"`
+	Path    string    `json:"path"`
+	IsDir   bool      `json:"is_dir"`
+	Size    int64     `json:"size"`
+	Mode    string    `json:"mode"`
+	ModTime time.Time `json:"mod_time"`
+}
+
+type DatabaseInfo struct {
+	Name   string  `json:"name"`
+	SizeMB float64 `json:"size_mb"`
+	Tables int     `json:"tables"`
+}
+
+type Driver interface {
+	Mode() string
+	GetMetrics() (*SystemMetrics, error)
+	RestartService(name string) error
+
+	// Sites & Nginx
+	ProvisionSite(site *store.Site) error
+	UpdateSiteConfig(site *store.Site) error
+	DeleteSite(site *store.Site, deleteFiles bool) error
+	GetNginxConfig(domain string) (string, error)
+	SaveNginxConfig(domain, content string) error
+	GetSiteLogs(domain, kind string, lines int) (string, error)
+	ClearSiteLogs(domain, kind string) error
+	InstallWordPress(site *store.Site) error
+	FixSitePermissions(site *store.Site) error
+
+	// SSL
+	IssueSSL(site *store.Site, email string) (*SSLResult, error)
+	RenewSSL(domain string) (*SSLResult, error)
+	RemoveSSL(site *store.Site) error
+	CheckSSLInfo(domain string) (*SSLResult, error)
+
+	// Multi-PHP
+	ListPHPVersions() ([]PHPVersionInfo, error)
+	UpdatePHPIni(version string, ini PHPIni) error
+	RestartPHPFPM(version string) error
+
+	// Databases
+	CreateDatabase(dbName, username, password string) error
+	ChangeDatabasePassword(dbName, username, password string) error
+	ExportDatabaseSQL(dbName string) ([]byte, error)
+	DeleteDatabase(dbName, username string) error
+	GetDatabaseStats() (map[string]DatabaseInfo, error)
+
+	// Web Server Engine & LiteSpeed Enterprise
+	SetActiveEngine(engine string)
+	GetActiveEngine() string
+	GetLiteSpeedStatus() (*LiteSpeedStatus, error)
+	InstallLiteSpeed(serial, adminPass string, installLSPHP bool) error
+	ApplyLiteSpeedLicense(serial string) (string, error)
+	VerifyLiteSpeedLicense() (string, error)
+	MigrateLiteSpeedLicense() (string, error)
+	ControlLiteSpeed(action string) error
+	SwitchWebEngine(engine string, sites []store.Site) error
+	GetLiteSpeedVHostConfig(domain string) (string, error)
+	SaveLiteSpeedVHostConfig(domain, content string) error
+
+	// Cron Jobs
+	SyncCronJobs(jobs []store.CronJob) error
+	RunCronJobNow(job store.CronJob) (string, error)
+	GetCronJobLog(jobID string, lines int) (string, error)
+
+	// System & Stack Updates (PHP, MariaDB, phpMyAdmin, LiteSpeed, Nginx)
+	GetUpdatesStatus() (*UpdatesReport, error)
+	CheckUpdates() (*UpdatesReport, error)
+	ApplyUpdate(target string) error
+
+	// AutoSSL System Integration
+	EnsureAutoSSLSystemHook() error
+	RenewAllSSL() (string, error)
+	GetServerPublicIP() string
+
+	// Live Resource & Network Monitor
+	GetLiveMonitor() (*LiveMonitorReport, error)
+
+	// FTP Server (Pure-FTPd Virtual Users)
+	GetFTPStatus() (*FTPStatus, error)
+	CreateFTPAccount(username, password, directory string) error
+	ChangeFTPPassword(username, password string) error
+	DeleteFTPAccount(username string) error
+}
+
+type FTPStatus struct {
+	Installed    bool   `json:"installed"`
+	Active       bool   `json:"active"`
+	Host         string `json:"host"`
+	Port         int    `json:"port"`
+	PassiveRange string `json:"passive_range"`
+	TLSEnabled   bool   `json:"tls_enabled"`
+}
+
+type NetInterfaceStat struct {
+	Name        string  `json:"name"`
+	RxBytesSec  float64 `json:"rx_bytes_sec"`
+	TxBytesSec  float64 `json:"tx_bytes_sec"`
+	RxTotal     uint64  `json:"rx_total"`
+	TxTotal     uint64  `json:"tx_total"`
+}
+
+type TrafficPoint struct {
+	Time       string  `json:"time"`
+	RxBytesSec float64 `json:"rx_bytes_sec"`
+	TxBytesSec float64 `json:"tx_bytes_sec"`
+	CPUPercent float64 `json:"cpu_percent"`
+	MemPercent float64 `json:"mem_percent"`
+}
+
+type SoftwareUsage struct {
+	Name       string  `json:"name"`
+	Key        string  `json:"key"`
+	Category   string  `json:"category"` // web, php, db, panel, system
+	User       string  `json:"user"`
+	Instances  int     `json:"instances"`
+	CPUPercent float64 `json:"cpu_percent"`
+	MemMB      float64 `json:"mem_mb"`
+	MemPercent float64 `json:"mem_percent"`
+}
+
+type ProcessUsage struct {
+	PID        int     `json:"pid"`
+	User       string  `json:"user"`
+	Name       string  `json:"name"`
+	Command    string  `json:"command"`
+	CPUPercent float64 `json:"cpu_percent"`
+	MemMB      float64 `json:"mem_mb"`
+	MemPercent float64 `json:"mem_percent"`
+}
+
+type LiveMonitorReport struct {
+	Timestamp     string             `json:"timestamp"`
+	CPUPercent    float64            `json:"cpu_percent"`
+	MemUsedMB     uint64             `json:"mem_used_mb"`
+	MemTotalMB    uint64             `json:"mem_total_mb"`
+	MemPercent    float64            `json:"mem_percent"`
+	RxBytesSec    float64            `json:"rx_bytes_sec"`
+	TxBytesSec    float64            `json:"tx_bytes_sec"`
+	RxTotalBytes  uint64             `json:"rx_total_bytes"`
+	TxTotalBytes  uint64             `json:"tx_total_bytes"`
+	Interfaces    []NetInterfaceStat `json:"interfaces"`
+	History       []TrafficPoint     `json:"history"`
+	Software      []SoftwareUsage    `json:"software"`
+	TopProcesses  []ProcessUsage     `json:"top_processes"`
+}
+
+type ComponentUpdate struct {
+	ID              string   `json:"id"` // php, mariadb, phpmyadmin, litespeed, nginx
+	Name            string   `json:"name"`
+	Installed       bool     `json:"installed"`
+	CurrentVersion  string   `json:"current_version"`
+	LatestVersion   string   `json:"latest_version"`
+	UpdateAvailable bool     `json:"update_available"`
+	Packages        []string `json:"packages,omitempty"`
+	Detail          string   `json:"detail,omitempty"`
+}
+
+type UpdatesReport struct {
+	CheckedAt       string            `json:"checked_at"`
+	TotalAvailable  int               `json:"total_available"`
+	Updating        bool              `json:"updating"`
+	UpdatingTarget  string            `json:"updating_target,omitempty"`
+	UpdateLog       string            `json:"update_log,omitempty"`
+	Components      []ComponentUpdate `json:"components"`
+}
+
+// ResolveSafePath resolves a relative user path inside baseDir and guarantees no path traversal.
+func ResolveSafePath(baseDir, rel string) (string, error) {
+	absBase, err := filepath.Abs(baseDir)
+	if err != nil {
+		return "", err
+	}
+	cleaned := filepath.Clean("/" + strings.ReplaceAll(rel, "\\", "/"))
+	target := filepath.Join(absBase, cleaned)
+	absTarget, err := filepath.Abs(target)
+	if err != nil {
+		return "", err
+	}
+	if absTarget != absBase && !strings.HasPrefix(absTarget, absBase+string(os.PathSeparator)) {
+		return "", errors.New("guvenlik hatasi: dizin disina erisim engellendi")
+	}
+	return absTarget, nil
+}
+
+// SafeUnzip extracts a zip archive safely inside destDir, preventing Zip Slip.
+func SafeUnzip(zipPath, destDir string) (int, error) {
+	r, err := zip.OpenReader(zipPath)
+	if err != nil {
+		return 0, err
+	}
+	defer r.Close()
+
+	absDest, err := filepath.Abs(destDir)
+	if err != nil {
+		return 0, err
+	}
+	count := 0
+	for _, f := range r.File {
+		targetPath := filepath.Join(absDest, f.Name)
+		absTarget, err := filepath.Abs(targetPath)
+		if err != nil {
+			return count, err
+		}
+		if absTarget != absDest && !strings.HasPrefix(absTarget, absDest+string(os.PathSeparator)) {
+			return count, fmt.Errorf("gecersiz zip yolu: %s", f.Name)
+		}
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(absTarget, 0755); err != nil {
+				return count, err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(absTarget), 0755); err != nil {
+			return count, err
+		}
+		rc, err := f.Open()
+		if err != nil {
+			return count, err
+		}
+		outFile, err := os.OpenFile(absTarget, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, f.Mode()&0644|0644)
+		if err != nil {
+			rc.Close()
+			return count, err
+		}
+		// Limit single file extraction to 512MB for safety
+		_, copyErr := io.Copy(outFile, io.LimitReader(rc, 512*1024*1024))
+		outFile.Close()
+		rc.Close()
+		if copyErr != nil {
+			return count, copyErr
+		}
+		count++
+	}
+	return count, nil
+}

@@ -1,0 +1,381 @@
+import React, { useEffect, useState } from 'react'
+import {
+  Database,
+  Plus,
+  Trash2,
+  Copy,
+  Check,
+  X,
+  ExternalLink,
+  KeyRound,
+  Download,
+  Globe,
+} from 'lucide-react'
+import { api } from '../api'
+import type { DatabaseRecord, Site } from '../types'
+
+interface Props {
+  fixedSiteId?: string
+  isAdmin?: boolean
+  notify: (msg: string, type?: 'ok' | 'err') => void
+}
+
+export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
+  const [dbs, setDbs] = useState<DatabaseRecord[]>([])
+  const [sites, setSites] = useState<Site[]>([])
+  const [pma, setPma] = useState<{ installed: boolean; port: number } | null>(null)
+  const [showModal, setShowModal] = useState(false)
+  const [name, setName] = useState('')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [selectedSiteId, setSelectedSiteId] = useState(fixedSiteId || '')
+  const [creating, setCreating] = useState(false)
+  const [credBanner, setCredBanner] = useState<{
+    title: string
+    name: string
+    username: string
+    password: string
+    host: string
+  } | null>(null)
+  const [copied, setCopied] = useState(false)
+
+  const load = async () => {
+    try {
+      const [res, pmaRes, sitesRes] = await Promise.all([
+        api.listDatabases(fixedSiteId),
+        api.phpMyAdminStatus(),
+        !fixedSiteId && isAdmin ? api.listSites() : Promise.resolve({ sites: [] as Site[] }),
+      ])
+      setDbs(res.databases || [])
+      setPma(pmaRes)
+      setSites(sitesRes.sites || [])
+    } catch (e: any) {
+      notify(e.message, 'err')
+    }
+  }
+
+  const pmaBaseUrl =
+    typeof window !== 'undefined' ? `http://${window.location.hostname}:${pma?.port || 8081}` : 'http://127.0.0.1:8081'
+
+  useEffect(() => {
+    load()
+  }, [fixedSiteId])
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setCreating(true)
+    try {
+      const res = await api.createDatabase({
+        name: name.trim(),
+        username: username.trim() || undefined,
+        password: password.trim() || undefined,
+        site_id: fixedSiteId || selectedSiteId || undefined,
+      })
+      setCredBanner({
+        title: 'Yeni MySQL Veritabanı Bağlantı Bilgileri',
+        name: res.database.name,
+        username: res.database.username,
+        password: res.password,
+        host: res.host,
+      })
+      notify(`${res.database.name} veritabanı oluşturuldu!`)
+      setShowModal(false)
+      setName('')
+      setUsername('')
+      setPassword('')
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  const resetPassword = async (db: DatabaseRecord) => {
+    const custom = window.prompt(
+      `"${db.username}" (${db.name}) için yeni MySQL şifresi girin.\n(Boş bırakıp Tamam'a basarsanız güçlü şifre otomatik üretilir):`,
+      '',
+    )
+    if (custom === null) return
+    try {
+      const res = await api.changeDatabasePassword(db.id, custom.trim() || undefined)
+      setCredBanner({
+        title: 'MySQL Kullanıcı Şifresi Güncellendi',
+        name: res.name,
+        username: res.username,
+        password: res.password,
+        host: res.host,
+      })
+      notify(`${db.username} MySQL şifresi güncellendi ve yetkileri yenilendi!`)
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const changeSiteLink = async (db: DatabaseRecord, nextSiteId: string) => {
+    try {
+      await api.assignDatabaseSite(db.id, nextSiteId)
+      notify(`${db.name} site bağlantısı güncellendi`)
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const remove = async (db: DatabaseRecord) => {
+    if (!window.confirm(`"${db.name}" veritabanı ve "${db.username}" kullanıcısı kalıcı olarak silinsin mi?`)) return
+    try {
+      await api.deleteDatabase(db.id)
+      notify(`${db.name} silindi`)
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const copyCreds = () => {
+    if (!credBanner) return
+    navigator.clipboard.writeText(
+      `Host: ${credBanner.host}\nVeritabanı: ${credBanner.name}\nKullanıcı: ${credBanner.username}\nŞifre: ${credBanner.password}`,
+    )
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className={`${fixedSiteId ? 'text-base' : 'text-xl'} font-bold text-white flex items-center gap-2`}>
+            <Database className="w-5 h-5 text-emerald-400" /> MySQL / MariaDB Veritabanları
+          </h2>
+          <p className="text-xs text-slate-400 mt-1">
+            Yeni veritabanı + kullanıcı oluşturun, mevcut MySQL hesaplarının şifresini yönetin, SQL yedeği indirin veya phpMyAdmin'i açın.
+          </p>
+        </div>
+        <div className="flex items-center gap-2 flex-wrap">
+          {pma?.installed && (
+            <a
+              href={pmaBaseUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-300 font-semibold text-xs sm:text-sm transition"
+            >
+              <ExternalLink className="w-4 h-4" /> phpMyAdmin'i Aç
+            </a>
+          )}
+          <button
+            onClick={() => {
+              setSelectedSiteId(fixedSiteId || '')
+              setShowModal(true)
+            }}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm transition"
+          >
+            <Plus className="w-4 h-4" /> Yeni Veritabanı
+          </button>
+        </div>
+      </div>
+
+      {credBanner && (
+        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="text-sm font-semibold text-emerald-300">{credBanner.title}</div>
+            <div className="font-mono text-xs text-slate-200 flex flex-wrap gap-x-4 gap-y-1">
+              <span>Host: <b>{credBanner.host}</b></span>
+              <span>DB: <b>{credBanner.name}</b></span>
+              <span>Kullanıcı: <b>{credBanner.username}</b></span>
+              <span>Şifre: <b className="text-emerald-300">{credBanner.password}</b></span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={copyCreds}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-200 text-xs font-medium"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? 'Kopyalandı' : 'Kopyala'}
+            </button>
+            <button onClick={() => setCredBanner(null)} className="text-slate-400 hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl overflow-hidden">
+        {dbs.length === 0 ? (
+          <div className="p-12 text-center">
+            <Database className="w-10 h-10 text-slate-600 mx-auto mb-3" />
+            <div className="text-sm font-medium text-slate-300">Henüz veritabanı oluşturulmadı</div>
+            <p className="text-xs text-slate-500 mt-1">
+              Yukarıdaki "Yeni Veritabanı" butonuyla hemen yeni bir MySQL veritabanı ve kullanıcı açabilirsiniz.
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs sm:text-sm">
+              <thead className="bg-[#090d16] text-xs text-slate-400 border-b border-[#1e2b45]">
+                <tr>
+                  <th className="py-3 px-4">Veritabanı</th>
+                  <th className="py-3 px-4">MySQL Kullanıcısı</th>
+                  {!fixedSiteId && isAdmin && <th className="py-3 px-4">Bağlı Site</th>}
+                  <th className="py-3 px-4">Boyut / Tablo</th>
+                  <th className="py-3 px-4 text-right">Yönetim</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#1a253b]">
+                {dbs.map((db) => (
+                  <tr key={db.id} className="hover:bg-[#131c2e]">
+                    <td className="py-3.5 px-4">
+                      <div className="font-mono font-semibold text-white">{db.name}</div>
+                      <div className="text-[11px] font-mono text-slate-500">Host: 127.0.0.1</div>
+                    </td>
+                    <td className="py-3.5 px-4 font-mono text-slate-200">{db.username}</td>
+                    {!fixedSiteId && isAdmin && (
+                      <td className="py-3.5 px-4">
+                        <select
+                          value={db.site_id || ''}
+                          onChange={(e) => changeSiteLink(db, e.target.value)}
+                          className="px-2.5 py-1 bg-[#090d16] border border-[#1e2b45] rounded-lg text-xs text-cyan-300"
+                        >
+                          <option value="">(Genel / Bağlı Değil)</option>
+                          {sites.map((s) => (
+                            <option key={s.id} value={s.id}>
+                              {s.domain}
+                            </option>
+                          ))}
+                        </select>
+                      </td>
+                    )}
+                    <td className="py-3.5 px-4 text-xs text-slate-400 whitespace-nowrap">
+                      {db.size_mb.toFixed(2)} MB • {db.tables} tablo
+                    </td>
+                    <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
+                      <button
+                        onClick={() => resetPassword(db)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-slate-200 text-xs font-medium transition"
+                        title="MySQL Kullanıcı Şifresini Değiştir"
+                      >
+                        <KeyRound className="w-3.5 h-3.5 text-amber-400" /> Şifre
+                      </button>
+                      <a
+                        href={`/api/databases/${encodeURIComponent(db.id)}/export`}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-medium transition"
+                        title="SQL Yedeği İndir"
+                      >
+                        <Download className="w-3.5 h-3.5" /> SQL
+                      </a>
+                      {pma?.installed && (
+                        <a
+                          href={`${pmaBaseUrl}/index.php?route=/database/structure&db=${encodeURIComponent(db.name)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 text-xs font-medium transition"
+                          title="phpMyAdmin'de Aç"
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" /> PMA
+                        </a>
+                      )}
+                      <button
+                        onClick={() => remove(db)}
+                        className="p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition align-middle"
+                        title="Sil"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
+
+      {showModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#1e2b45]">
+              <h3 className="text-base font-bold text-white">Yeni MySQL / MariaDB Veritabanı</h3>
+              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={submit} className="p-6 space-y-4">
+              {!fixedSiteId && isAdmin && sites.length > 0 && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5 flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5 text-cyan-400" /> Siteye Bağla (Site kullanıcısı kendi panelinde görsün)
+                  </label>
+                  <select
+                    value={selectedSiteId}
+                    onChange={(e) => setSelectedSiteId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                  >
+                    <option value="">Genel (Siteye Bağlı Değil)</option>
+                    {sites.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.domain}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">Veritabanı Adı</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="app_db"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                  Kullanıcı Adı (Boş bırakılırsa aynı ad kullanılır)
+                </label>
+                <input
+                  type="text"
+                  placeholder="app_user"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                  Şifre (Boş bırakılırsa güçlü şifre otomatik üretilir)
+                </label>
+                <input
+                  type="text"
+                  placeholder="Otomatik üretilsin..."
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+                />
+              </div>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="px-4 py-2 rounded-xl bg-[#161f30] text-sm text-slate-300"
+                >
+                  İptal
+                </button>
+                <button
+                  type="submit"
+                  disabled={creating}
+                  className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
+                >
+                  {creating ? 'Oluşturuluyor...' : 'Oluştur'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

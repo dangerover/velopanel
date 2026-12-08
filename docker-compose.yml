@@ -1,0 +1,17 @@
+services:
+  velopanel:
+    build: .
+    container_name: velopanel-demo
+    ports:
+      - "8080:8080"
+    environment:
+      - VELOPANEL_MODE=mock
+      - VELOPANEL_ADDR=:8080
+      - VELOPANEL_ADMIN_USER=admin
+      - VELOPANEL_ADMIN_PASS=admin1234
+    volumes:
+      - velopanel_data:/data
+    restart: unless-stopped
+
+volumes:
+  velopanel_data:

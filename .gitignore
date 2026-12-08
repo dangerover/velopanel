@@ -1,0 +1,22 @@
+# Binaries & build artifacts
+/velopanel
+/velopanel.exe
+*.exe
+*.tar.gz
+*.zip
+
+# Local runtime / demo data
+/data/
+*.secret
+initial-credentials.txt
+state.json
+
+# Frontend dependencies & build output
+web/node_modules/
+web/dist/
+
+# Logs & OS files
+*.log
+.DS_Store
+Thumbs.db
+.env

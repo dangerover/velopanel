@@ -1,0 +1,590 @@
+package store
+
+import (
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+type Site struct {
+	ID            string    `json:"id"`
+	Domain        string    `json:"domain"`
+	Aliases       []string  `json:"aliases"`
+	RootDir       string    `json:"root_dir"`
+	PublicSubdir  string    `json:"public_subdir"`
+	PHPVersion    string    `json:"php_version"`
+	Preset        string    `json:"preset"` // php, wordpress, laravel, mvc, static
+	SSLEnabled    bool      `json:"ssl_enabled"`
+	ForceHTTPS    bool      `json:"force_https"`
+	SSLExpiresAt  string    `json:"ssl_expires_at,omitempty"`
+	SSLIssuer      string    `json:"ssl_issuer,omitempty"`
+	LSCacheEnabled bool      `json:"lscache_enabled"`
+	Status         string    `json:"status"` // active, suspended
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+type Database struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Username  string    `json:"username"`
+	SiteID    string    `json:"site_id,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type FTPAccount struct {
+	ID         string    `json:"id"`
+	Username   string    `json:"username"`
+	SiteID     string    `json:"site_id"`
+	SiteDomain string    `json:"site_domain"`
+	Directory  string    `json:"directory"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+type SitePermissions struct {
+	PHP       bool `json:"php"`
+	SSL       bool `json:"ssl"`
+	Files     bool `json:"files"`
+	Databases bool `json:"databases"`
+	FTP       bool `json:"ftp"`
+	Crons     bool `json:"crons"`
+	Logs      bool `json:"logs"`
+	VHost     bool `json:"vhost"`
+}
+
+func DefaultSitePermissions() SitePermissions {
+	return SitePermissions{
+		PHP:       true,
+		SSL:       true,
+		Files:     true,
+		Databases: true,
+		FTP:       true,
+		Crons:     true,
+		Logs:      true,
+		VHost:     false,
+	}
+}
+
+type PanelUser struct {
+	ID           string          `json:"id"`
+	Username     string          `json:"username"`
+	PasswordHash string          `json:"password_hash"`
+	SiteID       string          `json:"site_id"`
+	SiteDomain   string          `json:"site_domain"`
+	Permissions  SitePermissions `json:"permissions"`
+	Active       bool            `json:"active"`
+	CreatedAt    time.Time       `json:"created_at"`
+	UpdatedAt    time.Time       `json:"updated_at"`
+}
+
+type Activity struct {
+	ID        string    `json:"id"`
+	Action    string    `json:"action"`
+	Target    string    `json:"target"`
+	Status    string    `json:"status"` // ok, error
+	Detail    string    `json:"detail"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type CronJob struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	SiteID      string    `json:"site_id,omitempty"`      // empty = global/system
+	SiteDomain  string    `json:"site_domain,omitempty"`  // display helper
+	User        string    `json:"user"`                   // "www-data" or "root"
+	Schedule    string    `json:"schedule"`               // 5-field cron or @daily/@hourly/...
+	Command     string    `json:"command"`
+	Enabled     bool      `json:"enabled"`
+	LastRunAt   string    `json:"last_run_at,omitempty"`
+	LastStatus  string    `json:"last_status,omitempty"`  // ok, error
+	LastOutput  string    `json:"last_output,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+type Admin struct {
+	Username     string    `json:"username"`
+	PasswordHash string    `json:"password_hash"`
+	UpdatedAt    time.Time `json:"updated_at"`
+}
+
+type AutoSSLSiteResult struct {
+	Domain  string `json:"domain"`
+	Action  string `json:"action"` // issued, renewed, valid, skipped_dns, error
+	Message string `json:"message"`
+}
+
+type AutoSSLConfig struct {
+	Enabled       bool                  `json:"enabled"`
+	DailyHour     int                   `json:"daily_hour"`
+	DailyMinute   int                   `json:"daily_minute"`
+	Email         string                `json:"email"`
+	AutoIssueNew  bool                  `json:"auto_issue_new"`
+	ForceHTTPSNew bool                  `json:"force_https_new"`
+	LastRunAt     string                `json:"last_run_at,omitempty"`
+	LastStatus    string                `json:"last_status,omitempty"` // ok, warning, error
+	LastLog       string                `json:"last_log,omitempty"`
+	LastResults   []AutoSSLSiteResult   `json:"last_results,omitempty"`
+}
+
+type State struct {
+	Admin      Admin         `json:"admin"`
+	WebEngine  string        `json:"web_engine"` // "nginx" or "litespeed"
+	AutoSSL    AutoSSLConfig `json:"autossl"`
+	Sites       []Site        `json:"sites"`
+	Databases   []Database    `json:"databases"`
+	FTPAccounts []FTPAccount  `json:"ftp_accounts"`
+	PanelUsers  []PanelUser   `json:"panel_users"`
+	CronJobs    []CronJob     `json:"cron_jobs"`
+	Activities []Activity    `json:"activities"`
+}
+
+type Store struct {
+	path  string
+	mu    sync.RWMutex
+	state State
+}
+
+func Open(dataDir string) (*Store, error) {
+	if err := os.MkdirAll(dataDir, 0750); err != nil {
+		return nil, err
+	}
+	s := &Store{
+		path: filepath.Join(dataDir, "state.json"),
+		state: State{
+			WebEngine: "nginx",
+			AutoSSL: AutoSSLConfig{
+				Enabled:       true,
+				DailyHour:     3,
+				DailyMinute:   15,
+				AutoIssueNew:  true,
+				ForceHTTPSNew: true,
+			},
+			Sites:       []Site{},
+			Databases:   []Database{},
+			FTPAccounts: []FTPAccount{},
+			PanelUsers:  []PanelUser{},
+			CronJobs:    []CronJob{},
+			Activities: []Activity{},
+		},
+	}
+	if b, err := os.ReadFile(s.path); err == nil && len(b) > 0 {
+		if err := json.Unmarshal(b, &s.state); err != nil {
+			return nil, err
+		}
+		// Enable AutoSSL by default when upgrading from a previous state.json without autossl block
+		if !strings.Contains(string(b), `"autossl"`) {
+			s.state.AutoSSL = AutoSSLConfig{
+				Enabled:       true,
+				DailyHour:     3,
+				DailyMinute:   15,
+				AutoIssueNew:  true,
+				ForceHTTPSNew: true,
+			}
+		}
+	}
+	if s.state.WebEngine == "" {
+		s.state.WebEngine = "nginx"
+	}
+	return s, nil
+}
+
+func (s *Store) saveLocked() error {
+	b, err := json.MarshalIndent(s.state, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+func (s *Store) HasAdmin() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state.Admin.Username != "" && s.state.Admin.PasswordHash != ""
+}
+
+func (s *Store) GetAdmin() Admin {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state.Admin
+}
+
+func (s *Store) SetAdmin(username, hash string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.Admin = Admin{
+		Username:     username,
+		PasswordHash: hash,
+		UpdatedAt:    time.Now(),
+	}
+	return s.saveLocked()
+}
+
+func (s *Store) ListSites() []Site {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Site, len(s.state.Sites))
+	copy(out, s.state.Sites)
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out
+}
+
+func (s *Store) GetSite(id string) (Site, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, st := range s.state.Sites {
+		if st.ID == id || st.Domain == id {
+			return st, true
+		}
+	}
+	return Site{}, false
+}
+
+func (s *Store) UpsertSite(site Site) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Sites {
+		if s.state.Sites[i].ID == site.ID {
+			site.UpdatedAt = time.Now()
+			s.state.Sites[i] = site
+			return s.saveLocked()
+		}
+	}
+	s.state.Sites = append(s.state.Sites, site)
+	return s.saveLocked()
+}
+
+func (s *Store) DeleteSite(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := -1
+	for i, st := range s.state.Sites {
+		if st.ID == id {
+			idx = i
+			break
+		}
+	}
+	if idx == -1 {
+		return errors.New("site not found")
+	}
+	s.state.Sites = append(s.state.Sites[:idx], s.state.Sites[idx+1:]...)
+	return s.saveLocked()
+}
+
+func (s *Store) ListDatabases() []Database {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]Database, len(s.state.Databases))
+	copy(out, s.state.Databases)
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out
+}
+
+func (s *Store) AddDatabase(db Database) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Databases {
+		if s.state.Databases[i].Name == db.Name {
+			db.ID = s.state.Databases[i].ID
+			s.state.Databases[i] = db
+			return s.saveLocked()
+		}
+	}
+	s.state.Databases = append(s.state.Databases, db)
+	return s.saveLocked()
+}
+
+func (s *Store) UpdateDatabase(db Database) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.Databases {
+		if s.state.Databases[i].ID == db.ID {
+			s.state.Databases[i] = db
+			return s.saveLocked()
+		}
+	}
+	return errors.New("database not found")
+}
+
+func (s *Store) GetDatabase(id string) (Database, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, db := range s.state.Databases {
+		if db.ID == id || db.Name == id {
+			return db, true
+		}
+	}
+	return Database{}, false
+}
+
+func (s *Store) DeleteDatabase(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, db := range s.state.Databases {
+		if db.ID == id {
+			s.state.Databases = append(s.state.Databases[:i], s.state.Databases[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return errors.New("database not found")
+}
+
+func (s *Store) LogActivity(action, target, status, detail string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	act := Activity{
+		ID:        time.Now().Format("20060102150405.000"),
+		Action:    action,
+		Target:    target,
+		Status:    status,
+		Detail:    detail,
+		CreatedAt: time.Now(),
+	}
+	s.state.Activities = append([]Activity{act}, s.state.Activities...)
+	if len(s.state.Activities) > 100 {
+		s.state.Activities = s.state.Activities[:100]
+	}
+	_ = s.saveLocked()
+}
+
+func (s *Store) GetWebEngine() string {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.state.WebEngine == "" {
+		return "nginx"
+	}
+	return s.state.WebEngine
+}
+
+func (s *Store) SetWebEngine(engine string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.WebEngine = engine
+	return s.saveLocked()
+}
+
+func (s *Store) ListCronJobs(siteID string) []CronJob {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]CronJob, 0, len(s.state.CronJobs))
+	for _, c := range s.state.CronJobs {
+		if siteID != "" && c.SiteID != siteID {
+			continue
+		}
+		out = append(out, c)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out
+}
+
+func (s *Store) GetCronJob(id string) (CronJob, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, c := range s.state.CronJobs {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	return CronJob{}, false
+}
+
+func (s *Store) UpsertCronJob(job CronJob) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.CronJobs {
+		if s.state.CronJobs[i].ID == job.ID {
+			job.UpdatedAt = time.Now()
+			s.state.CronJobs[i] = job
+			return s.saveLocked()
+		}
+	}
+	s.state.CronJobs = append(s.state.CronJobs, job)
+	return s.saveLocked()
+}
+
+func (s *Store) DeleteCronJob(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, c := range s.state.CronJobs {
+		if c.ID == id {
+			s.state.CronJobs = append(s.state.CronJobs[:i], s.state.CronJobs[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return errors.New("cron job bulunamadi")
+}
+
+func (s *Store) DeleteCronJobsBySite(siteID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	filtered := make([]CronJob, 0, len(s.state.CronJobs))
+	for _, c := range s.state.CronJobs {
+		if c.SiteID != siteID {
+			filtered = append(filtered, c)
+		}
+	}
+	s.state.CronJobs = filtered
+	return s.saveLocked()
+}
+
+func (s *Store) GetAutoSSL() AutoSSLConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.state.AutoSSL
+}
+
+func (s *Store) SetAutoSSL(cfg AutoSSLConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.AutoSSL = cfg
+	return s.saveLocked()
+}
+
+func (s *Store) ListFTPAccounts(siteID string) []FTPAccount {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]FTPAccount, 0, len(s.state.FTPAccounts))
+	for _, a := range s.state.FTPAccounts {
+		if siteID != "" && a.SiteID != siteID {
+			continue
+		}
+		out = append(out, a)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out
+}
+
+func (s *Store) GetFTPAccount(id string) (FTPAccount, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, a := range s.state.FTPAccounts {
+		if a.ID == id || a.Username == id {
+			return a, true
+		}
+	}
+	return FTPAccount{}, false
+}
+
+func (s *Store) AddFTPAccount(acc FTPAccount) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.FTPAccounts = append(s.state.FTPAccounts, acc)
+	return s.saveLocked()
+}
+
+func (s *Store) DeleteFTPAccount(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, a := range s.state.FTPAccounts {
+		if a.ID == id {
+			s.state.FTPAccounts = append(s.state.FTPAccounts[:i], s.state.FTPAccounts[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return errors.New("FTP hesabi bulunamadi")
+}
+
+func (s *Store) ListPanelUsers(siteID string) []PanelUser {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]PanelUser, 0, len(s.state.PanelUsers))
+	for _, u := range s.state.PanelUsers {
+		if siteID != "" && u.SiteID != siteID {
+			continue
+		}
+		out = append(out, u)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out
+}
+
+func (s *Store) GetPanelUserByUsername(username string) (PanelUser, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, u := range s.state.PanelUsers {
+		if strings.EqualFold(u.Username, username) {
+			return u, true
+		}
+	}
+	return PanelUser{}, false
+}
+
+func (s *Store) GetPanelUser(id string) (PanelUser, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, u := range s.state.PanelUsers {
+		if u.ID == id {
+			return u, true
+		}
+	}
+	return PanelUser{}, false
+}
+
+func (s *Store) UpsertPanelUser(u PanelUser) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.state.PanelUsers {
+		if s.state.PanelUsers[i].ID == u.ID {
+			u.UpdatedAt = time.Now()
+			s.state.PanelUsers[i] = u
+			return s.saveLocked()
+		}
+	}
+	s.state.PanelUsers = append(s.state.PanelUsers, u)
+	return s.saveLocked()
+}
+
+func (s *Store) DeletePanelUser(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, u := range s.state.PanelUsers {
+		if u.ID == id {
+			s.state.PanelUsers = append(s.state.PanelUsers[:i], s.state.PanelUsers[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return errors.New("panel kullanicisi bulunamadi")
+}
+
+func (s *Store) DeletePanelUsersBySite(siteID string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	filtered := make([]PanelUser, 0, len(s.state.PanelUsers))
+	for _, u := range s.state.PanelUsers {
+		if u.SiteID != siteID {
+			filtered = append(filtered, u)
+		}
+	}
+	s.state.PanelUsers = filtered
+	return s.saveLocked()
+}
+
+func (s *Store) ListActivities(limit int) []Activity {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if limit <= 0 || limit > len(s.state.Activities) {
+		limit = len(s.state.Activities)
+	}
+	out := make([]Activity, limit)
+	copy(out, s.state.Activities[:limit])
+	return out
+}

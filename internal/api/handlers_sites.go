@@ -1,0 +1,526 @@
+package api
+
+import (
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"velopanel/internal/auth"
+	"velopanel/internal/driver"
+	"velopanel/internal/store"
+)
+
+func (s *Server) handleListSites(w http.ResponseWriter, r *http.Request) {
+	su := getSession(r)
+	if su != nil && !su.IsAdmin() {
+		if st, ok := s.store.GetSite(su.SiteID); ok {
+			writeJSON(w, http.StatusOK, map[string]any{"sites": []store.Site{st}})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sites": []store.Site{}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"sites": s.store.ListSites(),
+	})
+}
+
+func (s *Server) handleGetSite(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	if site.SSLEnabled {
+		if sslInfo, err := s.driver.CheckSSLInfo(site.Domain); err == nil && sslInfo.Enabled {
+			if sslInfo.ExpiresAt != "" {
+				site.SSLExpiresAt = sslInfo.ExpiresAt
+			}
+			if sslInfo.Issuer != "" {
+				site.SSLIssuer = sslInfo.Issuer
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"site": site})
+}
+
+func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Domain           string   `json:"domain"`
+		Aliases          []string `json:"aliases"`
+		IncludeWWW       bool     `json:"include_www"`
+		PHPVersion       string   `json:"php_version"`
+		Preset           string   `json:"preset"`
+		PublicSubdir     string   `json:"public_subdir"`
+		CreateDatabase   bool     `json:"create_database"`
+		InstallWordPress bool     `json:"install_wordpress"`
+		CreatePanelUser  bool     `json:"create_panel_user"`
+		PanelUsername    string   `json:"panel_username"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "Gecersiz istek")
+		return
+	}
+
+	domain := strings.ToLower(strings.TrimSpace(req.Domain))
+	if err := driver.ValidateDomain(domain); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, exists := s.store.GetSite(domain); exists {
+		writeError(w, http.StatusConflict, "Bu domain zaten ekli")
+		return
+	}
+
+	preset := strings.ToLower(strings.TrimSpace(req.Preset))
+	if preset == "" {
+		preset = "php"
+	}
+	phpVer := strings.TrimSpace(req.PHPVersion)
+	if phpVer == "" {
+		phpVer = "8.3"
+	}
+	if preset == "static" {
+		phpVer = "none"
+	}
+	if err := driver.ValidatePHPVersion(phpVer); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	pubDir := strings.Trim(strings.TrimSpace(req.PublicSubdir), "/\\")
+	if pubDir == "" {
+		if preset == "laravel" {
+			pubDir = "public"
+		} else {
+			pubDir = "public_html"
+		}
+	}
+
+	var aliases []string
+	if req.IncludeWWW && !strings.HasPrefix(domain, "www.") {
+		aliases = append(aliases, "www."+domain)
+	}
+	for _, a := range req.Aliases {
+		a = strings.ToLower(strings.TrimSpace(a))
+		if a != "" && a != domain && driver.ValidateDomain(a) == nil {
+			aliases = append(aliases, a)
+		}
+	}
+
+	now := time.Now()
+	site := store.Site{
+		ID:           fmt.Sprintf("site_%d", now.UnixNano()),
+		Domain:       domain,
+		Aliases:      aliases,
+		RootDir:      filepath.Join(s.cfg.WWWRoot, domain),
+		PublicSubdir: pubDir,
+		PHPVersion:   phpVer,
+		Preset:       preset,
+		Status:       "active",
+		CreatedAt:    now,
+		UpdatedAt:    now,
+	}
+
+	if err := s.driver.ProvisionSite(&site); err != nil {
+		s.store.LogActivity("site_create", domain, "error", err.Error())
+		writeError(w, http.StatusInternalServerError, "Site olusturulamadi: "+err.Error())
+		return
+	}
+
+	if err := s.store.UpsertSite(site); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.LogActivity("site_create", domain, "ok", fmt.Sprintf("Preset: %s, PHP %s", preset, phpVer))
+
+	resp := map[string]any{"site": site}
+
+	// Optional auto-database
+	if req.CreateDatabase {
+		base := sanitizeDBBase(domain)
+		dbName := "db_" + base
+		dbUser := "u_" + base
+		dbPass := auth.GenerateRandomPassword(16)
+		if err := s.driver.CreateDatabase(dbName, dbUser, dbPass); err == nil {
+			dbRec := store.Database{
+				ID:        fmt.Sprintf("db_%d", time.Now().UnixNano()),
+				Name:      dbName,
+				Username:  dbUser,
+				SiteID:    site.ID,
+				CreatedAt: time.Now(),
+			}
+			_ = s.store.AddDatabase(dbRec)
+			resp["database"] = map[string]string{
+				"name":     dbName,
+				"username": dbUser,
+				"password": dbPass,
+				"host":     "127.0.0.1",
+			}
+		} else {
+			resp["database_warning"] = err.Error()
+		}
+	}
+
+	// Optional 1-click WordPress
+	if req.InstallWordPress && preset == "wordpress" {
+		if err := s.driver.InstallWordPress(&site); err != nil {
+			resp["wordpress_warning"] = err.Error()
+		} else {
+			resp["wordpress_installed"] = true
+			s.store.LogActivity("wp_install", domain, "ok", "WordPress dosyalari kuruldu")
+		}
+	}
+
+	// Optional auto site panel user
+	if req.CreatePanelUser {
+		puName := strings.TrimSpace(req.PanelUsername)
+		if puName == "" {
+			puName = sanitizeDBBase(domain)
+			if len(puName) < 3 {
+				puName = "site_" + puName
+			}
+		}
+		if _, exists := s.store.GetPanelUserByUsername(puName); !exists && !strings.EqualFold(puName, s.store.GetAdmin().Username) {
+			puPass := auth.GenerateRandomPassword(14)
+			if hash, err := auth.HashPassword(puPass); err == nil {
+				pu := store.PanelUser{
+					ID:           fmt.Sprintf("usr_%d", time.Now().UnixNano()),
+					Username:     puName,
+					PasswordHash: hash,
+					SiteID:       site.ID,
+					SiteDomain:   site.Domain,
+					Permissions:  store.DefaultSitePermissions(),
+					Active:       true,
+					CreatedAt:    time.Now(),
+					UpdatedAt:    time.Now(),
+				}
+				if err := s.store.UpsertPanelUser(pu); err == nil {
+					if err := s.driver.CreateFTPAccount(puName, puPass, site.RootDir); err == nil {
+						_ = s.store.AddFTPAccount(store.FTPAccount{
+							ID:         fmt.Sprintf("ftp_%d", time.Now().UnixNano()),
+							Username:   puName,
+							SiteID:     site.ID,
+							SiteDomain: site.Domain,
+							Directory:  site.RootDir,
+							CreatedAt:  time.Now(),
+						})
+					}
+					resp["panel_user"] = map[string]string{
+						"username": puName,
+						"password": puPass,
+					}
+				}
+			}
+		}
+	}
+
+	writeJSON(w, http.StatusCreated, resp)
+}
+
+func sanitizeDBBase(domain string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(domain) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	res := strings.Trim(b.String(), "_")
+	if len(res) > 20 {
+		res = res[:20]
+	}
+	if res == "" {
+		res = "site"
+	}
+	return res
+}
+
+func (s *Server) handleUpdateSite(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+
+	var req struct {
+		PHPVersion     *string  `json:"php_version"`
+		Preset         *string  `json:"preset"`
+		PublicSubdir   *string  `json:"public_subdir"`
+		ForceHTTPS     *bool    `json:"force_https"`
+		LSCacheEnabled *bool    `json:"lscache_enabled"`
+		Aliases        []string `json:"aliases"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "Gecersiz istek")
+		return
+	}
+
+	su := getSession(r)
+	if !su.IsAdmin() {
+		if (req.PHPVersion != nil || req.Preset != nil || req.PublicSubdir != nil || req.Aliases != nil || req.LSCacheEnabled != nil) && !su.CanSite(site.ID, "php") {
+			writeError(w, http.StatusForbidden, "PHP/Site ayarlarini degistirme yetkiniz yok")
+			return
+		}
+		if req.ForceHTTPS != nil && !su.CanSite(site.ID, "ssl") {
+			writeError(w, http.StatusForbidden, "SSL ayarlarini degistirme yetkiniz yok")
+			return
+		}
+	}
+
+	if req.PHPVersion != nil {
+		if err := driver.ValidatePHPVersion(*req.PHPVersion); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		site.PHPVersion = *req.PHPVersion
+	}
+	if req.Preset != nil && *req.Preset != "" {
+		site.Preset = *req.Preset
+	}
+	if req.PublicSubdir != nil {
+		clean := strings.Trim(strings.TrimSpace(*req.PublicSubdir), "/\\")
+		if clean != "" && !strings.Contains(clean, "..") {
+			site.PublicSubdir = clean
+		}
+	}
+	if req.ForceHTTPS != nil {
+		site.ForceHTTPS = *req.ForceHTTPS
+	}
+	if req.LSCacheEnabled != nil {
+		site.LSCacheEnabled = *req.LSCacheEnabled
+	}
+	if req.Aliases != nil {
+		var valid []string
+		for _, a := range req.Aliases {
+			a = strings.ToLower(strings.TrimSpace(a))
+			if a != "" && a != site.Domain && driver.ValidateDomain(a) == nil {
+				valid = append(valid, a)
+			}
+		}
+		site.Aliases = valid
+	}
+
+	if err := s.driver.UpdateSiteConfig(&site); err != nil {
+		s.store.LogActivity("site_update", site.Domain, "error", err.Error())
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if err := s.store.UpsertSite(site); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.LogActivity("site_update", site.Domain, "ok", fmt.Sprintf("PHP %s, Preset: %s", site.PHPVersion, site.Preset))
+	writeJSON(w, http.StatusOK, map[string]any{"site": site})
+}
+
+func (s *Server) handleDeleteSite(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	deleteFiles := r.URL.Query().Get("delete_files") == "true"
+	if err := s.driver.DeleteSite(&site, deleteFiles); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	_ = s.store.DeleteSite(site.ID)
+	_ = s.store.DeleteCronJobsBySite(site.ID)
+	_ = s.store.DeletePanelUsersBySite(site.ID)
+	_ = s.driver.SyncCronJobs(s.store.ListCronJobs(""))
+	for _, fa := range s.store.ListFTPAccounts(site.ID) {
+		_ = s.driver.DeleteFTPAccount(fa.Username)
+		_ = s.store.DeleteFTPAccount(fa.ID)
+	}
+	s.store.LogActivity("site_delete", site.Domain, "ok", "Site kaldirildi")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleIssueSSL(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	var req struct {
+		Email string `json:"email"`
+	}
+	_ = decodeJSON(r, &req)
+
+	res, err := s.driver.IssueSSL(&site, req.Email)
+	if err != nil {
+		s.store.LogActivity("ssl_issue", site.Domain, "error", err.Error())
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	site.SSLEnabled = true
+	site.ForceHTTPS = true
+	site.SSLIssuer = res.Issuer
+	site.SSLExpiresAt = res.ExpiresAt
+	_ = s.store.UpsertSite(site)
+	s.store.LogActivity("ssl_issue", site.Domain, "ok", "Let's Encrypt SSL aktif edildi")
+	writeJSON(w, http.StatusOK, map[string]any{"site": site, "ssl": res})
+}
+
+func (s *Server) handleRenewSSL(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	res, err := s.driver.RenewSSL(site.Domain)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if res.ExpiresAt != "" {
+		site.SSLExpiresAt = res.ExpiresAt
+		_ = s.store.UpsertSite(site)
+	}
+	s.store.LogActivity("ssl_renew", site.Domain, "ok", "SSL yenilendi")
+	writeJSON(w, http.StatusOK, map[string]any{"site": site, "ssl": res})
+}
+
+func (s *Server) handleRemoveSSL(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	if err := s.driver.RemoveSSL(&site); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	_ = s.store.UpsertSite(site)
+	s.store.LogActivity("ssl_remove", site.Domain, "ok", "SSL devre disi birakildi")
+	writeJSON(w, http.StatusOK, map[string]any{"site": site})
+}
+
+func (s *Server) handleGetNginx(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	engine := r.URL.Query().Get("engine")
+	if engine == "" {
+		engine = s.driver.GetActiveEngine()
+	}
+	var cfg string
+	var err error
+	if engine == "litespeed" {
+		cfg, err = s.driver.GetLiteSpeedVHostConfig(site.Domain)
+	} else {
+		cfg, err = s.driver.GetNginxConfig(site.Domain)
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"config": cfg, "engine": engine})
+}
+
+func (s *Server) handleSaveNginx(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	var req struct {
+		Config string `json:"config"`
+		Engine string `json:"engine"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "Gecersiz istek")
+		return
+	}
+	engine := req.Engine
+	if engine == "" {
+		engine = s.driver.GetActiveEngine()
+	}
+	var err error
+	if engine == "litespeed" {
+		err = s.driver.SaveLiteSpeedVHostConfig(site.Domain, req.Config)
+	} else {
+		err = s.driver.SaveNginxConfig(site.Domain, req.Config)
+	}
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.store.LogActivity("vhost_edit", site.Domain, "ok", "Ozel "+engine+" yapilandirmasi kaydedildi")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleGetLogs(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	kind := r.URL.Query().Get("type")
+	if kind != "access" {
+		kind = "error"
+	}
+	lines, _ := strconv.Atoi(r.URL.Query().Get("lines"))
+	if lines <= 0 {
+		lines = 150
+	}
+	out, err := s.driver.GetSiteLogs(site.Domain, kind, lines)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"logs": out, "type": kind})
+}
+
+func (s *Server) handleClearLogs(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	kind := r.URL.Query().Get("type")
+	if kind != "access" {
+		kind = "error"
+	}
+	if err := s.driver.ClearSiteLogs(site.Domain, kind); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleInstallWordPress(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	if err := s.driver.InstallWordPress(&site); err != nil {
+		s.store.LogActivity("wp_install", site.Domain, "error", err.Error())
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.LogActivity("wp_install", site.Domain, "ok", "WordPress son surum kuruldu")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleFixPermissions(w http.ResponseWriter, r *http.Request) {
+	site, ok := s.store.GetSite(r.PathValue("id"))
+	if !ok {
+		writeError(w, http.StatusNotFound, "Site bulunamadi")
+		return
+	}
+	if err := s.driver.FixSitePermissions(&site); err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.LogActivity("fix_perms", site.Domain, "ok", "www-data dosya izinleri duzeltildi")
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}

@@ -1,0 +1,496 @@
+package driver
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sync"
+	"time"
+
+	"velopanel/internal/store"
+)
+
+type MockDriver struct {
+	wwwRoot      string
+	startTime    time.Time
+	mu           sync.RWMutex
+	activeEngine string
+	lsInstalled  bool
+	lsActive     bool
+	lsSerial     string
+	nginxConfs   map[string]string
+	lsConfs      map[string]string
+	phpInis      map[string]PHPIni
+	dbStats      map[string]DatabaseInfo
+}
+
+func NewMockDriver(wwwRoot string) *MockDriver {
+	_ = os.MkdirAll(wwwRoot, 0755)
+	inis := make(map[string]PHPIni)
+	for _, v := range supportedPHPVersions {
+		inis[v] = PHPIni{
+			MemoryLimit:       "256M",
+			UploadMaxFilesize: "64M",
+			PostMaxSize:       "64M",
+			MaxExecutionTime:  "120",
+			MaxInputVars:      "3000",
+			DisplayErrors:     "Off",
+		}
+	}
+	return &MockDriver{
+		wwwRoot:      wwwRoot,
+		startTime:    time.Now(),
+		activeEngine: "nginx",
+		nginxConfs:   make(map[string]string),
+		lsConfs:      make(map[string]string),
+		phpInis:      inis,
+		dbStats:      make(map[string]DatabaseInfo),
+	}
+}
+
+func (m *MockDriver) Mode() string { return "mock" }
+
+func (m *MockDriver) GetMetrics() (*SystemMetrics, error) {
+	m.mu.RLock()
+	eng := m.activeEngine
+	lsInst := m.lsInstalled
+	lsAct := m.lsActive
+	m.mu.RUnlock()
+	services := []ServiceInfo{
+		{Name: "nginx", Label: "Nginx Web Server", Active: eng == "nginx", Status: map[bool]string{true: "active", false: "inactive"}[eng == "nginx"]},
+	}
+	if lsInst {
+		services = append(services, ServiceInfo{
+			Name: "lsws", Label: "LiteSpeed Enterprise", Active: lsAct, Status: map[bool]string{true: "active", false: "inactive"}[lsAct],
+		})
+	}
+	services = append(services, ServiceInfo{Name: "mariadb", Label: "MariaDB Server", Active: true, Status: "active"})
+	for _, v := range supportedPHPVersions {
+		services = append(services, ServiceInfo{
+			Name:   fmt.Sprintf("php%s-fpm", v),
+			Label:  fmt.Sprintf("PHP %s FPM", v),
+			Active: true,
+			Status: "active",
+		})
+	}
+	return &SystemMetrics{
+		Hostname:      "velopanel-demo",
+		OS:            "Demo Mode (" + runtime.GOOS + ")",
+		Kernel:        runtime.GOARCH,
+		IPAddress:     "127.0.0.1",
+		UptimeSeconds: int64(time.Since(m.startTime).Seconds()) + 86400,
+		CPUCores:      runtime.NumCPU(),
+		CPUPercent:    14.2,
+		Load1:         0.42,
+		Load5:         0.38,
+		Load15:        0.31,
+		MemTotalMB:    4096,
+		MemUsedMB:     1120,
+		MemPercent:    27.3,
+		DiskTotalGB:   100.0,
+		DiskUsedGB:    18.4,
+		DiskPercent:   18.4,
+		Mode:          "mock",
+		WebEngine:     eng,
+		Services:      services,
+	}, nil
+}
+
+func (m *MockDriver) RestartService(name string) error { return nil }
+
+func (m *MockDriver) ProvisionSite(site *store.Site) error {
+	if err := ValidateDomain(site.Domain); err != nil {
+		return err
+	}
+	docRoot := filepath.Join(site.RootDir, site.PublicSubdir)
+	if err := os.MkdirAll(docRoot, 0755); err != nil {
+		return err
+	}
+	indexPath := filepath.Join(docRoot, "index.php")
+	if _, err := os.Stat(indexPath); os.IsNotExist(err) {
+		_ = os.WriteFile(indexPath, []byte(DefaultWelcomePHP(site.Domain)), 0644)
+	}
+	return m.UpdateSiteConfig(site)
+}
+
+func (m *MockDriver) UpdateSiteConfig(site *store.Site) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nginxConfs[site.Domain] = RenderNginxConfig(site)
+	m.lsConfs[site.Domain] = RenderLiteSpeedVHost(site)
+	return nil
+}
+
+func (m *MockDriver) DeleteSite(site *store.Site, deleteFiles bool) error {
+	m.mu.Lock()
+	delete(m.nginxConfs, site.Domain)
+	m.mu.Unlock()
+	if deleteFiles && site.RootDir != "" {
+		_ = os.RemoveAll(site.RootDir)
+	}
+	return nil
+}
+
+func (m *MockDriver) GetNginxConfig(domain string) (string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if c, ok := m.nginxConfs[domain]; ok {
+		return c, nil
+	}
+	return "# Demo Nginx config for " + domain + "\n", nil
+}
+
+func (m *MockDriver) SaveNginxConfig(domain, content string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.nginxConfs[domain] = content
+	return nil
+}
+
+func (m *MockDriver) GetSiteLogs(domain, kind string, lines int) (string, error) {
+	now := time.Now().Format(time.RFC3339)
+	if kind == "access" {
+		return fmt.Sprintf("%s 127.0.0.1 GET / HTTP/2.0 200 1842 \"-\" \"VeloPanel-Demo\"\n", now), nil
+	}
+	return fmt.Sprintf("%s [notice] Demo modunda hata kaydi yok (%s)\n", now, domain), nil
+}
+
+func (m *MockDriver) ClearSiteLogs(domain, kind string) error { return nil }
+
+func (m *MockDriver) InstallWordPress(site *store.Site) error {
+	docRoot := filepath.Join(site.RootDir, site.PublicSubdir)
+	_ = os.MkdirAll(docRoot, 0755)
+	return os.WriteFile(filepath.Join(docRoot, "wp-config-sample.php"), []byte("<?php // WordPress Demo placeholder\n"), 0644)
+}
+
+func (m *MockDriver) FixSitePermissions(site *store.Site) error { return nil }
+
+func (m *MockDriver) IssueSSL(site *store.Site, email string) (*SSLResult, error) {
+	site.SSLEnabled = true
+	site.ForceHTTPS = true
+	exp := time.Now().AddDate(0, 3, 0).Format("2006-01-02")
+	site.SSLExpiresAt = exp
+	site.SSLIssuer = "Let's Encrypt (Demo)"
+	_ = m.UpdateSiteConfig(site)
+	return &SSLResult{
+		Enabled:   true,
+		Issuer:    "Let's Encrypt (Demo)",
+		ExpiresAt: exp,
+		Message:   "Demo SSL sertifikasi aktif edildi",
+	}, nil
+}
+
+func (m *MockDriver) RenewSSL(domain string) (*SSLResult, error) {
+	exp := time.Now().AddDate(0, 3, 0).Format("2006-01-02")
+	return &SSLResult{Enabled: true, Issuer: "Let's Encrypt (Demo)", ExpiresAt: exp, Message: "Demo SSL yenilendi"}, nil
+}
+
+func (m *MockDriver) RemoveSSL(site *store.Site) error {
+	site.SSLEnabled = false
+	site.ForceHTTPS = false
+	site.SSLExpiresAt = ""
+	site.SSLIssuer = ""
+	return m.UpdateSiteConfig(site)
+}
+
+func (m *MockDriver) CheckSSLInfo(domain string) (*SSLResult, error) {
+	return &SSLResult{Enabled: false}, nil
+}
+
+func (m *MockDriver) ListPHPVersions() ([]PHPVersionInfo, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	exts := []string{"bcmath", "curl", "gd", "intl", "mbstring", "mysqli", "opcache", "pdo_mysql", "sqlite3", "xml", "zip"}
+	var list []PHPVersionInfo
+	for _, v := range supportedPHPVersions {
+		list = append(list, PHPVersionInfo{
+			Version:    v,
+			Installed:  true,
+			Active:     true,
+			SocketPath: fmt.Sprintf("/run/php/php%s-fpm.sock", v),
+			IniPath:    fmt.Sprintf("/etc/php/%s/fpm/php.ini", v),
+			Extensions: exts,
+			Settings:   m.phpInis[v],
+		})
+	}
+	return list, nil
+}
+
+func (m *MockDriver) UpdatePHPIni(version string, ini PHPIni) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.phpInis[version] = ini
+	return nil
+}
+
+func (m *MockDriver) RestartPHPFPM(version string) error { return nil }
+
+func (m *MockDriver) CreateDatabase(dbName, username, password string) error {
+	if err := ValidateDBIdent(dbName); err != nil {
+		return err
+	}
+	if err := ValidateDBIdent(username); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.dbStats[dbName] = DatabaseInfo{Name: dbName, SizeMB: 0.05, Tables: 0}
+	return nil
+}
+
+func (m *MockDriver) ChangeDatabasePassword(dbName, username, password string) error {
+	return ValidateDBIdent(username)
+}
+
+func (m *MockDriver) ExportDatabaseSQL(dbName string) ([]byte, error) {
+	return []byte("-- VeloPanel Demo SQL Dump for " + dbName + "\n"), nil
+}
+
+func (m *MockDriver) DeleteDatabase(dbName, username string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	delete(m.dbStats, dbName)
+	return nil
+}
+
+func (m *MockDriver) GetDatabaseStats() (map[string]DatabaseInfo, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := make(map[string]DatabaseInfo, len(m.dbStats))
+	for k, v := range m.dbStats {
+		out[k] = v
+	}
+	return out, nil
+}
+
+func (m *MockDriver) SetActiveEngine(engine string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if engine == "litespeed" {
+		m.activeEngine = "litespeed"
+	} else {
+		m.activeEngine = "nginx"
+	}
+}
+
+func (m *MockDriver) GetActiveEngine() string {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if m.activeEngine == "" {
+		return "nginx"
+	}
+	return m.activeEngine
+}
+
+func (m *MockDriver) GetLiteSpeedStatus() (*LiteSpeedStatus, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	lType := "missing"
+	lStatus := "Kurulu degil"
+	if m.lsInstalled {
+		if m.lsSerial == "TRIAL" {
+			lType = "trial"
+			lStatus = "Aktif (15 Gunluk Enterprise Deneme - Demo)"
+		} else {
+			lType = "enterprise"
+			lStatus = "Aktif (LiteSpeed Enterprise Lisansli - Demo)"
+		}
+	}
+	return &LiteSpeedStatus{
+		Installed:     m.lsInstalled,
+		Active:        m.lsActive,
+		WebEngine:     m.activeEngine,
+		Version:       "LiteSpeed/6.3.4 Enterprise (Demo)",
+		Edition:       "Enterprise",
+		LicenseStatus: lStatus,
+		LicenseType:   lType,
+		SerialMasked:  MaskSerial(m.lsSerial),
+		WebAdminPort:  7080,
+		QUICEnabled:   true,
+		LSPHPVersions: supportedPHPVersions,
+	}, nil
+}
+
+func (m *MockDriver) InstallLiteSpeed(serial, adminPass string, installLSPHP bool) error {
+	if err := ValidateLiteSpeedSerial(serial); err != nil {
+		return err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lsInstalled = true
+	m.lsSerial = serial
+	return nil
+}
+
+func (m *MockDriver) ApplyLiteSpeedLicense(serial string) (string, error) {
+	if err := ValidateLiteSpeedSerial(serial); err != nil {
+		return "", err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lsSerial = serial
+	return "Demo: LiteSpeed Enterprise lisans anahtari kaydedildi ve aktif edildi.", nil
+}
+
+func (m *MockDriver) VerifyLiteSpeedLicense() (string, error) {
+	return "Demo: LiteSpeed Web Server Enterprise license verified OK (HTTP/3 QUIC + LSCache enabled).", nil
+}
+
+func (m *MockDriver) MigrateLiteSpeedLicense() (string, error) {
+	return "Demo: LiteSpeed Enterprise lisansi baska sunucuya tasinmak uzere serbest birakildi.", nil
+}
+
+func (m *MockDriver) ControlLiteSpeed(action string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if action == "stop" {
+		m.lsActive = false
+	} else {
+		m.lsActive = true
+	}
+	return nil
+}
+
+func (m *MockDriver) SwitchWebEngine(engine string, sites []store.Site) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if engine == "litespeed" {
+		if !m.lsInstalled {
+			return fmt.Errorf("Once LiteSpeed Enterprise kurulumunu tamamlayin")
+		}
+		m.activeEngine = "litespeed"
+		m.lsActive = true
+	} else {
+		m.activeEngine = "nginx"
+		m.lsActive = false
+	}
+	return nil
+}
+
+func (m *MockDriver) GetLiteSpeedVHostConfig(domain string) (string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	if c, ok := m.lsConfs[domain]; ok {
+		return c, nil
+	}
+	return "# Demo LiteSpeed Enterprise VHost for " + domain + "\n", nil
+}
+
+func (m *MockDriver) SaveLiteSpeedVHostConfig(domain, content string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.lsConfs[domain] = content
+	return nil
+}
+
+func (m *MockDriver) SyncCronJobs(jobs []store.CronJob) error {
+	return nil
+}
+
+func (m *MockDriver) RunCronJobNow(job store.CronJob) (string, error) {
+	return fmt.Sprintf("[Demo] Cron basariyla calistirildi (%s): %s", job.User, job.Command), nil
+}
+
+func (m *MockDriver) GetCronJobLog(jobID string, lines int) (string, error) {
+	return fmt.Sprintf("[Demo] %s icin son calistirma basarili.", jobID), nil
+}
+
+func (m *MockDriver) GetUpdatesStatus() (*UpdatesReport, error) {
+	return m.CheckUpdates()
+}
+
+func (m *MockDriver) CheckUpdates() (*UpdatesReport, error) {
+	return &UpdatesReport{
+		CheckedAt:      time.Now().Format("2006-01-02 15:04:05"),
+		TotalAvailable: 1,
+		Components: []ComponentUpdate{
+			{ID: "php", Name: "Multi-PHP & LSPHP", Installed: true, CurrentVersion: "7.4.33, 8.1.32, 8.2.28, 8.3.37, 8.4.28", LatestVersion: "1 paket guncellemesi", UpdateAvailable: true, Packages: []string{"php8.3-fpm → 8.3.38"}},
+			{ID: "mariadb", Name: "MariaDB Veritabani", Installed: true, CurrentVersion: "10.11.14", LatestVersion: "10.11.14", UpdateAvailable: false},
+			{ID: "phpmyadmin", Name: "phpMyAdmin", Installed: true, CurrentVersion: "5.2.2", LatestVersion: "5.2.2", UpdateAvailable: false},
+			{ID: "litespeed", Name: "LiteSpeed Enterprise (LSWS)", Installed: m.lsInstalled, CurrentVersion: "6.3.8", LatestVersion: "6.3.8", UpdateAvailable: false},
+			{ID: "nginx", Name: "Nginx Web Sunucusu", Installed: true, CurrentVersion: "1.24.0", LatestVersion: "1.24.0", UpdateAvailable: false},
+		},
+	}, nil
+}
+
+func (m *MockDriver) ApplyUpdate(target string) error {
+	return nil
+}
+
+func (m *MockDriver) EnsureAutoSSLSystemHook() error {
+	return nil
+}
+
+func (m *MockDriver) RenewAllSSL() (string, error) {
+	return "[Demo] Tum SSL sertifikalari kontrol edildi; suresi yaklasan sertifikalar yenilendi.", nil
+}
+
+func (m *MockDriver) GetServerPublicIP() string {
+	return "127.0.0.1"
+}
+
+func (m *MockDriver) GetLiveMonitor() (*LiveMonitorReport, error) {
+	now := time.Now()
+	hist := make([]TrafficPoint, 0, 20)
+	for i := 19; i >= 0; i-- {
+		t := now.Add(-time.Duration(i*2) * time.Second)
+		hist = append(hist, TrafficPoint{
+			Time:       t.Format("15:04:05"),
+			RxBytesSec: float64(45000 + ((i*17321)%180000)),
+			TxBytesSec: float64(120000 + ((i*29413)%420000)),
+			CPUPercent: 12.5 + float64(i%7),
+			MemPercent: 27.4,
+		})
+	}
+	last := hist[len(hist)-1]
+	return &LiveMonitorReport{
+		Timestamp:    now.Format("15:04:05"),
+		CPUPercent:   last.CPUPercent,
+		MemUsedMB:    1120,
+		MemTotalMB:   4096,
+		MemPercent:   27.4,
+		RxBytesSec:   last.RxBytesSec,
+		TxBytesSec:   last.TxBytesSec,
+		RxTotalBytes: 2450 * 1024 * 1024,
+		TxTotalBytes: 8120 * 1024 * 1024,
+		Interfaces: []NetInterfaceStat{
+			{Name: "eth0", RxBytesSec: last.RxBytesSec, TxBytesSec: last.TxBytesSec, RxTotal: 2450 * 1024 * 1024, TxTotal: 8120 * 1024 * 1024},
+		},
+		History: hist,
+		Software: []SoftwareUsage{
+			{Name: "MariaDB Server", Key: "mariadb", Category: "db", User: "mysql", Instances: 1, CPUPercent: 1.8, MemMB: 215.4, MemPercent: 5.3},
+			{Name: "LiteSpeed Enterprise", Key: "litespeed", Category: "web", User: "www-data", Instances: 3, CPUPercent: 2.4, MemMB: 58.2, MemPercent: 1.4},
+			{Name: "LSPHP (LiteSpeed PHP)", Key: "lsphp", Category: "php", User: "www-data", Instances: 4, CPUPercent: 4.1, MemMB: 96.5, MemPercent: 2.4},
+			{Name: "VeloPanel", Key: "velopanel", Category: "panel", User: "root", Instances: 1, CPUPercent: 0.2, MemMB: 8.4, MemPercent: 0.2},
+		},
+		TopProcesses: []ProcessUsage{
+			{PID: 1042, User: "www-data", Name: "LSPHP (LiteSpeed PHP)", Command: "lsphp83: /var/www/site/index.php", CPUPercent: 3.2, MemMB: 34.5, MemPercent: 0.8},
+			{PID: 812, User: "mysql", Name: "MariaDB Server", Command: "/usr/sbin/mariadbd", CPUPercent: 1.8, MemMB: 215.4, MemPercent: 5.3},
+			{PID: 950, User: "www-data", Name: "LiteSpeed Enterprise", Command: "litespeed (lshttpd - #01)", CPUPercent: 1.4, MemMB: 21.0, MemPercent: 0.5},
+		},
+	}, nil
+}
+
+func (m *MockDriver) GetFTPStatus() (*FTPStatus, error) {
+	return &FTPStatus{
+		Installed:    true,
+		Active:       true,
+		Host:         "127.0.0.1",
+		Port:         21,
+		PassiveRange: "30000-30500",
+		TLSEnabled:   true,
+	}, nil
+}
+
+func (m *MockDriver) CreateFTPAccount(username, password, directory string) error {
+	return ValidateFTPUsername(username)
+}
+
+func (m *MockDriver) ChangeFTPPassword(username, password string) error {
+	return ValidateFTPUsername(username)
+}
+
+func (m *MockDriver) DeleteFTPAccount(username string) error {
+	return nil
+}

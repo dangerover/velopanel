@@ -1,0 +1,422 @@
+import React, { useEffect, useState } from 'react'
+import {
+  Users,
+  Plus,
+  KeyRound,
+  Trash2,
+  Copy,
+  Check,
+  X,
+  Power,
+  Shield,
+  Pencil,
+} from 'lucide-react'
+import { api } from '../api'
+import type { PanelUser, Site, SitePermissions } from '../types'
+
+interface Props {
+  fixedSite?: Site
+  notify: (msg: string, type?: 'ok' | 'err') => void
+}
+
+const DEFAULT_PERMS: SitePermissions = {
+  php: true,
+  ssl: true,
+  files: true,
+  databases: true,
+  ftp: true,
+  crons: true,
+  logs: true,
+  vhost: false,
+}
+
+const PERM_LABELS: { key: keyof SitePermissions; label: string; desc: string }[] = [
+  { key: 'files', label: 'Dosya Yöneticisi', desc: 'Dosya yükleme, zip açma, kod editörü, WordPress kurulumu' },
+  { key: 'databases', label: 'Veritabanları & phpMyAdmin', desc: 'Kendi sitesi için MariaDB DB/kullanıcı oluşturma' },
+  { key: 'ftp', label: 'FTP Hesapları', desc: 'Kendi sitesi için FTP kullanıcısı açma ve şifre değiştirme' },
+  { key: 'crons', label: 'Cron İşleri (www-data)', desc: 'Yalnızca www-data kullanıcısı ile site cron görevleri' },
+  { key: 'ssl', label: 'SSL / HTTPS', desc: "Let's Encrypt SSL alma, yenileme ve HTTPS yönlendirme" },
+  { key: 'php', label: 'PHP & Site Ayarları', desc: 'PHP sürümü değiştirme, preset, LSCache, alias' },
+  { key: 'logs', label: 'Site Logları', desc: 'Kendi sitesinin Access ve Error loglarını görme' },
+  { key: 'vhost', label: 'VHost Config (Gelişmiş)', desc: 'Siteye özel LiteSpeed/Nginx vhost dosyasını düzenleme' },
+]
+
+export function PanelUsersView({ fixedSite, notify }: Props) {
+  const [users, setUsers] = useState<PanelUser[]>([])
+  const [sites, setSites] = useState<Site[]>([])
+  const [showModal, setShowModal] = useState(false)
+  const [editing, setEditing] = useState<PanelUser | null>(null)
+  const [credBanner, setCredBanner] = useState<{ url: string; username: string; password: string; domain: string } | null>(
+    null,
+  )
+  const [copied, setCopied] = useState(false)
+
+  // Form
+  const [siteId, setSiteId] = useState(fixedSite?.id || '')
+  const [username, setUsername] = useState('')
+  const [password, setPassword] = useState('')
+  const [perms, setPerms] = useState<SitePermissions>({ ...DEFAULT_PERMS })
+  const [saving, setSaving] = useState(false)
+
+  const load = async () => {
+    try {
+      const [uRes, sRes] = await Promise.all([
+        api.listPanelUsers(fixedSite?.id),
+        fixedSite ? Promise.resolve({ sites: [fixedSite] }) : api.listSites(),
+      ])
+      setUsers(uRes.users || [])
+      setSites(sRes.sites || [])
+      if (!fixedSite && !siteId && sRes.sites?.length > 0) {
+        setSiteId(sRes.sites[0].id)
+      }
+    } catch (e: any) {
+      notify(e.message, 'err')
+    }
+  }
+
+  useEffect(() => {
+    load()
+  }, [fixedSite?.id])
+
+  const openCreate = () => {
+    const defSite = fixedSite || sites[0]
+    setEditing(null)
+    setSiteId(defSite?.id || '')
+    setUsername(defSite ? defSite.domain.replace(/[^a-z0-9]/gi, '').slice(0, 14) : '')
+    setPassword('')
+    setPerms({ ...DEFAULT_PERMS })
+    setShowModal(true)
+  }
+
+  const openEdit = (u: PanelUser) => {
+    setEditing(u)
+    setSiteId(u.site_id)
+    setUsername(u.username)
+    setPassword('')
+    setPerms({ ...u.permissions })
+    setShowModal(true)
+  }
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    const panelUrl = typeof window !== 'undefined' ? window.location.origin : ''
+    try {
+      if (editing) {
+        const res = await api.updatePanelUser(editing.id, {
+          password: password.trim() || undefined,
+          permissions: perms,
+        })
+        if (res.password) {
+          setCredBanner({ url: panelUrl, username: res.user.username, password: res.password, domain: res.user.site_domain })
+        }
+        notify(`${res.user.username} yetkileri güncellendi!`)
+      } else {
+        const res = await api.createPanelUser({
+          username: username.trim(),
+          password: password.trim() || undefined,
+          site_id: fixedSite ? fixedSite.id : siteId,
+          permissions: perms,
+        })
+        setCredBanner({
+          url: panelUrl,
+          username: res.user.username,
+          password: res.password,
+          domain: res.user.site_domain,
+        })
+        notify(`${res.user.username} site panel kullanıcısı oluşturuldu!`)
+      }
+      setShowModal(false)
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const toggleActive = async (u: PanelUser) => {
+    try {
+      await api.updatePanelUser(u.id, { active: !u.active })
+      notify(u.active ? `${u.username} pasif yapıldı` : `${u.username} aktif edildi`)
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const resetPass = async (u: PanelUser) => {
+    const custom = window.prompt(
+      `"${u.username}" için yeni panel şifresi girin (en az 6 karakter):`,
+      '',
+    )
+    if (!custom || !custom.trim()) return
+    try {
+      const res = await api.updatePanelUser(u.id, { password: custom.trim() })
+      setCredBanner({
+        url: window.location.origin,
+        username: u.username,
+        password: res.password || custom.trim(),
+        domain: u.site_domain,
+      })
+      notify(`${u.username} şifresi güncellendi`)
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const remove = async (u: PanelUser) => {
+    if (!window.confirm(`"${u.username}" panel kullanıcısı silinsin mi?`)) return
+    try {
+      await api.deletePanelUser(u.id)
+      notify(`${u.username} silindi`)
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const copyCreds = () => {
+    if (!credBanner) return
+    navigator.clipboard.writeText(
+      `Site Paneli Adresi: ${credBanner.url}\nFTP Sunucusu: ${window.location.hostname} (Port 21, FTP/FTPS)\nSite: ${credBanner.domain}\nKullanıcı Adı: ${credBanner.username}\nŞifre: ${credBanner.password}`,
+    )
+    setCopied(true)
+    setTimeout(() => setCopied(false), 2000)
+  }
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className={`${fixedSite ? 'text-base' : 'text-xl'} font-bold text-white flex items-center gap-2`}>
+            <Users className="w-5 h-5 text-emerald-400" />
+            {fixedSite ? `${fixedSite.domain} — Site Panel Hesapları` : 'Site Panel Kullanıcıları (Müşteri Hesapları)'}
+          </h2>
+          <p className="text-xs text-slate-400 mt-1">
+            Root dışında yalnızca kendi sitesine ve izin verilen modüllere erişebilen müşteri paneli hesapları oluşturun.
+          </p>
+        </div>
+        <button
+          onClick={openCreate}
+          disabled={!fixedSite && sites.length === 0}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 font-semibold text-xs sm:text-sm transition"
+        >
+          <Plus className="w-4 h-4" /> Yeni Panel Kullanıcısı
+        </button>
+      </div>
+
+      {credBanner && (
+        <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="text-xs font-semibold text-emerald-300">
+              Site Müşteri Paneli & FTP/FTPS Giriş Bilgileri ({credBanner.domain})
+            </div>
+            <div className="font-mono text-xs text-slate-200 flex flex-wrap gap-x-4 gap-y-1">
+              <span>Panel: <b>{credBanner.url}</b></span>
+              <span>FTP: <b>{window.location.hostname}:21</b></span>
+              <span>Kullanıcı: <b>{credBanner.username}</b></span>
+              <span>Şifre: <b className="text-emerald-300">{credBanner.password}</b></span>
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              onClick={copyCreds}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-200 text-xs font-medium"
+            >
+              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+              {copied ? 'Kopyalandı' : 'Bilgileri Kopyala'}
+            </button>
+            <button onClick={() => setCredBanner(null)} className="text-slate-400 hover:text-white">
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {users.length === 0 ? (
+        <div className="bg-[#090d16] border border-dashed border-[#24334d] rounded-2xl p-10 text-center">
+          <Shield className="w-9 h-9 text-slate-600 mx-auto mb-3" />
+          <div className="text-sm font-semibold text-white">Henüz site panel kullanıcısı yok</div>
+          <p className="text-xs text-slate-400 mt-1">
+            Bir site için kullanıcı adı ve şifre tanımladığınızda müşteri aynı panel adresinden yalnızca kendi sitesine giriş yapabilir.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {users.map((u) => {
+            const activePerms = PERM_LABELS.filter((p) => u.permissions[p.key])
+            return (
+              <div
+                key={u.id}
+                className={`p-4 rounded-2xl border transition flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                  u.active ? 'bg-[#090d16] border-[#1a253b]' : 'bg-[#090d16]/50 border-[#151e30] opacity-60'
+                }`}
+              >
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2.5 flex-wrap">
+                    <span className={`w-2 h-2 rounded-full ${u.active ? 'bg-emerald-400' : 'bg-rose-500'}`} />
+                    <span className="font-mono font-bold text-sm text-white">{u.username}</span>
+                    {!fixedSite && (
+                      <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 text-cyan-300 text-xs font-medium">
+                        {u.site_domain}
+                      </span>
+                    )}
+                    <span
+                      className={`text-[10px] px-2 py-0.5 rounded-full font-semibold ${
+                        u.active ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'
+                      }`}
+                    >
+                      {u.active ? 'Aktif' : 'Askıda'}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {activePerms.map((p) => (
+                      <span
+                        key={p.key}
+                        className="text-[10px] px-2 py-0.5 rounded bg-[#131c2e] border border-[#1e2b45] text-slate-300"
+                      >
+                        {p.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                  <button
+                    onClick={() => openEdit(u)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs text-slate-200 font-medium"
+                  >
+                    <Pencil className="w-3.5 h-3.5 text-emerald-400" /> Yetkiler
+                  </button>
+                  <button
+                    onClick={() => resetPass(u)}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs text-slate-200 font-medium"
+                  >
+                    <KeyRound className="w-3.5 h-3.5 text-amber-400" /> Şifre
+                  </button>
+                  <button
+                    onClick={() => toggleActive(u)}
+                    className="p-2 rounded-xl bg-[#161f30] hover:bg-amber-500/20 text-slate-300"
+                    title={u.active ? 'Askıya Al' : 'Aktifleştir'}
+                  >
+                    <Power className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    onClick={() => remove(u)}
+                    className="p-2 rounded-xl bg-[#161f30] hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                    title="Sil"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
+
+      {/* Create / Edit Modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#1e2b45]">
+              <h3 className="text-base font-bold text-white">
+                {editing ? `Yetkileri Düzenle — ${editing.username}` : 'Yeni Site Panel Kullanıcısı'}
+              </h3>
+              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={submit} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+              {!editing && !fixedSite && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Bağlı Site</label>
+                  <select
+                    required
+                    value={siteId}
+                    onChange={(e) => setSiteId(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                  >
+                    {sites.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        {s.domain}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {!editing && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Panel Kullanıcı Adı</label>
+                  <input
+                    type="text"
+                    required
+                    value={username}
+                    onChange={(e) => setUsername(e.target.value)}
+                    placeholder="ilacbilgi"
+                    className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                  {editing ? 'Yeni Şifre (Değiştirmek istemiyorsanız boş bırakın)' : 'Şifre (Boş bırakılırsa otomatik üretilir)'}
+                </label>
+                <input
+                  type="text"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder={editing ? 'Değiştirmek için yeni şifre girin...' : 'Otomatik güçlü şifre...'}
+                  className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+                />
+              </div>
+
+              <div className="space-y-2 pt-2 border-t border-[#1a253b]">
+                <div className="text-xs font-semibold text-white">Site Bazlı Yetkiler</div>
+                <div className="grid grid-cols-1 gap-2">
+                  {PERM_LABELS.map((p) => (
+                    <label
+                      key={p.key}
+                      className="flex items-start gap-2.5 p-2.5 rounded-xl bg-[#090d16] border border-[#1a253b] cursor-pointer hover:border-emerald-500/35"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={perms[p.key]}
+                        onChange={(e) => setPerms({ ...perms, [p.key]: e.target.checked })}
+                        className="mt-0.5 rounded border-slate-600 bg-slate-900 text-emerald-500"
+                      />
+                      <div>
+                        <div className="text-xs font-semibold text-slate-100">{p.label}</div>
+                        <div className="text-[11px] text-slate-500">{p.desc}</div>
+                      </div>
+                    </label>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="px-4 py-2 rounded-xl bg-[#161f30] text-sm text-slate-300"
+                >
+                  İptal
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
+                >
+                  {saving ? 'Kaydediliyor...' : editing ? 'Yetkileri Kaydet' : 'Kullanıcı Oluştur'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

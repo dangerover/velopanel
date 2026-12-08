@@ -1,0 +1,557 @@
+import React, { useEffect, useState } from 'react'
+import {
+  Clock,
+  Plus,
+  Play,
+  Trash2,
+  Power,
+  Terminal,
+  X,
+  Globe,
+  Shield,
+  Pencil,
+  Sparkles,
+} from 'lucide-react'
+import { api } from '../api'
+import type { CronJob, Site } from '../types'
+
+interface Props {
+  fixedSite?: Site
+  isSiteUser?: boolean
+  notify: (msg: string, type?: 'ok' | 'err') => void
+}
+
+const SCHEDULE_PRESETS = [
+  { label: 'Her dakika', expr: '* * * * *' },
+  { label: 'Her 5 dk', expr: '*/5 * * * *' },
+  { label: 'Her 15 dk', expr: '*/15 * * * *' },
+  { label: 'Saatlik', expr: '0 * * * *' },
+  { label: 'Günlük 03:00', expr: '0 3 * * *' },
+  { label: 'Haftalık (Pzt)', expr: '0 4 * * 1' },
+  { label: 'Açılışta', expr: '@reboot' },
+]
+
+export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
+  const [crons, setCrons] = useState<CronJob[]>([])
+  const [sites, setSites] = useState<Site[]>([])
+  const [filter, setFilter] = useState<string>('all') // 'all', 'root', or site_id
+  const [loading, setLoading] = useState(true)
+  const [runningId, setRunningId] = useState<string | null>(null)
+  const [logModal, setLogModal] = useState<{ job: CronJob; log: string } | null>(null)
+
+  // Create / Edit modal state
+  const [showModal, setShowModal] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [siteId, setSiteId] = useState(fixedSite?.id || '')
+  const [user, setUser] = useState<'www-data' | 'root'>(fixedSite ? 'www-data' : 'root')
+  const [schedule, setSchedule] = useState('*/5 * * * *')
+  const [command, setCommand] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  const load = async () => {
+    setLoading(true)
+    try {
+      const [cRes, sRes] = await Promise.all([
+        api.listCrons(fixedSite?.id),
+        fixedSite ? Promise.resolve({ sites: [fixedSite] }) : api.listSites(),
+      ])
+      setCrons(cRes.crons || [])
+      setSites(sRes.sites || [])
+    } catch (e: any) {
+      notify(e.message, 'err')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+  }, [fixedSite?.id])
+
+  const selectedSiteObj = fixedSite || sites.find((s) => s.id === siteId)
+
+  const openCreate = () => {
+    setEditingId(null)
+    setName('')
+    setSiteId(fixedSite?.id || '')
+    setUser(fixedSite ? 'www-data' : 'root')
+    setSchedule('*/5 * * * *')
+    setCommand('')
+    setShowModal(true)
+  }
+
+  const openEdit = (job: CronJob) => {
+    setEditingId(job.id)
+    setName(job.name)
+    setSiteId(fixedSite?.id || job.site_id || '')
+    setUser(job.user)
+    setSchedule(job.schedule)
+    setCommand(job.command)
+    setShowModal(true)
+  }
+
+  const applySitePreset = (kind: 'laravel' | 'wordpress' | 'php' | 'curl') => {
+    const s = selectedSiteObj
+    if (!s) return
+    const phpBin = s.php_version && s.php_version !== 'none' ? `/usr/bin/php${s.php_version}` : '/usr/bin/php8.3'
+    const docRoot = `${s.root_dir}/${s.public_subdir}`
+    if (kind === 'laravel') {
+      setName(`${s.domain} Laravel Scheduler`)
+      setSchedule('* * * * *')
+      setCommand(`cd ${s.root_dir} && ${phpBin} artisan schedule:run`)
+      setUser('www-data')
+    } else if (kind === 'wordpress') {
+      setName(`${s.domain} WP-Cron`)
+      setSchedule('*/5 * * * *')
+      setCommand(`${phpBin} ${docRoot}/wp-cron.php`)
+      setUser('www-data')
+    } else if (kind === 'php') {
+      setName(`${s.domain} PHP Cron`)
+      setSchedule('*/15 * * * *')
+      setCommand(`${phpBin} ${docRoot}/cron.php`)
+      setUser('www-data')
+    } else {
+      const proto = s.ssl_enabled ? 'https' : 'http'
+      setName(`${s.domain} URL Cron`)
+      setSchedule('*/10 * * * *')
+      setCommand(`curl -fsS ${proto}://${s.domain}/cron.php`)
+      setUser('www-data')
+    }
+  }
+
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSaving(true)
+    try {
+      const payload = {
+        name: name.trim(),
+        site_id: fixedSite ? fixedSite.id : siteId,
+        user,
+        schedule: schedule.trim(),
+        command: command.trim(),
+      }
+      if (editingId) {
+        await api.updateCron(editingId, payload)
+        notify('Cron işi güncellendi ve /etc/cron.d/velopanel senkronize edildi')
+      } else {
+        await api.createCron(payload)
+        notify('Cron işi oluşturuldu ve sisteme tanımlandı!')
+      }
+      setShowModal(false)
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const toggleEnabled = async (job: CronJob) => {
+    try {
+      await api.updateCron(job.id, { enabled: !job.enabled })
+      notify(job.enabled ? 'Cron işi duraklatıldı' : 'Cron işi etkinleştirildi')
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const runNow = async (job: CronJob) => {
+    setRunningId(job.id)
+    try {
+      const res = await api.runCronNow(job.id)
+      notify(res.ok ? `"${job.name}" başarıyla çalıştırıldı` : `Çalıştırma hatası: ${res.error}`, res.ok ? 'ok' : 'err')
+      setLogModal({ job: res.cron, log: res.output || res.error || '' })
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setRunningId(null)
+    }
+  }
+
+  const viewLog = async (job: CronJob) => {
+    try {
+      const res = await api.getCronLog(job.id)
+      setLogModal({ job, log: res.log })
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const remove = async (job: CronJob) => {
+    if (!window.confirm(`"${job.name}" cron işi kalıcı olarak silinsin mi?`)) return
+    try {
+      await api.deleteCron(job.id)
+      notify('Cron işi silindi')
+      await load()
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const visibleCrons = crons.filter((c) => {
+    if (fixedSite) return true
+    if (filter === 'all') return true
+    if (filter === 'root') return !c.site_id
+    return c.site_id === filter
+  })
+
+  return (
+    <div className="space-y-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h2 className={`${fixedSite ? 'text-base' : 'text-xl'} font-bold text-white flex items-center gap-2`}>
+            <Clock className="w-5 h-5 text-emerald-400" />
+            {fixedSite ? `${fixedSite.domain} — Cron İşleri` : 'Cron İşleri (Root & Site Bazlı)'}
+          </h2>
+          <p className="text-xs text-slate-400 mt-1">
+            {fixedSite
+              ? 'Bu site için zamanlanmış PHP, Laravel, WordPress veya sistem görevlerini yönetin.'
+              : 'Sunucudaki tüm sistem (root) ve site bazlı cron görevlerini /etc/cron.d/velopanel üzerinden yönetin.'}
+          </p>
+        </div>
+        <button
+          onClick={openCreate}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm transition"
+        >
+          <Plus className="w-4 h-4" /> Yeni Cron Ekle
+        </button>
+      </div>
+
+      {/* Global filter bar (only in Root CronJobs page) */}
+      {!fixedSite && (
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            onClick={() => setFilter('all')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+              filter === 'all'
+                ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/40'
+                : 'bg-[#0f1623] text-slate-400 border border-[#1e2b45] hover:text-white'
+            }`}
+          >
+            Tümü ({crons.length})
+          </button>
+          <button
+            onClick={() => setFilter('root')}
+            className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+              filter === 'root'
+                ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                : 'bg-[#0f1623] text-slate-400 border border-[#1e2b45] hover:text-white'
+            }`}
+          >
+            Sistem / Root ({crons.filter((c) => !c.site_id).length})
+          </button>
+          {sites.map((s) => (
+            <button
+              key={s.id}
+              onClick={() => setFilter(s.id)}
+              className={`px-3 py-1.5 rounded-xl text-xs font-semibold transition ${
+                filter === s.id
+                  ? 'bg-cyan-500/20 text-cyan-300 border border-cyan-500/40'
+                  : 'bg-[#0f1623] text-slate-400 border border-[#1e2b45] hover:text-white'
+              }`}
+            >
+              {s.domain} ({crons.filter((c) => c.site_id === s.id).length})
+            </button>
+          ))}
+        </div>
+      )}
+
+      {/* List */}
+      {loading ? (
+        <div className="h-32 rounded-2xl bg-[#090d16] border border-[#1a253b] animate-pulse" />
+      ) : visibleCrons.length === 0 ? (
+        <div className="bg-[#090d16] border border-dashed border-[#24334d] rounded-2xl p-10 text-center">
+          <Clock className="w-9 h-9 text-slate-600 mx-auto mb-3" />
+          <div className="text-sm font-semibold text-white">Henüz cron işi eklenmemiş</div>
+          <p className="text-xs text-slate-400 mt-1">
+            Laravel Scheduler, WordPress WP-Cron, özel PHP script veya root sistem görevleri oluşturabilirsiniz.
+          </p>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          {visibleCrons.map((job) => (
+            <div
+              key={job.id}
+              className={`p-4 rounded-2xl border transition flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${
+                job.enabled
+                  ? 'bg-[#090d16] border-[#1a253b]'
+                  : 'bg-[#090d16]/50 border-[#151e30] opacity-65'
+              }`}
+            >
+              <div className="min-w-0 space-y-1.5">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span
+                    className={`w-2 h-2 rounded-full ${job.enabled ? 'bg-emerald-400' : 'bg-slate-600'}`}
+                  />
+                  <span className="text-sm font-bold text-white">{job.name}</span>
+                  <span className="px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 font-mono text-xs font-semibold">
+                    {job.schedule}
+                  </span>
+                  <span
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-mono font-semibold ${
+                      job.user === 'root'
+                        ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                        : 'bg-slate-800 text-slate-300'
+                    }`}
+                  >
+                    {job.user === 'root' && <Shield className="w-3 h-3" />}
+                    {job.user}
+                  </span>
+                  {!fixedSite && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 text-[11px]">
+                      <Globe className="w-3 h-3" />
+                      {job.site_domain || 'Sistem / Root'}
+                    </span>
+                  )}
+                </div>
+                <div className="text-xs font-mono text-slate-400 break-all bg-[#0c1220] px-3 py-1.5 rounded-lg border border-[#162035]">
+                  {job.command}
+                </div>
+                {job.last_run_at && (
+                  <div className="text-[11px] text-slate-500 flex items-center gap-2">
+                    <span>Son test: {job.last_run_at}</span>
+                    <span className={job.last_status === 'ok' ? 'text-emerald-400' : 'text-rose-400'}>
+                      • {job.last_status === 'ok' ? 'Başarılı' : 'Hatalı'}
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 shrink-0 flex-wrap">
+                <button
+                  onClick={() => runNow(job)}
+                  disabled={runningId === job.id}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold transition"
+                  title="Şimdi Çalıştır (Test)"
+                >
+                  <Play className="w-3.5 h-3.5" />
+                  {runningId === job.id ? 'Çalışıyor...' : 'Çalıştır'}
+                </button>
+                <button
+                  onClick={() => viewLog(job)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-slate-300 text-xs"
+                  title="Logları Gör"
+                >
+                  <Terminal className="w-3.5 h-3.5" /> Log
+                </button>
+                <button
+                  onClick={() => toggleEnabled(job)}
+                  className={`p-2 rounded-xl transition ${
+                    job.enabled
+                      ? 'bg-[#161f30] hover:bg-amber-500/20 text-emerald-400 hover:text-amber-300'
+                      : 'bg-[#161f30] hover:bg-emerald-500/20 text-slate-500 hover:text-emerald-300'
+                  }`}
+                  title={job.enabled ? 'Duraklat' : 'Etkinleştir'}
+                >
+                  <Power className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => openEdit(job)}
+                  className="p-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-slate-300"
+                  title="Düzenle"
+                >
+                  <Pencil className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  onClick={() => remove(job)}
+                  className="p-2 rounded-xl bg-[#161f30] hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
+                  title="Sil"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Create / Edit Modal */}
+      {showModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#1e2b45]">
+              <h3 className="text-base font-bold text-white">
+                {editingId ? 'Cron İşini Düzenle' : 'Yeni Cron İşi Oluştur'}
+              </h3>
+              <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <form onSubmit={submit} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Görev Adı</label>
+                  <input
+                    type="text"
+                    required
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="Örn: Laravel Queue / Yedekleme"
+                    className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Çalıştırma Kullanıcısı</label>
+                  <select
+                    value={isSiteUser ? 'www-data' : user}
+                    disabled={isSiteUser}
+                    onChange={(e) => setUser(e.target.value as 'www-data' | 'root')}
+                    className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white disabled:opacity-70"
+                  >
+                    <option value="www-data">www-data (Site Kullanıcısı — Önerilen)</option>
+                    {!isSiteUser && <option value="root">root (Tam Sistem Yetkisi)</option>}
+                  </select>
+                </div>
+              </div>
+
+              {!fixedSite && (
+                <div>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                    Kapsam (Sistem / Root veya Site Bazlı)
+                  </label>
+                  <select
+                    value={siteId}
+                    onChange={(e) => {
+                      setSiteId(e.target.value)
+                      if (e.target.value && !editingId) setUser('www-data')
+                      if (!e.target.value && !editingId) setUser('root')
+                    }}
+                    className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                  >
+                    <option value="">Sistem / Root (Genel — Siteye Bağlı Değil)</option>
+                    {sites.map((s) => (
+                      <option key={s.id} value={s.id}>
+                        Site: {s.domain} (PHP {s.php_version})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {/* Quick Site Script Presets */}
+              {selectedSiteObj && (
+                <div className="p-3 rounded-xl bg-[#090d16] border border-[#1a253b] space-y-2">
+                  <div className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" /> {selectedSiteObj.domain} için Hazır Şablonlar
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => applySitePreset('laravel')}
+                      className="px-2.5 py-1 rounded-lg bg-[#161f30] hover:bg-emerald-500/20 text-xs text-slate-200 hover:text-emerald-300 transition"
+                    >
+                      Laravel Scheduler
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applySitePreset('wordpress')}
+                      className="px-2.5 py-1 rounded-lg bg-[#161f30] hover:bg-emerald-500/20 text-xs text-slate-200 hover:text-emerald-300 transition"
+                    >
+                      WordPress WP-Cron
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applySitePreset('php')}
+                      className="px-2.5 py-1 rounded-lg bg-[#161f30] hover:bg-emerald-500/20 text-xs text-slate-200 hover:text-emerald-300 transition"
+                    >
+                      PHP Script (cron.php)
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => applySitePreset('curl')}
+                      className="px-2.5 py-1 rounded-lg bg-[#161f30] hover:bg-emerald-500/20 text-xs text-slate-200 hover:text-emerald-300 transition"
+                    >
+                      URL Tetikle (curl)
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                  Zamanlama (Cron İfadesi: dk saat gün ay hafta)
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={schedule}
+                  onChange={(e) => setSchedule(e.target.value)}
+                  placeholder="*/5 * * * *"
+                  className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-emerald-300"
+                />
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {SCHEDULE_PRESETS.map((p) => (
+                    <button
+                      type="button"
+                      key={p.expr}
+                      onClick={() => setSchedule(p.expr)}
+                      className={`px-2 py-1 rounded-lg text-[11px] border transition ${
+                        schedule === p.expr
+                          ? 'bg-indigo-500/20 border-indigo-500/40 text-indigo-200'
+                          : 'bg-[#090d16] border-[#1e2b45] text-slate-400 hover:text-white'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">Komut</label>
+                <input
+                  type="text"
+                  required
+                  value={command}
+                  onChange={(e) => setCommand(e.target.value)}
+                  placeholder="/usr/bin/php8.3 /var/www/site.com/public_html/cron.php"
+                  className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                />
+              </div>
+
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setShowModal(false)}
+                  className="px-4 py-2 rounded-xl bg-[#161f30] text-sm text-slate-300"
+                >
+                  İptal
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
+                >
+                  {saving ? 'Kaydediliyor...' : editingId ? 'Güncelle' : 'Cron İşini Kaydet'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Log Viewer Modal */}
+      {logModal && (
+        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden">
+            <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#1e2b45]">
+              <div className="text-sm font-bold text-white flex items-center gap-2">
+                <Terminal className="w-4 h-4 text-emerald-400" /> {logModal.job.name} — Çıktı / Log
+              </div>
+              <button onClick={() => setLogModal(null)} className="text-slate-400 hover:text-white">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <pre className="p-4 bg-[#070a12] text-slate-200 font-mono text-xs leading-relaxed max-h-[65vh] overflow-auto whitespace-pre-wrap">
+              {logModal.log || '(Çıktı yok)'}
+            </pre>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

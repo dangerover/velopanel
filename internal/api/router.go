@@ -1,0 +1,185 @@
+package api
+
+import (
+	"encoding/json"
+	"io/fs"
+	"net/http"
+	"strings"
+
+	"velopanel/internal/auth"
+	"velopanel/internal/autossl"
+	"velopanel/internal/config"
+	"velopanel/internal/driver"
+	"velopanel/internal/store"
+)
+
+type Server struct {
+	cfg     *config.Config
+	store   *store.Store
+	auth    *auth.Manager
+	driver  driver.Driver
+	autossl *autossl.Service
+	uiFS    fs.FS
+}
+
+func NewServer(cfg *config.Config, st *store.Store, am *auth.Manager, drv driver.Driver, autoSSL *autossl.Service, uiFS fs.FS) *Server {
+	return &Server{
+		cfg:     cfg,
+		store:   st,
+		auth:    am,
+		driver:  drv,
+		autossl: autoSSL,
+		uiFS:    uiFS,
+	}
+}
+
+func (s *Server) Routes() http.Handler {
+	mux := http.NewServeMux()
+
+	// Public auth & health routes
+	mux.HandleFunc("GET /api/health", s.handleHealth)
+	mux.HandleFunc("POST /api/auth/login", s.handleLogin)
+	mux.HandleFunc("POST /api/auth/logout", s.handleLogout)
+	mux.HandleFunc("GET /api/auth/me", s.handleMe)
+
+	// Authenticated self-service routes
+	mux.HandleFunc("POST /api/auth/password", s.requireAuth(s.handleChangePassword))
+	mux.HandleFunc("GET /api/phpmyadmin/status", s.requireAuth(s.handlePhpMyAdminStatus))
+
+	// Root / Admin-only System & Server Management
+	mux.HandleFunc("GET /api/system/metrics", s.requireAdmin(s.handleMetrics))
+	mux.HandleFunc("GET /api/system/monitor", s.requireAdmin(s.handleLiveMonitor))
+	mux.HandleFunc("POST /api/system/services/{name}/restart", s.requireAdmin(s.handleRestartService))
+	mux.HandleFunc("GET /api/system/activities", s.requireAdmin(s.handleActivities))
+
+	// Root / Admin-only Site Panel Users CRUD
+	mux.HandleFunc("GET /api/users", s.requireAdmin(s.handleListPanelUsers))
+	mux.HandleFunc("POST /api/users", s.requireAdmin(s.handleCreatePanelUser))
+	mux.HandleFunc("PUT /api/users/{id}", s.requireAdmin(s.handleUpdatePanelUser))
+	mux.HandleFunc("DELETE /api/users/{id}", s.requireAdmin(s.handleDeletePanelUser))
+
+	// Sites (Admin: all; Site user: own site with RBAC permissions)
+	mux.HandleFunc("GET /api/sites", s.requireAuth(s.handleListSites))
+	mux.HandleFunc("POST /api/sites", s.requireAdmin(s.handleCreateSite))
+	mux.HandleFunc("GET /api/sites/{id}", s.requireSitePerm("view", s.handleGetSite))
+	mux.HandleFunc("PUT /api/sites/{id}", s.requireSitePerm("view", s.handleUpdateSite))
+	mux.HandleFunc("DELETE /api/sites/{id}", s.requireAdmin(s.handleDeleteSite))
+	mux.HandleFunc("POST /api/sites/{id}/ssl/issue", s.requireSitePerm("ssl", s.handleIssueSSL))
+	mux.HandleFunc("POST /api/sites/{id}/ssl/renew", s.requireSitePerm("ssl", s.handleRenewSSL))
+	mux.HandleFunc("DELETE /api/sites/{id}/ssl", s.requireSitePerm("ssl", s.handleRemoveSSL))
+	mux.HandleFunc("GET /api/sites/{id}/nginx", s.requireSitePerm("vhost", s.handleGetNginx))
+	mux.HandleFunc("PUT /api/sites/{id}/nginx", s.requireSitePerm("vhost", s.handleSaveNginx))
+	mux.HandleFunc("GET /api/sites/{id}/logs", s.requireSitePerm("logs", s.handleGetLogs))
+	mux.HandleFunc("DELETE /api/sites/{id}/logs", s.requireSitePerm("logs", s.handleClearLogs))
+	mux.HandleFunc("POST /api/sites/{id}/wordpress", s.requireSitePerm("files", s.handleInstallWordPress))
+	mux.HandleFunc("POST /api/sites/{id}/permissions", s.requireSitePerm("files", s.handleFixPermissions))
+
+	// Site File Manager (requires files permission)
+	mux.HandleFunc("GET /api/sites/{id}/files", s.requireSitePerm("files", s.handleListFiles))
+	mux.HandleFunc("GET /api/sites/{id}/files/read", s.requireSitePerm("files", s.handleReadFile))
+	mux.HandleFunc("POST /api/sites/{id}/files/write", s.requireSitePerm("files", s.handleWriteFile))
+	mux.HandleFunc("POST /api/sites/{id}/files/mkdir", s.requireSitePerm("files", s.handleMkdir))
+	mux.HandleFunc("POST /api/sites/{id}/files/upload", s.requireSitePerm("files", s.handleUploadFile))
+	mux.HandleFunc("POST /api/sites/{id}/files/unzip", s.requireSitePerm("files", s.handleUnzipFile))
+	mux.HandleFunc("POST /api/sites/{id}/files/rename", s.requireSitePerm("files", s.handleRenameFile))
+	mux.HandleFunc("DELETE /api/sites/{id}/files", s.requireSitePerm("files", s.handleDeleteFile))
+
+	// Global Multi-PHP (Admin only)
+	mux.HandleFunc("GET /api/php", s.requireAdmin(s.handleListPHP))
+	mux.HandleFunc("PUT /api/php/{version}/ini", s.requireAdmin(s.handleUpdatePHPIni))
+	mux.HandleFunc("POST /api/php/{version}/restart", s.requireAdmin(s.handleRestartPHP))
+
+	// Databases (Scoped inside handler for site users)
+	mux.HandleFunc("GET /api/databases", s.requireAuth(s.handleListDatabases))
+	mux.HandleFunc("POST /api/databases", s.requireAuth(s.handleCreateDatabase))
+	mux.HandleFunc("PUT /api/databases/{id}/password", s.requireAuth(s.handleChangeDatabasePassword))
+	mux.HandleFunc("PUT /api/databases/{id}/site", s.requireAdmin(s.handleUpdateDatabaseSite))
+	mux.HandleFunc("GET /api/databases/{id}/export", s.requireAuth(s.handleExportDatabase))
+	mux.HandleFunc("DELETE /api/databases/{id}", s.requireAuth(s.handleDeleteDatabase))
+
+	// Web Server Engine & LiteSpeed Enterprise (Admin only)
+	mux.HandleFunc("GET /api/litespeed/status", s.requireAdmin(s.handleLiteSpeedStatus))
+	mux.HandleFunc("POST /api/litespeed/install", s.requireAdmin(s.handleLiteSpeedInstall))
+	mux.HandleFunc("POST /api/litespeed/license/apply", s.requireAdmin(s.handleLiteSpeedLicenseApply))
+	mux.HandleFunc("POST /api/litespeed/license/verify", s.requireAdmin(s.handleLiteSpeedLicenseVerify))
+	mux.HandleFunc("POST /api/litespeed/license/migrate", s.requireAdmin(s.handleLiteSpeedLicenseMigrate))
+	mux.HandleFunc("POST /api/litespeed/control", s.requireAdmin(s.handleLiteSpeedControl))
+	mux.HandleFunc("POST /api/webserver/switch", s.requireAdmin(s.handleSwitchWebEngine))
+
+	// Cron Jobs (Scoped inside handler for site users; root user blocked for site users)
+	mux.HandleFunc("GET /api/crons", s.requireAuth(s.handleListCrons))
+	mux.HandleFunc("POST /api/crons", s.requireAuth(s.handleCreateCron))
+	mux.HandleFunc("PUT /api/crons/{id}", s.requireAuth(s.handleUpdateCron))
+	mux.HandleFunc("DELETE /api/crons/{id}", s.requireAuth(s.handleDeleteCron))
+	mux.HandleFunc("POST /api/crons/{id}/run", s.requireAuth(s.handleRunCronNow))
+	mux.HandleFunc("GET /api/crons/{id}/log", s.requireAuth(s.handleGetCronLog))
+
+	// System & Stack Updates (Admin only)
+	mux.HandleFunc("GET /api/updates/status", s.requireAdmin(s.handleUpdatesStatus))
+	mux.HandleFunc("POST /api/updates/check", s.requireAdmin(s.handleUpdatesCheck))
+	mux.HandleFunc("POST /api/updates/apply", s.requireAdmin(s.handleUpdatesApply))
+
+	// AutoSSL Daily Module (Admin only)
+	mux.HandleFunc("GET /api/autossl/status", s.requireAdmin(s.handleAutoSSLStatus))
+	mux.HandleFunc("PUT /api/autossl/config", s.requireAdmin(s.handleUpdateAutoSSLConfig))
+	mux.HandleFunc("POST /api/autossl/run", s.requireAdmin(s.handleRunAutoSSL))
+
+	// FTP Accounts (Scoped inside handler for site users)
+	mux.HandleFunc("GET /api/ftp", s.requireAuth(s.handleListFTP))
+	mux.HandleFunc("POST /api/ftp", s.requireAuth(s.handleCreateFTP))
+	mux.HandleFunc("PUT /api/ftp/{id}/password", s.requireAuth(s.handleChangeFTPPassword))
+	mux.HandleFunc("DELETE /api/ftp/{id}", s.requireAuth(s.handleDeleteFTP))
+
+	// Embedded React SPA
+	mux.Handle("/", s.spaHandler())
+
+	return withSecurityHeaders(mux)
+}
+
+func (s *Server) spaHandler() http.Handler {
+	fileServer := http.FileServer(http.FS(s.uiFS))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			writeError(w, http.StatusNotFound, "API endpoint bulunamadi")
+			return
+		}
+		cleanPath := strings.TrimPrefix(r.URL.Path, "/")
+		if cleanPath == "" {
+			cleanPath = "index.html"
+		}
+		f, err := s.uiFS.Open(cleanPath)
+		if err != nil {
+			// SPA fallback to index.html
+			r2 := r.Clone(r.Context())
+			r2.URL.Path = "/"
+			fileServer.ServeHTTP(w, r2)
+			return
+		}
+		f.Close()
+		fileServer.ServeHTTP(w, r)
+	})
+}
+
+func withSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "same-origin")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func writeJSON(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(data)
+}
+
+func writeError(w http.ResponseWriter, status int, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg})
+}
+
+func decodeJSON(r *http.Request, dst any) error {
+	dec := json.NewDecoder(http.MaxBytesReader(nil, r.Body, 4*1024*1024))
+	return dec.Decode(dst)
+}

@@ -1,0 +1,293 @@
+export interface SitePermissions {
+  php: boolean
+  ssl: boolean
+  files: boolean
+  databases: boolean
+  ftp: boolean
+  crons: boolean
+  logs: boolean
+  vhost: boolean
+}
+
+export interface PanelUser {
+  id: string
+  username: string
+  site_id: string
+  site_domain: string
+  permissions: SitePermissions
+  active: boolean
+  created_at: string
+}
+
+export interface AuthMe {
+  authenticated: boolean
+  username?: string
+  role?: 'admin' | 'site'
+  site_id?: string
+  site_domain?: string
+  permissions?: SitePermissions
+  mode: 'linux' | 'mock'
+  version: string
+}
+
+export interface ServiceInfo {
+  name: string
+  label: string
+  active: boolean
+  status: string
+}
+
+export interface SystemMetrics {
+  hostname: string
+  os: string
+  kernel: string
+  ip_address: string
+  uptime_seconds: number
+  cpu_cores: number
+  cpu_percent: number
+  load_1: number
+  load_5: number
+  load_15: number
+  mem_total_mb: number
+  mem_used_mb: number
+  mem_percent: number
+  disk_total_gb: number
+  disk_used_gb: number
+  disk_percent: number
+  mode: string
+  web_engine?: 'nginx' | 'litespeed'
+  services: ServiceInfo[]
+}
+
+export interface LiteSpeedStatus {
+  installed: boolean
+  active: boolean
+  web_engine: 'nginx' | 'litespeed'
+  version: string
+  edition: string
+  license_status: string
+  license_type: 'enterprise' | 'trial' | 'missing'
+  serial_masked: string
+  webadmin_port: number
+  quic_enabled: boolean
+  lsphp_versions: string[]
+  install_running: boolean
+  install_log: string
+}
+
+export interface MetricsResponse {
+  metrics: SystemMetrics
+  summary: {
+    sites: number
+    ssl_sites: number
+    databases: number
+  }
+}
+
+export interface Site {
+  id: string
+  domain: string
+  aliases: string[]
+  root_dir: string
+  public_subdir: string
+  php_version: string
+  preset: 'php' | 'wordpress' | 'laravel' | 'mvc' | 'static'
+  ssl_enabled: boolean
+  force_https: boolean
+  ssl_expires_at?: string
+  ssl_issuer?: string
+  lscache_enabled?: boolean
+  status: string
+  created_at: string
+  updated_at: string
+}
+
+export interface PHPIni {
+  memory_limit: string
+  upload_max_filesize: string
+  post_max_size: string
+  max_execution_time: string
+  max_input_vars: string
+  display_errors: string
+}
+
+export interface PHPVersionInfo {
+  version: string
+  installed: boolean
+  active: boolean
+  socket_path: string
+  ini_path: string
+  extensions: string[]
+  settings: PHPIni
+}
+
+export interface FileEntry {
+  name: string
+  path: string
+  is_dir: boolean
+  size: number
+  mode: string
+  mod_time: string
+}
+
+export interface DatabaseRecord {
+  id: string
+  name: string
+  username: string
+  site_id?: string
+  site_domain?: string
+  size_mb: number
+  tables: number
+  created_at: string
+}
+
+export interface Activity {
+  id: string
+  action: string
+  target: string
+  status: 'ok' | 'error'
+  detail: string
+  created_at: string
+}
+
+export interface CronJob {
+  id: string
+  name: string
+  site_id?: string
+  site_domain?: string
+  user: 'www-data' | 'root'
+  schedule: string
+  command: string
+  enabled: boolean
+  last_run_at?: string
+  last_status?: 'ok' | 'error'
+  last_output?: string
+  created_at: string
+  updated_at: string
+}
+
+export interface ComponentUpdate {
+  id: 'php' | 'mariadb' | 'phpmyadmin' | 'litespeed' | 'nginx'
+  name: string
+  installed: boolean
+  current_version: string
+  latest_version: string
+  update_available: boolean
+  packages?: string[]
+  detail?: string
+}
+
+export interface UpdatesReport {
+  checked_at: string
+  total_available: number
+  updating: boolean
+  updating_target?: string
+  update_log?: string
+  components: ComponentUpdate[]
+}
+
+export interface AutoSSLSiteResult {
+  domain: string
+  action: 'issued' | 'renewed' | 'valid' | 'skipped_dns' | 'error'
+  message: string
+}
+
+export interface AutoSSLStatusResponse {
+  autossl: {
+    enabled: boolean
+    daily_hour: number
+    daily_minute: number
+    email: string
+    auto_issue_new: boolean
+    force_https_new: boolean
+    last_run_at?: string
+    last_status?: string
+    last_log?: string
+    last_results?: AutoSSLSiteResult[]
+    next_run_at: string
+    running: boolean
+    total_sites: number
+    ssl_active: number
+    server_ip: string
+  }
+  sites: {
+    id: string
+    domain: string
+    ssl_enabled: boolean
+    force_https: boolean
+    issuer: string
+    expires_at: string
+    days_left: number
+  }[]
+}
+
+export interface NetInterfaceStat {
+  name: string
+  rx_bytes_sec: number
+  tx_bytes_sec: number
+  rx_total: number
+  tx_total: number
+}
+
+export interface TrafficPoint {
+  time: string
+  rx_bytes_sec: number
+  tx_bytes_sec: number
+  cpu_percent: number
+  mem_percent: number
+}
+
+export interface SoftwareUsage {
+  name: string
+  key: string
+  category: 'web' | 'php' | 'db' | 'panel' | 'system'
+  user: string
+  instances: number
+  cpu_percent: number
+  mem_mb: number
+  mem_percent: number
+}
+
+export interface ProcessUsage {
+  pid: number
+  user: string
+  name: string
+  command: string
+  cpu_percent: number
+  mem_mb: number
+  mem_percent: number
+}
+
+export interface LiveMonitorReport {
+  timestamp: string
+  cpu_percent: number
+  mem_used_mb: number
+  mem_total_mb: number
+  mem_percent: number
+  rx_bytes_sec: number
+  tx_bytes_sec: number
+  rx_total_bytes: number
+  tx_total_bytes: number
+  interfaces: NetInterfaceStat[]
+  history: TrafficPoint[]
+  software: SoftwareUsage[]
+  top_processes: ProcessUsage[]
+}
+
+export interface FTPStatus {
+  installed: boolean
+  active: boolean
+  host: string
+  port: number
+  passive_range: string
+  tls_enabled: boolean
+}
+
+export interface FTPAccount {
+  id: string
+  username: string
+  site_id: string
+  site_domain: string
+  directory: string
+  created_at: string
+}

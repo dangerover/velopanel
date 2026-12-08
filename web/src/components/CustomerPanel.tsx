@@ -1,0 +1,606 @@
+import React, { useEffect, useState } from 'react'
+import {
+  Zap,
+  Globe,
+  Code2,
+  ShieldCheck,
+  FolderOpen,
+  Database,
+  HardDriveUpload,
+  Clock,
+  Terminal,
+  FileCode2,
+  KeyRound,
+  LogOut,
+  ExternalLink,
+  Menu,
+  X,
+  Save,
+  RefreshCw,
+  Trash2,
+  Download,
+  Lock,
+} from 'lucide-react'
+import { api } from '../api'
+import type { AuthMe, Site } from '../types'
+import { FileManager } from './FileManager'
+import { DatabasesView } from './DatabasesView'
+import { FTPView } from './FTPView'
+import { CronJobsView } from './CronJobsView'
+
+interface Props {
+  auth: AuthMe
+  onLogout: () => void
+  notify: (msg: string, type?: 'ok' | 'err') => void
+}
+
+const PHP_VERSIONS = ['8.4', '8.3', '8.2', '8.1', '7.4']
+
+export function CustomerPanel({ auth, onLogout, notify }: Props) {
+  const perms = auth.permissions || {
+    php: false,
+    ssl: false,
+    files: false,
+    databases: false,
+    ftp: false,
+    crons: false,
+    logs: false,
+    vhost: false,
+  }
+
+  const [site, setSite] = useState<Site | null>(null)
+  const [mobileMenu, setMobileMenu] = useState(false)
+
+  // Determine first permitted tab
+  const defaultTab = perms.php
+    ? 'overview'
+    : perms.files
+      ? 'files'
+      : perms.databases
+        ? 'databases'
+        : perms.ftp
+          ? 'ftp'
+          : perms.ssl
+            ? 'ssl'
+            : perms.crons
+              ? 'crons'
+              : perms.logs
+                ? 'logs'
+                : 'password'
+
+  const [tab, setTab] = useState<string>(defaultTab)
+
+  // PHP/Site form
+  const [preset, setPreset] = useState('php')
+  const [pubDir, setPubDir] = useState('public_html')
+  const [aliases, setAliases] = useState('')
+  const [savingGen, setSavingGen] = useState(false)
+  const [installingWP, setInstallingWP] = useState(false)
+
+  // SSL
+  const [sslEmail, setSslEmail] = useState('')
+  const [sslBusy, setSslBusy] = useState(false)
+
+  // VHost
+  const [vhostCfg, setVhostCfg] = useState('')
+  const [vhostEngine, setVhostEngine] = useState('litespeed')
+  const [savingVhost, setSavingVhost] = useState(false)
+
+  // Logs
+  const [logType, setLogType] = useState<'error' | 'access'>('error')
+  const [logs, setLogs] = useState('')
+
+  // Password
+  const [curPass, setCurPass] = useState('')
+  const [newPass, setNewPass] = useState('')
+  const [confirmPass, setConfirmPass] = useState('')
+  const [savingPass, setSavingPass] = useState(false)
+
+  const loadSite = async () => {
+    if (!auth.site_id) return
+    try {
+      const res = await api.getSite(auth.site_id)
+      setSite(res.site)
+      setPreset(res.site.preset)
+      setPubDir(res.site.public_subdir)
+      setAliases((res.site.aliases || []).join(', '))
+    } catch (e: any) {
+      notify(e.message, 'err')
+    }
+  }
+
+  useEffect(() => {
+    loadSite()
+  }, [auth.site_id])
+
+  useEffect(() => {
+    if (!site) return
+    if (tab === 'vhost' && perms.vhost) {
+      api
+        .getNginx(site.id)
+        .then((r) => {
+          setVhostCfg(r.config)
+          setVhostEngine(r.engine || 'litespeed')
+        })
+        .catch((e) => notify(e.message, 'err'))
+    }
+    if (tab === 'logs' && perms.logs) {
+      api
+        .getLogs(site.id, logType)
+        .then((r) => setLogs(r.logs))
+        .catch((e) => notify(e.message, 'err'))
+    }
+  }, [tab, logType, site?.id])
+
+  if (!site) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-[#090d16] text-slate-400 text-sm">
+        Site paneli yükleniyor...
+      </div>
+    )
+  }
+
+  const navItems = [
+    ...(perms.php ? [{ id: 'overview', label: 'Genel & PHP', icon: Code2 }] : []),
+    ...(perms.ssl ? [{ id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck }] : []),
+    ...(perms.files ? [{ id: 'files', label: 'Dosya Yöneticisi', icon: FolderOpen }] : []),
+    ...(perms.databases ? [{ id: 'databases', label: 'Veritabanları', icon: Database }] : []),
+    ...(perms.ftp ? [{ id: 'ftp', label: 'FTP Hesapları', icon: HardDriveUpload }] : []),
+    ...(perms.crons ? [{ id: 'crons', label: 'Cron İşleri', icon: Clock }] : []),
+    ...(perms.logs ? [{ id: 'logs', label: 'Loglar', icon: Terminal }] : []),
+    ...(perms.vhost ? [{ id: 'vhost', label: 'VHost Config', icon: FileCode2 }] : []),
+    { id: 'password', label: 'Şifre Değiştir', icon: KeyRound },
+  ]
+
+  const quickPHP = async (ver: string) => {
+    try {
+      const res = await api.updateSite(site.id, { php_version: ver })
+      setSite(res.site)
+      notify(`PHP ${ver} aktif edildi`)
+    } catch (e: any) {
+      notify(e.message, 'err')
+    }
+  }
+
+  const saveGeneral = async (e: React.FormEvent) => {
+    e.preventDefault()
+    setSavingGen(true)
+    try {
+      const res = await api.updateSite(site.id, {
+        preset,
+        public_subdir: pubDir,
+        aliases: aliases
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean),
+      })
+      setSite(res.site)
+      notify('Site ayarları güncellendi!')
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setSavingGen(false)
+    }
+  }
+
+  const changePassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (newPass !== confirmPass) {
+      notify('Yeni şifreler eşleşmiyor', 'err')
+      return
+    }
+    setSavingPass(true)
+    try {
+      await api.changePassword(curPass, newPass)
+      notify('Şifreniz başarıyla güncellendi!')
+      setCurPass('')
+      setNewPass('')
+      setConfirmPass('')
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setSavingPass(false)
+    }
+  }
+
+  return (
+    <div className="min-h-screen flex bg-[#090d16] text-slate-100">
+      {/* Site Customer Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0c1220] border-r border-[#1a253b] flex flex-col transition-transform lg:static lg:translate-x-0 ${
+          mobileMenu ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div className="h-16 px-5 flex items-center justify-between border-b border-[#1a253b]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-500 text-slate-950 flex items-center justify-center shrink-0">
+              <Zap className="w-4 h-4 stroke-[2.5]" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-sm font-bold text-white truncate">{site.domain}</div>
+              <div className="text-[10px] text-cyan-400 font-mono">Site Paneli</div>
+            </div>
+          </div>
+          <button onClick={() => setMobileMenu(false)} className="lg:hidden text-slate-400">
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-1">
+          {navItems.map((item) => {
+            const Icon = item.icon
+            const active = tab === item.id
+            return (
+              <button
+                key={item.id}
+                onClick={() => {
+                  setTab(item.id)
+                  setMobileMenu(false)
+                }}
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium transition ${
+                  active
+                    ? 'bg-cyan-500/15 text-cyan-300 border border-cyan-500/25'
+                    : 'text-slate-400 hover:text-slate-100 hover:bg-[#131c2e]'
+                }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{item.label}</span>
+              </button>
+            )
+          })}
+        </nav>
+
+        <div className="p-3 border-t border-[#1a253b]">
+          <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#090d16] border border-[#1a253b]">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-white truncate">{auth.username}</div>
+              <div className="text-[10px] text-cyan-400">Site Kullanıcısı</div>
+            </div>
+            <button
+              onClick={onLogout}
+              title="Çıkış Yap"
+              className="p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition"
+            >
+              <LogOut className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      </aside>
+
+      <div className="flex-1 flex flex-col min-w-0">
+        <header className="h-14 px-4 sm:px-6 flex items-center justify-between bg-[#0c1220] border-b border-[#1a253b]">
+          <div className="flex items-center gap-3 min-w-0">
+            <button onClick={() => setMobileMenu(true)} className="lg:hidden p-1.5 text-slate-300">
+              <Menu className="w-5 h-5" />
+            </button>
+            <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span className="font-bold text-sm text-white truncate">{site.domain}</span>
+            <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-semibold">
+              {site.php_version === 'none' ? 'Statik' : `PHP ${site.php_version}`}
+            </span>
+            {site.ssl_enabled && (
+              <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">
+                HTTPS
+              </span>
+            )}
+          </div>
+          <a
+            href={`${site.ssl_enabled ? 'https' : 'http'}://${site.domain}`}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-emerald-300 border border-[#24334d]"
+          >
+            Siteyi Aç <ExternalLink className="w-3.5 h-3.5" />
+          </a>
+        </header>
+
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+          {tab === 'overview' && perms.php && (
+            <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-6">
+              <div>
+                <h2 className="text-base font-bold text-white mb-2">Hızlı PHP Sürüm Değiştirici</h2>
+                <div className="flex flex-wrap gap-2">
+                  {PHP_VERSIONS.map((v) => (
+                    <button
+                      key={v}
+                      onClick={() => quickPHP(v)}
+                      className={`px-4 py-2 rounded-xl text-sm font-bold border transition ${
+                        site.php_version === v
+                          ? 'bg-indigo-500 text-white border-indigo-400'
+                          : 'bg-[#090d16] text-slate-300 border-[#1e2b45] hover:border-indigo-500/50'
+                      }`}
+                    >
+                      PHP {v}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <form onSubmit={saveGeneral} className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-[#1a253b]">
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1.5">Script / Preset</label>
+                  <select
+                    value={preset}
+                    onChange={(e) => setPreset(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                  >
+                    <option value="php">Genel PHP Script</option>
+                    <option value="wordpress">WordPress</option>
+                    <option value="laravel">Laravel / Symfony</option>
+                    <option value="mvc">CodeIgniter / Özel MVC</option>
+                    <option value="static">Statik HTML / SPA</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs text-slate-400 mb-1.5">Document Root Alt Dizini</label>
+                  <input
+                    type="text"
+                    value={pubDir}
+                    onChange={(e) => setPubDir(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+                  />
+                </div>
+                <div className="md:col-span-2">
+                  <label className="block text-xs text-slate-400 mb-1.5">Alias Domainler (virgülle)</label>
+                  <input
+                    type="text"
+                    value={aliases}
+                    onChange={(e) => setAliases(e.target.value)}
+                    className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                  />
+                </div>
+                <div className="md:col-span-2 flex items-center justify-between flex-wrap gap-3 pt-2">
+                  {perms.files ? (
+                    <button
+                      type="button"
+                      disabled={installingWP}
+                      onClick={async () => {
+                        if (!window.confirm('WordPress son sürümü kurulsun mu?')) return
+                        setInstallingWP(true)
+                        try {
+                          await api.installWordPress(site.id)
+                          notify('WordPress kuruldu!')
+                        } catch (e: any) {
+                          notify(e.message, 'err')
+                        } finally {
+                          setInstallingWP(false)
+                        }
+                      }}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-semibold"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      {installingWP ? 'Kuruluyor...' : 'Tek Tıkla WordPress Kur'}
+                    </button>
+                  ) : (
+                    <div />
+                  )}
+                  <button
+                    type="submit"
+                    disabled={savingGen}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
+                  >
+                    <Save className="w-4 h-4" /> {savingGen ? 'Kaydediliyor...' : 'Ayarları Kaydet'}
+                  </button>
+                </div>
+              </form>
+            </div>
+          )}
+
+          {tab === 'ssl' && perms.ssl && (
+            <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-5 max-w-2xl">
+              <div className="flex items-center gap-2">
+                <Lock className={`w-5 h-5 ${site.ssl_enabled ? 'text-emerald-400' : 'text-slate-500'}`} />
+                <h2 className="text-base font-bold text-white">
+                  {site.ssl_enabled ? "Let's Encrypt SSL Aktif" : 'SSL Sertifikası Kurulu Değil'}
+                </h2>
+              </div>
+              {!site.ssl_enabled ? (
+                <div className="space-y-3">
+                  <input
+                    type="email"
+                    value={sslEmail}
+                    onChange={(e) => setSslEmail(e.target.value)}
+                    placeholder="E-posta (opsiyonel)"
+                    className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                  />
+                  <button
+                    disabled={sslBusy}
+                    onClick={async () => {
+                      setSslBusy(true)
+                      try {
+                        const r = await api.issueSSL(site.id, sslEmail)
+                        setSite(r.site)
+                        notify("Let's Encrypt SSL kuruldu!")
+                      } catch (e: any) {
+                        notify(e.message, 'err')
+                      } finally {
+                        setSslBusy(false)
+                      }
+                    }}
+                    className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
+                  >
+                    <ShieldCheck className="w-4 h-4" /> {sslBusy ? 'Alınıyor...' : 'Ücretsiz SSL Kur'}
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="text-xs text-slate-400">
+                    Bitiş Tarihi: <b className="text-white font-mono">{site.ssl_expires_at || 'Otomatik'}</b>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      onClick={async () => {
+                        const r = await api.updateSite(site.id, { force_https: !site.force_https })
+                        setSite(r.site)
+                        notify(r.site.force_https ? 'HTTPS zorunlu açıldı' : 'HTTPS zorunlu kapatıldı')
+                      }}
+                      className="px-4 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-semibold border border-emerald-500/30"
+                    >
+                      HTTPS Zorunlu: {site.force_https ? 'Açık' : 'Kapalı'}
+                    </button>
+                    <button
+                      disabled={sslBusy}
+                      onClick={async () => {
+                        setSslBusy(true)
+                        try {
+                          const r = await api.renewSSL(site.id)
+                          setSite(r.site)
+                          notify('SSL yenilendi')
+                        } catch (e: any) {
+                          notify(e.message, 'err')
+                        } finally {
+                          setSslBusy(false)
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#161f30] text-xs text-slate-200"
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 ${sslBusy ? 'animate-spin' : ''}`} /> Yenile
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          {tab === 'files' && perms.files && (
+            <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
+              <FileManager site={site} notify={notify} />
+            </div>
+          )}
+
+          {tab === 'databases' && perms.databases && (
+            <DatabasesView fixedSiteId={site.id} notify={notify} />
+          )}
+
+          {tab === 'ftp' && perms.ftp && (
+            <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
+              <FTPView fixedSite={site} notify={notify} />
+            </div>
+          )}
+
+          {tab === 'crons' && perms.crons && (
+            <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
+              <CronJobsView fixedSite={site} isSiteUser notify={notify} />
+            </div>
+          )}
+
+          {tab === 'logs' && perms.logs && (
+            <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex gap-2">
+                  <button
+                    onClick={() => setLogType('error')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                      logType === 'error' ? 'bg-rose-500/20 text-rose-300' : 'bg-[#090d16] text-slate-400'
+                    }`}
+                  >
+                    Error Log
+                  </button>
+                  <button
+                    onClick={() => setLogType('access')}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold ${
+                      logType === 'access' ? 'bg-cyan-500/20 text-cyan-300' : 'bg-[#090d16] text-slate-400'
+                    }`}
+                  >
+                    Access Log
+                  </button>
+                </div>
+                <button
+                  onClick={async () => {
+                    await api.clearLogs(site.id, logType)
+                    setLogs('(Log temizlendi)')
+                    notify('Log temizlendi')
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/15 text-xs text-rose-300"
+                >
+                  <Trash2 className="w-3.5 h-3.5" /> Temizle
+                </button>
+              </div>
+              <pre className="p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] max-h-[450px] overflow-auto whitespace-pre-wrap">
+                {logs}
+              </pre>
+            </div>
+          )}
+
+          {tab === 'vhost' && perms.vhost && (
+            <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <span className="text-xs text-slate-400">
+                  Aktif Motor: <b className="text-white uppercase">{vhostEngine}</b>
+                </span>
+                <button
+                  disabled={savingVhost}
+                  onClick={async () => {
+                    setSavingVhost(true)
+                    try {
+                      await api.saveNginx(site.id, vhostCfg, vhostEngine)
+                      notify('VHost yapılandırması kaydedildi!')
+                    } catch (e: any) {
+                      notify(e.message, 'err')
+                    } finally {
+                      setSavingVhost(false)
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-xs"
+                >
+                  <Save className="w-3.5 h-3.5" /> Kaydet
+                </button>
+              </div>
+              <textarea
+                value={vhostCfg}
+                onChange={(e) => setVhostCfg(e.target.value)}
+                rows={18}
+                spellCheck={false}
+                className="w-full p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-emerald-100 font-mono text-xs"
+              />
+            </div>
+          )}
+
+          {tab === 'password' && (
+            <form
+              onSubmit={changePassword}
+              className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-4 max-w-md"
+            >
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-emerald-400" /> Panel Şifremi Değiştir
+              </h2>
+              <input
+                type="password"
+                required
+                value={curPass}
+                onChange={(e) => setCurPass(e.target.value)}
+                placeholder="Mevcut Şifre"
+                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+              />
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
+                placeholder="Yeni Şifre (en az 8 karakter)"
+                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+              />
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={confirmPass}
+                onChange={(e) => setConfirmPass(e.target.value)}
+                placeholder="Yeni Şifre (Tekrar)"
+                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+              />
+              <button
+                type="submit"
+                disabled={savingPass}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
+              >
+                <Save className="w-4 h-4" /> {savingPass ? 'Güncelleniyor...' : 'Şifreyi Güncelle'}
+              </button>
+            </form>
+          )}
+        </main>
+      </div>
+    </div>
+  )
+}
