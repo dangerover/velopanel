@@ -20,6 +20,7 @@ import {
   Users,
   Globe2,
   ShieldAlert,
+  Archive,
 } from 'lucide-react'
 import { api } from './api'
 import { useI18n, LangSwitch } from './i18n'
@@ -41,11 +42,12 @@ import { PanelUsersView } from './components/PanelUsersView'
 import { CustomerPanel } from './components/CustomerPanel'
 import { DNSView } from './components/DNSView'
 import { SecurityView } from './components/SecurityView'
+import { BackupsView } from './components/BackupsView'
 
 export default function App() {
   const { tx } = useI18n()
   const [auth, setAuth] = useState<AuthMe | null>(null)
-  const [tab, setTab] = useState<'dashboard' | 'monitor' | 'sites' | 'dns' | 'security' | 'users' | 'ftp' | 'php' | 'litespeed' | 'autossl' | 'databases' | 'crons' | 'updates' | 'settings'>('dashboard')
+  const [tab, setTab] = useState<'dashboard' | 'monitor' | 'sites' | 'dns' | 'backups' | 'security' | 'users' | 'ftp' | 'php' | 'litespeed' | 'autossl' | 'databases' | 'crons' | 'updates' | 'settings'>('dashboard')
   const [selectedSite, setSelectedSite] = useState<Site | null>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
   const [toast, setToast] = useState<{ msg: string; type: 'ok' | 'err' } | null>(null)
@@ -129,6 +131,7 @@ export default function App() {
     { id: 'monitor', label: tx('Canlı İzleme', 'Live Monitor'), icon: Activity },
     { id: 'sites', label: tx('Siteler & Domainler', 'Sites & Domains'), icon: Globe },
     { id: 'dns', label: tx('DNS Yönetimi', 'DNS Manager'), icon: Globe2 },
+    { id: 'backups', label: tx('Yedeklemeler', 'Backups'), icon: Archive },
     { id: 'security', label: tx('Güvenlik Merkezi', 'Security Center'), icon: ShieldAlert },
     { id: 'users', label: tx('Panel Kullanıcıları', 'Panel Users'), icon: Users },
     { id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), icon: HardDriveUpload },
@@ -244,6 +247,7 @@ export default function App() {
             />
           )}
           {tab === 'dns' && <DNSView isAdmin notify={notify} />}
+          {tab === 'backups' && <BackupsView isAdmin notify={notify} />}
           {tab === 'security' && <SecurityView notify={notify} />}
           {tab === 'users' && <PanelUsersView notify={notify} />}
           {tab === 'ftp' && <FTPView notify={notify} />}

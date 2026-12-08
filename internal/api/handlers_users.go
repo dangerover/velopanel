@@ -60,6 +60,8 @@ func (u *SessionUser) CanSite(siteID, perm string) bool {
 		return u.Permissions.VHost
 	case "dns":
 		return u.Permissions.DNS
+	case "backups":
+		return u.Permissions.Backups
 	default:
 		return false
 	}
@@ -87,7 +89,7 @@ func (s *Server) resolveSession(r *http.Request) (*SessionUser, bool) {
 			Username: admin.Username,
 			Role:     "admin",
 			Permissions: store.SitePermissions{
-				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true,
+				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true, Backups: true,
 			},
 		}, true
 	}

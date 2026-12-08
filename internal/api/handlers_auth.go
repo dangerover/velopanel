@@ -55,7 +55,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			"mode":     s.driver.Mode(),
 			"version":  s.cfg.Version,
 			"permissions": store.SitePermissions{
-				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true,
+				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true, Backups: true,
 			},
 		})
 		return

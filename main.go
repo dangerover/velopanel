@@ -16,6 +16,7 @@ import (
 	"velopanel/internal/api"
 	"velopanel/internal/auth"
 	"velopanel/internal/autossl"
+	"velopanel/internal/backup"
 	"velopanel/internal/config"
 	"velopanel/internal/driver"
 	"velopanel/internal/store"
@@ -70,12 +71,14 @@ func main() {
 	}
 
 	autoSSL := autossl.New(st, drv)
+	backupSched := backup.New(st, drv, cfg.DataDir)
 	bgCtx, bgCancel := context.WithCancel(context.Background())
 	defer bgCancel()
 	autoSSL.Start(bgCtx)
+	backupSched.Start(bgCtx)
 
 	authMgr := auth.NewManager(cfg.SessionSecret)
-	srv := api.NewServer(cfg, st, authMgr, drv, autoSSL, uiFS)
+	srv := api.NewServer(cfg, st, authMgr, drv, autoSSL, backupSched, uiFS)
 
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,

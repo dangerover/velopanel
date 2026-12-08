@@ -8,6 +8,7 @@ export interface SitePermissions {
   logs: boolean
   vhost: boolean
   dns?: boolean
+  backups?: boolean
 }
 
 export interface PanelUser {
@@ -384,4 +385,43 @@ export interface RateLimitStats {
   max_attempts: number
   window_minutes: number
   lockout_minutes: number
+}
+
+export interface BackupRecord {
+  id: string
+  scope: 'site' | 'full'
+  site_id?: string
+  site_domain: string
+  filename: string
+  file_path: string
+  size_bytes: number
+  includes_files: boolean
+  includes_db: boolean
+  includes_config: boolean
+  database_names?: string[]
+  trigger: 'manual' | 'scheduled'
+  status: 'ok' | 'error'
+  note?: string
+  created_at: string
+}
+
+export interface BackupScheduleConfig {
+  enabled: boolean
+  frequency: 'daily' | 'weekly'
+  hour: number
+  minute: number
+  retention: number
+  scope: 'sites' | 'full'
+  include_files: boolean
+  include_db: boolean
+  last_run_at?: string
+  last_status?: string
+  last_log?: string
+}
+
+export interface BackupStorageStats {
+  dir: string
+  used_bytes: number
+  free_bytes: number
+  file_count: number
 }

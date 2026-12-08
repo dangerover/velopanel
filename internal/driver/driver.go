@@ -303,6 +303,28 @@ type Driver interface {
 	BanIP(ip, jail string) error
 	UnbanIP(ip, jail string) error
 	ApplySecurityHardening() (string, error)
+
+	// Backup & Restore Manager
+	CreateSiteBackup(site store.Site, dbNames []string, includeFiles, includeDB bool) (*BackupArchiveResult, error)
+	CreateFullBackup(sites []store.Site, dbs []store.Database, dataDir string) (*BackupArchiveResult, error)
+	RestoreSiteBackup(filePath string, site store.Site, restoreFiles, restoreDB bool) (string, error)
+	DeleteBackupFile(filePath string) error
+	GetBackupStorageStats() (*BackupStorageStats, error)
+}
+
+type BackupArchiveResult struct {
+	Filename       string   `json:"filename"`
+	FilePath       string   `json:"file_path"`
+	SizeBytes      int64    `json:"size_bytes"`
+	DatabaseNames  []string `json:"database_names"`
+	IncludesConfig bool     `json:"includes_config"`
+}
+
+type BackupStorageStats struct {
+	Dir       string `json:"dir"`
+	UsedBytes int64  `json:"used_bytes"`
+	FreeBytes int64  `json:"free_bytes"`
+	FileCount int    `json:"file_count"`
 }
 
 type DNSStatus struct {

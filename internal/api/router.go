@@ -9,6 +9,7 @@ import (
 
 	"velopanel/internal/auth"
 	"velopanel/internal/autossl"
+	"velopanel/internal/backup"
 	"velopanel/internal/config"
 	"velopanel/internal/driver"
 	"velopanel/internal/store"
@@ -20,16 +21,18 @@ type Server struct {
 	auth    *auth.Manager
 	driver  driver.Driver
 	autossl *autossl.Service
+	backup  *backup.Scheduler
 	uiFS    fs.FS
 }
 
-func NewServer(cfg *config.Config, st *store.Store, am *auth.Manager, drv driver.Driver, autoSSL *autossl.Service, uiFS fs.FS) *Server {
+func NewServer(cfg *config.Config, st *store.Store, am *auth.Manager, drv driver.Driver, autoSSL *autossl.Service, bkp *backup.Scheduler, uiFS fs.FS) *Server {
 	return &Server{
 		cfg:     cfg,
 		store:   st,
 		auth:    am,
 		driver:  drv,
 		autossl: autoSSL,
+		backup:  bkp,
 		uiFS:    uiFS,
 	}
 }
@@ -151,6 +154,15 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/security/ban", s.requireAdmin(s.handleSecurityBanIP))
 	mux.HandleFunc("POST /api/security/unban", s.requireAdmin(s.handleSecurityUnbanIP))
 	mux.HandleFunc("POST /api/security/harden", s.requireAdmin(s.handleSecurityHarden))
+
+	// Backup & Restore Manager (Site-scoped for customers, Full + Schedule for Admin)
+	mux.HandleFunc("GET /api/backups", s.requireAuth(s.handleListBackups))
+	mux.HandleFunc("POST /api/backups", s.requireAuth(s.handleCreateBackup))
+	mux.HandleFunc("GET /api/backups/{id}/download", s.requireAuth(s.handleDownloadBackup))
+	mux.HandleFunc("POST /api/backups/{id}/restore", s.requireAuth(s.handleRestoreBackup))
+	mux.HandleFunc("DELETE /api/backups/{id}", s.requireAuth(s.handleDeleteBackup))
+	mux.HandleFunc("PUT /api/backups/schedule", s.requireAdmin(s.handleUpdateBackupSchedule))
+	mux.HandleFunc("POST /api/backups/run-scheduled", s.requireAdmin(s.handleRunScheduledBackup))
 
 	// Embedded React SPA
 	mux.Handle("/", s.spaHandler())

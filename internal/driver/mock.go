@@ -622,3 +622,55 @@ func (m *MockDriver) UnbanIP(ip, jail string) error                            {
 func (m *MockDriver) ApplySecurityHardening() (string, error) {
 	return "Mock security hardening applied successfully.", nil
 }
+
+func (m *MockDriver) CreateSiteBackup(site store.Site, dbNames []string, includeFiles, includeDB bool) (*BackupArchiveResult, error) {
+	dir := filepath.Join(os.TempDir(), "velopanel-mock-backups")
+	_ = os.MkdirAll(dir, 0700)
+	fn := fmt.Sprintf("%s_%s.tar.gz", site.Domain, time.Now().Format("20060102-150405"))
+	fp := filepath.Join(dir, fn)
+	_ = os.WriteFile(fp, []byte("mock-velopanel-backup:"+site.Domain), 0600)
+	return &BackupArchiveResult{
+		Filename:       fn,
+		FilePath:       fp,
+		SizeBytes:      1024 * 1024 * 4,
+		DatabaseNames:  dbNames,
+		IncludesConfig: true,
+	}, nil
+}
+
+func (m *MockDriver) CreateFullBackup(sites []store.Site, dbs []store.Database, dataDir string) (*BackupArchiveResult, error) {
+	dir := filepath.Join(os.TempDir(), "velopanel-mock-backups")
+	_ = os.MkdirAll(dir, 0700)
+	fn := fmt.Sprintf("velopanel-full_%s.tar.gz", time.Now().Format("20060102-150405"))
+	fp := filepath.Join(dir, fn)
+	_ = os.WriteFile(fp, []byte("mock-velopanel-full-backup"), 0600)
+	var names []string
+	for _, d := range dbs {
+		names = append(names, d.Name)
+	}
+	return &BackupArchiveResult{
+		Filename:       fn,
+		FilePath:       fp,
+		SizeBytes:      1024 * 1024 * 18,
+		DatabaseNames:  names,
+		IncludesConfig: true,
+	}, nil
+}
+
+func (m *MockDriver) RestoreSiteBackup(filePath string, site store.Site, restoreFiles, restoreDB bool) (string, error) {
+	return fmt.Sprintf("Mock restore completed for %s (files=%v, db=%v)", site.Domain, restoreFiles, restoreDB), nil
+}
+
+func (m *MockDriver) DeleteBackupFile(filePath string) error {
+	_ = os.Remove(filePath)
+	return nil
+}
+
+func (m *MockDriver) GetBackupStorageStats() (*BackupStorageStats, error) {
+	return &BackupStorageStats{
+		Dir:       "/var/backups/velopanel (mock)",
+		UsedBytes: 1024 * 1024 * 22,
+		FreeBytes: 1024 * 1024 * 1024 * 45,
+		FileCount: 2,
+	}, nil
+}

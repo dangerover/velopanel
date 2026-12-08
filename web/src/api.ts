@@ -2,6 +2,9 @@ import type {
   Activity,
   AuthMe,
   AutoSSLStatusResponse,
+  BackupRecord,
+  BackupScheduleConfig,
+  BackupStorageStats,
   CronJob,
   DatabaseRecord,
   DNSRecord,
@@ -373,4 +376,33 @@ export const api = {
   unbanIP: (ip: string, jail: string) =>
     req<{ ok: boolean }>('/api/security/unban', { method: 'POST', body: JSON.stringify({ ip, jail }) }),
   hardenSecurity: () => req<{ ok: boolean; log: string }>('/api/security/harden', { method: 'POST' }),
+
+  // Backup & Restore Manager
+  listBackups: (siteId?: string) =>
+    req<{
+      backups: BackupRecord[]
+      storage: BackupStorageStats
+      schedule?: BackupScheduleConfig
+      scheduler_running?: boolean
+      next_run_at?: string
+    }>(`/api/backups${siteId ? `?site_id=${encodeURIComponent(siteId)}` : ''}`),
+  createBackup: (payload: {
+    scope: 'site' | 'full'
+    site_id?: string
+    include_files: boolean
+    include_db: boolean
+    note?: string
+  }) => req<{ backup: BackupRecord }>('/api/backups', { method: 'POST', body: JSON.stringify(payload) }),
+  restoreBackup: (id: string, payload: { restore_files: boolean; restore_db: boolean }) =>
+    req<{ ok: boolean; log: string }>(`/api/backups/${encodeURIComponent(id)}/restore`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteBackup: (id: string) => req<{ ok: boolean }>(`/api/backups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  updateBackupSchedule: (payload: Partial<BackupScheduleConfig>) =>
+    req<{ ok: boolean; schedule: BackupScheduleConfig; next_run_at: string }>('/api/backups/schedule', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  runScheduledBackup: () => req<{ ok: boolean; message: string }>('/api/backups/run-scheduled', { method: 'POST' }),
 }

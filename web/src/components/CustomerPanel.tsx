@@ -21,6 +21,7 @@ import {
   Download,
   Lock,
   Globe2,
+  Archive,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
@@ -30,6 +31,7 @@ import { DatabasesView } from './DatabasesView'
 import { FTPView } from './FTPView'
 import { CronJobsView } from './CronJobsView'
 import { DNSView } from './DNSView'
+import { BackupsView } from './BackupsView'
 
 interface Props {
   auth: AuthMe
@@ -51,6 +53,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
     logs: false,
     vhost: false,
     dns: false,
+    backups: false,
   }
 
   const [site, setSite] = useState<Site | null>(null)
@@ -149,6 +152,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
     ...(perms.php ? [{ id: 'overview', label: tx('Genel & PHP', 'Overview & PHP'), icon: Code2 }] : []),
     ...(perms.ssl ? [{ id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck }] : []),
     ...(perms.dns ? [{ id: 'dns', label: tx('DNS Kayıtları', 'DNS Records'), icon: Globe2 }] : []),
+    ...(perms.backups ? [{ id: 'backups', label: tx('Yedeklemeler', 'Backups'), icon: Archive }] : []),
     ...(perms.files ? [{ id: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), icon: FolderOpen }] : []),
     ...(perms.databases ? [{ id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database }] : []),
     ...(perms.ftp ? [{ id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), icon: HardDriveUpload }] : []),
@@ -568,6 +572,10 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
 
           {tab === 'dns' && perms.dns && (
             <DNSView isAdmin={false} siteId={site.id} siteDomain={site.domain} notify={notify} />
+          )}
+
+          {tab === 'backups' && perms.backups && (
+            <BackupsView isAdmin={false} siteId={site.id} siteDomain={site.domain} notify={notify} />
           )}
 
           {tab === 'password' && (

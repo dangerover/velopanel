@@ -1,0 +1,408 @@
+package driver
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+
+	"velopanel/internal/store"
+)
+
+const BackupRootDir = "/var/backups/velopanel"
+
+type backupManifest struct {
+	Version        string    `json:"version"`
+	Scope          string    `json:"scope"`
+	Domain         string    `json:"domain"`
+	SiteID         string    `json:"site_id,omitempty"`
+	PHPVersion     string    `json:"php_version,omitempty"`
+	Preset         string    `json:"preset,omitempty"`
+	IncludesFiles  bool      `json:"includes_files"`
+	IncludesDB     bool      `json:"includes_db"`
+	IncludesConfig bool      `json:"includes_config"`
+	Databases      []string  `json:"databases,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+func ensureBackupDir() error {
+	if err := os.MkdirAll(BackupRootDir, 0700); err != nil {
+		return err
+	}
+	_ = os.Chmod(BackupRootDir, 0700)
+	return nil
+}
+
+func dumpSingleDatabase(dbName, destFile string) error {
+	if err := ValidateDBIdent(dbName); err != nil {
+		return err
+	}
+	bin := "mariadb-dump"
+	if _, err := exec.LookPath(bin); err != nil {
+		bin = "mysqldump"
+	}
+	outFile, err := os.OpenFile(destFile, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return err
+	}
+	defer outFile.Close()
+
+	cmd := exec.Command(bin, "--single-transaction", "--routines", "--triggers", "--quick", dbName)
+	cmd.Stdout = outFile
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("database dump failed (%s): %s", dbName, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+func copyFileIfExists(src, dst string) bool {
+	b, err := os.ReadFile(src)
+	if err != nil {
+		return false
+	}
+	_ = os.MkdirAll(filepath.Dir(dst), 0700)
+	return os.WriteFile(dst, b, 0600) == nil
+}
+
+func (d *LinuxDriver) CreateSiteBackup(site store.Site, dbNames []string, includeFiles, includeDB bool) (*BackupArchiveResult, error) {
+	if err := ValidateDomain(site.Domain); err != nil {
+		return nil, err
+	}
+	if !includeFiles && !includeDB {
+		return nil, errors.New("select at least one backup item (files or databases)")
+	}
+	if err := ensureBackupDir(); err != nil {
+		return nil, err
+	}
+
+	stamp := time.Now().Format("20060102-150405")
+	filename := fmt.Sprintf("%s_%s.tar.gz", site.Domain, stamp)
+	finalPath := filepath.Join(BackupRootDir, filename)
+
+	stageDir, err := os.MkdirTemp("", "vp-bak-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stageDir)
+
+	var dumpedDBs []string
+	if includeDB && len(dbNames) > 0 {
+		dbDir := filepath.Join(stageDir, "databases")
+		_ = os.MkdirAll(dbDir, 0700)
+		for _, dbName := range dbNames {
+			if err := ValidateDBIdent(dbName); err != nil {
+				continue
+			}
+			destSQL := filepath.Join(dbDir, dbName+".sql")
+			if err := dumpSingleDatabase(dbName, destSQL); err != nil {
+				return nil, err
+			}
+			dumpedDBs = append(dumpedDBs, dbName)
+		}
+	}
+
+	if includeFiles {
+		if _, err := os.Stat(site.RootDir); err == nil {
+			filesTar := filepath.Join(stageDir, "files.tar.gz")
+			if out, err := runCmd(15*time.Minute, "tar", "-czf", filesTar, "-C", site.RootDir, "."); err != nil {
+				return nil, fmt.Errorf("failed to archive site files: %s", out)
+			}
+		}
+	}
+
+	// Copy site VHost configs if present
+	cfgCopied := false
+	cfgDir := filepath.Join(stageDir, "config")
+	if copyFileIfExists(filepath.Join("/etc/nginx/sites-available", site.Domain+".conf"), filepath.Join(cfgDir, "nginx.conf")) {
+		cfgCopied = true
+	}
+	if copyFileIfExists(filepath.Join("/usr/local/lsws/conf/vhosts-velopanel", site.Domain+".conf"), filepath.Join(cfgDir, "litespeed.conf")) {
+		cfgCopied = true
+	}
+	if copyFileIfExists(filepath.Join("/usr/local/ols/conf/vhosts", site.Domain, "vhconf.conf"), filepath.Join(cfgDir, "openlitespeed.conf")) {
+		cfgCopied = true
+	}
+	if copyFileIfExists(filepath.Join(bindZonesDir, "db."+site.Domain), filepath.Join(cfgDir, "dns.zone")) {
+		cfgCopied = true
+	}
+
+	manifest := backupManifest{
+		Version:        "1.0",
+		Scope:          "site",
+		Domain:         site.Domain,
+		SiteID:         site.ID,
+		PHPVersion:     site.PHPVersion,
+		Preset:         site.Preset,
+		IncludesFiles:  includeFiles,
+		IncludesDB:     len(dumpedDBs) > 0,
+		IncludesConfig: cfgCopied,
+		Databases:      dumpedDBs,
+		CreatedAt:      time.Now(),
+	}
+	mb, _ := json.MarshalIndent(manifest, "", "  ")
+	_ = os.WriteFile(filepath.Join(stageDir, "manifest.json"), mb, 0600)
+
+	tmpFinal := finalPath + ".tmp"
+	if out, err := runCmd(20*time.Minute, "tar", "-czf", tmpFinal, "-C", stageDir, "."); err != nil {
+		_ = os.Remove(tmpFinal)
+		return nil, fmt.Errorf("failed to build backup archive: %s", out)
+	}
+	_ = os.Chmod(tmpFinal, 0600)
+	if err := os.Rename(tmpFinal, finalPath); err != nil {
+		_ = os.Remove(tmpFinal)
+		return nil, err
+	}
+
+	info, err := os.Stat(finalPath)
+	if err != nil {
+		return nil, err
+	}
+	return &BackupArchiveResult{
+		Filename:       filename,
+		FilePath:       finalPath,
+		SizeBytes:      info.Size(),
+		DatabaseNames:  dumpedDBs,
+		IncludesConfig: cfgCopied,
+	}, nil
+}
+
+func (d *LinuxDriver) CreateFullBackup(sites []store.Site, dbs []store.Database, dataDir string) (*BackupArchiveResult, error) {
+	if err := ensureBackupDir(); err != nil {
+		return nil, err
+	}
+
+	stamp := time.Now().Format("20060102-150405")
+	filename := fmt.Sprintf("velopanel-full_%s.tar.gz", stamp)
+	finalPath := filepath.Join(BackupRootDir, filename)
+
+	stageDir, err := os.MkdirTemp("", "vp-fullbak-*")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(stageDir)
+
+	// 1. Panel state & configs
+	copyFileIfExists(filepath.Join(dataDir, "state.json"), filepath.Join(stageDir, "panel", "state.json"))
+
+	// 2. All MariaDB databases
+	var dumpedDBs []string
+	if len(dbs) > 0 {
+		dbDir := filepath.Join(stageDir, "databases")
+		_ = os.MkdirAll(dbDir, 0700)
+		for _, db := range dbs {
+			if err := ValidateDBIdent(db.Name); err != nil {
+				continue
+			}
+			destSQL := filepath.Join(dbDir, db.Name+".sql")
+			if err := dumpSingleDatabase(db.Name, destSQL); err == nil {
+				dumpedDBs = append(dumpedDBs, db.Name)
+			}
+		}
+	}
+
+	// 3. All site files
+	if len(sites) > 0 {
+		sitesDir := filepath.Join(stageDir, "sites")
+		_ = os.MkdirAll(sitesDir, 0700)
+		for _, st := range sites {
+			if _, err := os.Stat(st.RootDir); err == nil {
+				destTar := filepath.Join(sitesDir, st.Domain+".tar.gz")
+				_, _ = runCmd(15*time.Minute, "tar", "-czf", destTar, "-C", st.RootDir, ".")
+			}
+		}
+	}
+
+	// 4. BIND9 zones & web server configs
+	if _, err := os.Stat(bindZonesDir); err == nil {
+		_, _ = runCmd(2*time.Minute, "tar", "-czf", filepath.Join(stageDir, "bind-zones.tar.gz"), "-C", bindZonesDir, ".")
+	}
+	if _, err := os.Stat("/etc/nginx/sites-available"); err == nil {
+		_, _ = runCmd(2*time.Minute, "tar", "-czf", filepath.Join(stageDir, "nginx-vhosts.tar.gz"), "-C", "/etc/nginx/sites-available", ".")
+	}
+
+	manifest := backupManifest{
+		Version:        "1.0",
+		Scope:          "full",
+		Domain:         "full-server",
+		IncludesFiles:  len(sites) > 0,
+		IncludesDB:     len(dumpedDBs) > 0,
+		IncludesConfig: true,
+		Databases:      dumpedDBs,
+		CreatedAt:      time.Now(),
+	}
+	mb, _ := json.MarshalIndent(manifest, "", "  ")
+	_ = os.WriteFile(filepath.Join(stageDir, "manifest.json"), mb, 0600)
+
+	tmpFinal := finalPath + ".tmp"
+	if out, err := runCmd(30*time.Minute, "tar", "-czf", tmpFinal, "-C", stageDir, "."); err != nil {
+		_ = os.Remove(tmpFinal)
+		return nil, fmt.Errorf("failed to create full backup archive: %s", out)
+	}
+	_ = os.Chmod(tmpFinal, 0600)
+	if err := os.Rename(tmpFinal, finalPath); err != nil {
+		_ = os.Remove(tmpFinal)
+		return nil, err
+	}
+
+	info, err := os.Stat(finalPath)
+	if err != nil {
+		return nil, err
+	}
+	return &BackupArchiveResult{
+		Filename:       filename,
+		FilePath:       finalPath,
+		SizeBytes:      info.Size(),
+		DatabaseNames:  dumpedDBs,
+		IncludesConfig: true,
+	}, nil
+}
+
+func validateTarEntriesSafe(archivePath string) error {
+	out, err := runCmd(30*time.Second, "tar", "-tzf", archivePath)
+	if err != nil {
+		return fmt.Errorf("invalid archive: %s", out)
+	}
+	for _, line := range strings.Split(out, "\n") {
+		p := strings.TrimSpace(line)
+		if p == "" {
+			continue
+		}
+		if strings.HasPrefix(p, "/") || strings.Contains(p, "..") {
+			return fmt.Errorf("unsafe archive entry blocked: %s", p)
+		}
+	}
+	return nil
+}
+
+func (d *LinuxDriver) RestoreSiteBackup(filePath string, site store.Site, restoreFiles, restoreDB bool) (string, error) {
+	if !restoreFiles && !restoreDB {
+		return "", errors.New("select at least files or databases to restore")
+	}
+	safePath, err := ResolveSafePath(BackupRootDir, filepath.Base(filePath))
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(safePath); err != nil {
+		return "", errors.New("backup archive file does not exist on disk")
+	}
+	if err := validateTarEntriesSafe(safePath); err != nil {
+		return "", err
+	}
+
+	stageDir, err := os.MkdirTemp("", "vp-restore-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(stageDir)
+
+	if out, err := runCmd(15*time.Minute, "tar", "-xzf", safePath, "--no-same-owner", "-C", stageDir); err != nil {
+		return "", fmt.Errorf("failed to extract backup archive: %s", out)
+	}
+
+	var logBuf strings.Builder
+
+	if restoreFiles {
+		filesTar := filepath.Join(stageDir, "files.tar.gz")
+		if _, err := os.Stat(filesTar); err == nil {
+			if err := validateTarEntriesSafe(filesTar); err != nil {
+				return "", err
+			}
+			_ = os.MkdirAll(site.RootDir, 0755)
+			if out, err := runCmd(15*time.Minute, "tar", "-xzf", filesTar, "--no-same-owner", "-C", site.RootDir); err != nil {
+				return "", fmt.Errorf("failed to restore site files: %s", out)
+			}
+			_, _ = runCmd(2*time.Minute, "chown", "-R", "www-data:www-data", site.RootDir)
+			logBuf.WriteString(fmt.Sprintf("Restored site files into %s (www-data:www-data)\n", site.RootDir))
+		} else {
+			logBuf.WriteString("No files.tar.gz found inside archive; skipped files restore.\n")
+		}
+	}
+
+	if restoreDB {
+		dbDir := filepath.Join(stageDir, "databases")
+		entries, err := os.ReadDir(dbDir)
+		if err == nil && len(entries) > 0 {
+			bin := "mariadb"
+			if _, err := exec.LookPath(bin); err != nil {
+				bin = "mysql"
+			}
+			for _, e := range entries {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
+					continue
+				}
+				dbName := strings.TrimSuffix(e.Name(), ".sql")
+				if err := ValidateDBIdent(dbName); err != nil {
+					continue
+				}
+				sqlFile := filepath.Join(dbDir, e.Name())
+				f, err := os.Open(sqlFile)
+				if err != nil {
+					return logBuf.String(), err
+				}
+				cmd := exec.Command(bin, dbName)
+				cmd.Stdin = f
+				var stderr strings.Builder
+				cmd.Stderr = &stderr
+				runErr := cmd.Run()
+				f.Close()
+				if runErr != nil {
+					return logBuf.String(), fmt.Errorf("failed to restore database %s: %s", dbName, strings.TrimSpace(stderr.String()))
+				}
+				logBuf.WriteString(fmt.Sprintf("Restored MySQL database: %s\n", dbName))
+			}
+		} else {
+			logBuf.WriteString("No database SQL dumps found inside archive; skipped DB restore.\n")
+		}
+	}
+
+	return strings.TrimSpace(logBuf.String()), nil
+}
+
+func (d *LinuxDriver) DeleteBackupFile(filePath string) error {
+	if strings.TrimSpace(filePath) == "" {
+		return nil
+	}
+	safePath, err := ResolveSafePath(BackupRootDir, filepath.Base(filePath))
+	if err != nil {
+		return err
+	}
+	err = os.Remove(safePath)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	return err
+}
+
+func (d *LinuxDriver) GetBackupStorageStats() (*BackupStorageStats, error) {
+	_ = ensureBackupDir()
+	st := &BackupStorageStats{Dir: BackupRootDir}
+	if entries, err := os.ReadDir(BackupRootDir); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || !strings.HasSuffix(e.Name(), ".tar.gz") {
+				continue
+			}
+			if info, err := e.Info(); err == nil {
+				st.UsedBytes += info.Size()
+				st.FileCount++
+			}
+		}
+	}
+	if out, err := runCmd(3*time.Second, "df", "-B1", BackupRootDir); err == nil {
+		lines := strings.Split(strings.TrimSpace(out), "\n")
+		if len(lines) >= 2 {
+			fields := strings.Fields(lines[1])
+			if len(fields) >= 4 {
+				avail, _ := strconv.ParseInt(fields[3], 10, 64)
+				st.FreeBytes = avail
+			}
+		}
+	}
+	return st, nil
+}

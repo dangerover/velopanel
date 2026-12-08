@@ -29,6 +29,7 @@ const DEFAULT_PERMS: SitePermissions = {
   logs: true,
   vhost: false,
   dns: true,
+  backups: true,
 }
 
 const PERM_LABELS: { key: keyof SitePermissions; label: string; desc: string }[] = [
@@ -36,6 +37,7 @@ const PERM_LABELS: { key: keyof SitePermissions; label: string; desc: string }[]
   { key: 'databases', label: 'Veritabanları / Databases & phpMyAdmin', desc: 'Create MariaDB DB/users, change password, export SQL' },
   { key: 'ftp', label: 'FTP Hesapları / FTP Accounts', desc: 'Create FTP accounts & change passwords for this site' },
   { key: 'dns', label: 'DNS Yönetimi / DNS Records', desc: 'Manage BIND9 DNS zone & records for this domain' },
+  { key: 'backups', label: 'Yedeklemeler / Backups & Restore', desc: 'Create, download, and restore site files & DB backups' },
   { key: 'crons', label: 'Cron İşleri / Cron Jobs (www-data)', desc: 'Site cron tasks running as www-data only' },
   { key: 'ssl', label: 'SSL / HTTPS', desc: "Issue/renew Let's Encrypt SSL & Force HTTPS" },
   { key: 'php', label: 'PHP & Site Ayarları / PHP Settings', desc: 'Switch PHP version, preset, LSCache, aliases' },

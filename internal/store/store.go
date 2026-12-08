@@ -56,6 +56,7 @@ type SitePermissions struct {
 	Logs      bool `json:"logs"`
 	VHost     bool `json:"vhost"`
 	DNS       bool `json:"dns"`
+	Backups   bool `json:"backups"`
 }
 
 func DefaultSitePermissions() SitePermissions {
@@ -69,6 +70,7 @@ func DefaultSitePermissions() SitePermissions {
 		Logs:      true,
 		VHost:     false,
 		DNS:       true,
+		Backups:   true,
 	}
 }
 
@@ -156,17 +158,51 @@ type DNSZone struct {
 	UpdatedAt   time.Time   `json:"updated_at"`
 }
 
+type BackupRecord struct {
+	ID             string    `json:"id"`
+	Scope          string    `json:"scope"` // "site" or "full"
+	SiteID         string    `json:"site_id,omitempty"`
+	SiteDomain     string    `json:"site_domain"`
+	Filename       string    `json:"filename"`
+	FilePath       string    `json:"file_path"`
+	SizeBytes      int64     `json:"size_bytes"`
+	IncludesFiles  bool      `json:"includes_files"`
+	IncludesDB     bool      `json:"includes_db"`
+	IncludesConfig bool      `json:"includes_config"`
+	DatabaseNames  []string  `json:"database_names,omitempty"`
+	Trigger        string    `json:"trigger"` // "manual" or "scheduled"
+	Status         string    `json:"status"`  // "ok" or "error"
+	Note           string    `json:"note,omitempty"`
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+type BackupScheduleConfig struct {
+	Enabled      bool   `json:"enabled"`
+	Frequency    string `json:"frequency"` // "daily" or "weekly"
+	Hour         int    `json:"hour"`
+	Minute       int    `json:"minute"`
+	Retention    int    `json:"retention"`
+	Scope        string `json:"scope"` // "sites" or "full"
+	IncludeFiles bool   `json:"include_files"`
+	IncludeDB    bool   `json:"include_db"`
+	LastRunAt    string `json:"last_run_at,omitempty"`
+	LastStatus   string `json:"last_status,omitempty"`
+	LastLog      string `json:"last_log,omitempty"`
+}
+
 type State struct {
-	Admin      Admin         `json:"admin"`
-	WebEngine  string        `json:"web_engine"` // "nginx", "openlitespeed", or "litespeed"
-	AutoSSL    AutoSSLConfig `json:"autossl"`
-	Sites       []Site        `json:"sites"`
-	Databases   []Database    `json:"databases"`
-	FTPAccounts []FTPAccount  `json:"ftp_accounts"`
-	PanelUsers  []PanelUser   `json:"panel_users"`
-	CronJobs    []CronJob     `json:"cron_jobs"`
-	DNSZones    []DNSZone     `json:"dns_zones"`
-	Activities  []Activity    `json:"activities"`
+	Admin          Admin                `json:"admin"`
+	WebEngine      string               `json:"web_engine"` // "nginx", "openlitespeed", or "litespeed"
+	AutoSSL        AutoSSLConfig        `json:"autossl"`
+	BackupSchedule BackupScheduleConfig `json:"backup_schedule"`
+	Sites          []Site               `json:"sites"`
+	Databases      []Database           `json:"databases"`
+	FTPAccounts    []FTPAccount         `json:"ftp_accounts"`
+	PanelUsers     []PanelUser          `json:"panel_users"`
+	CronJobs       []CronJob            `json:"cron_jobs"`
+	DNSZones       []DNSZone            `json:"dns_zones"`
+	Backups        []BackupRecord       `json:"backups"`
+	Activities     []Activity           `json:"activities"`
 }
 
 type Store struct {
@@ -190,12 +226,23 @@ func Open(dataDir string) (*Store, error) {
 				AutoIssueNew:  true,
 				ForceHTTPSNew: true,
 			},
+			BackupSchedule: BackupScheduleConfig{
+				Enabled:      false,
+				Frequency:    "daily",
+				Hour:         2,
+				Minute:       30,
+				Retention:    7,
+				Scope:        "sites",
+				IncludeFiles: true,
+				IncludeDB:    true,
+			},
 			Sites:       []Site{},
 			Databases:   []Database{},
 			FTPAccounts: []FTPAccount{},
 			PanelUsers:  []PanelUser{},
 			CronJobs:    []CronJob{},
 			DNSZones:    []DNSZone{},
+			Backups:     []BackupRecord{},
 			Activities:  []Activity{},
 		},
 	}
@@ -211,6 +258,18 @@ func Open(dataDir string) (*Store, error) {
 				DailyMinute:   15,
 				AutoIssueNew:  true,
 				ForceHTTPSNew: true,
+			}
+		}
+		if !strings.Contains(string(b), `"backup_schedule"`) {
+			s.state.BackupSchedule = BackupScheduleConfig{
+				Enabled:      false,
+				Frequency:    "daily",
+				Hour:         2,
+				Minute:       30,
+				Retention:    7,
+				Scope:        "sites",
+				IncludeFiles: true,
+				IncludeDB:    true,
 			}
 		}
 	}
@@ -679,4 +738,73 @@ func (s *Store) DeleteDNSZone(id string) error {
 		}
 	}
 	return errors.New("DNS zone not found")
+}
+
+func (s *Store) ListBackups(siteID string) []BackupRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]BackupRecord, 0, len(s.state.Backups))
+	for _, b := range s.state.Backups {
+		if siteID != "" && b.SiteID != siteID {
+			continue
+		}
+		out = append(out, b)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].CreatedAt.After(out[j].CreatedAt)
+	})
+	return out
+}
+
+func (s *Store) GetBackup(id string) (BackupRecord, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, b := range s.state.Backups {
+		if b.ID == id {
+			return b, true
+		}
+	}
+	return BackupRecord{}, false
+}
+
+func (s *Store) AddBackup(rec BackupRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.Backups = append([]BackupRecord{rec}, s.state.Backups...)
+	return s.saveLocked()
+}
+
+func (s *Store) DeleteBackup(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, b := range s.state.Backups {
+		if b.ID == id {
+			s.state.Backups = append(s.state.Backups[:i], s.state.Backups[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return errors.New("backup not found")
+}
+
+func (s *Store) GetBackupSchedule() BackupScheduleConfig {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	cfg := s.state.BackupSchedule
+	if cfg.Frequency == "" {
+		cfg.Frequency = "daily"
+	}
+	if cfg.Retention <= 0 {
+		cfg.Retention = 7
+	}
+	if cfg.Scope == "" {
+		cfg.Scope = "sites"
+	}
+	return cfg
+}
+
+func (s *Store) SetBackupSchedule(cfg BackupScheduleConfig) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state.BackupSchedule = cfg
+	return s.saveLocked()
 }
