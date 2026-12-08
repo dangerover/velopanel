@@ -58,6 +58,8 @@ func (u *SessionUser) CanSite(siteID, perm string) bool {
 		return u.Permissions.Logs
 	case "vhost":
 		return u.Permissions.VHost
+	case "dns":
+		return u.Permissions.DNS
 	default:
 		return false
 	}
@@ -78,17 +80,23 @@ func (s *Server) resolveSession(r *http.Request) (*SessionUser, bool) {
 		if claims.Username != admin.Username {
 			return nil, false
 		}
+		if claims.IssuedAt > 0 && !admin.UpdatedAt.IsZero() && claims.IssuedAt+2 < admin.UpdatedAt.Unix() {
+			return nil, false
+		}
 		return &SessionUser{
 			Username: admin.Username,
 			Role:     "admin",
 			Permissions: store.SitePermissions{
-				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true,
+				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true,
 			},
 		}, true
 	}
 	// Site customer user — live check against store so disabling or perm edits apply immediately
 	pu, exists := s.store.GetPanelUserByUsername(claims.Username)
 	if !exists || !pu.Active {
+		return nil, false
+	}
+	if claims.IssuedAt > 0 && !pu.UpdatedAt.IsZero() && claims.IssuedAt+2 < pu.UpdatedAt.Unix() {
 		return nil, false
 	}
 	st, siteExists := s.store.GetSite(pu.SiteID)

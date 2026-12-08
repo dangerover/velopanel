@@ -12,6 +12,7 @@ import {
   Globe,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { DatabaseRecord, Site } from '../types'
 
 interface Props {
@@ -21,6 +22,7 @@ interface Props {
 }
 
 export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
+  const { tx } = useI18n()
   const [dbs, setDbs] = useState<DatabaseRecord[]>([])
   const [sites, setSites] = useState<Site[]>([])
   const [pma, setPma] = useState<{ installed: boolean; port: number } | null>(null)
@@ -147,10 +149,10 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className={`${fixedSiteId ? 'text-base' : 'text-xl'} font-bold text-white flex items-center gap-2`}>
-            <Database className="w-5 h-5 text-emerald-400" /> MySQL / MariaDB Veritabanları
+            <Database className="w-5 h-5 text-emerald-400" /> {tx('MySQL / MariaDB Veritabanları', 'MySQL / MariaDB Databases')}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Yeni veritabanı + kullanıcı oluşturun, mevcut MySQL hesaplarının şifresini yönetin, SQL yedeği indirin veya phpMyAdmin'i açın.
+            {tx("Yeni veritabanı + kullanıcı oluşturun, mevcut MySQL hesaplarının şifresini yönetin, SQL yedeği indirin veya phpMyAdmin'i açın.", 'Create databases & users, reset MySQL passwords, export SQL dumps, or open phpMyAdmin.')}
           </p>
         </div>
         <div className="flex items-center gap-2 flex-wrap">
@@ -161,7 +163,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
               rel="noreferrer"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-indigo-300 font-semibold text-xs sm:text-sm transition"
             >
-              <ExternalLink className="w-4 h-4" /> phpMyAdmin'i Aç
+              <ExternalLink className="w-4 h-4" /> {tx("phpMyAdmin'i Aç", 'Open phpMyAdmin')}
             </a>
           )}
           <button
@@ -171,7 +173,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
             }}
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm transition"
           >
-            <Plus className="w-4 h-4" /> Yeni Veritabanı
+            <Plus className="w-4 h-4" /> {tx('Yeni Veritabanı', 'New Database')}
           </button>
         </div>
       </div>

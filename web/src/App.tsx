@@ -18,8 +18,11 @@ import {
   Activity,
   HardDriveUpload,
   Users,
+  Globe2,
+  ShieldAlert,
 } from 'lucide-react'
 import { api } from './api'
+import { useI18n, LangSwitch } from './i18n'
 import type { AuthMe, Site } from './types'
 import { Login } from './components/Login'
 import { Dashboard } from './components/Dashboard'
@@ -36,10 +39,13 @@ import { MonitorView } from './components/MonitorView'
 import { FTPView } from './components/FTPView'
 import { PanelUsersView } from './components/PanelUsersView'
 import { CustomerPanel } from './components/CustomerPanel'
+import { DNSView } from './components/DNSView'
+import { SecurityView } from './components/SecurityView'
 
 export default function App() {
+  const { tx } = useI18n()
   const [auth, setAuth] = useState<AuthMe | null>(null)
-  const [tab, setTab] = useState<'dashboard' | 'monitor' | 'sites' | 'users' | 'ftp' | 'php' | 'litespeed' | 'autossl' | 'databases' | 'crons' | 'updates' | 'settings'>('dashboard')
+  const [tab, setTab] = useState<'dashboard' | 'monitor' | 'sites' | 'dns' | 'security' | 'users' | 'ftp' | 'php' | 'litespeed' | 'autossl' | 'databases' | 'crons' | 'updates' | 'settings'>('dashboard')
   const [selectedSite, setSelectedSite] = useState<Site | null>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
   const [toast, setToast] = useState<{ msg: string; type: 'ok' | 'err' } | null>(null)
@@ -73,7 +79,7 @@ export default function App() {
   if (!auth) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#090d16] text-slate-400 text-sm">
-        VeloPanel yükleniyor...
+        {tx('VeloPanel yükleniyor...', 'Loading VeloPanel...')}
       </div>
     )
   }
@@ -119,18 +125,20 @@ export default function App() {
   }
 
   const navItems = [
-    { id: 'dashboard', label: 'Genel Bakış', icon: LayoutDashboard },
-    { id: 'monitor', label: 'Canlı İzleme', icon: Activity },
-    { id: 'sites', label: 'Siteler & Domainler', icon: Globe },
-    { id: 'users', label: 'Panel Kullanıcıları', icon: Users },
-    { id: 'ftp', label: 'FTP Hesapları', icon: HardDriveUpload },
+    { id: 'dashboard', label: tx('Genel Bakış', 'Overview'), icon: LayoutDashboard },
+    { id: 'monitor', label: tx('Canlı İzleme', 'Live Monitor'), icon: Activity },
+    { id: 'sites', label: tx('Siteler & Domainler', 'Sites & Domains'), icon: Globe },
+    { id: 'dns', label: tx('DNS Yönetimi', 'DNS Manager'), icon: Globe2 },
+    { id: 'security', label: tx('Güvenlik Merkezi', 'Security Center'), icon: ShieldAlert },
+    { id: 'users', label: tx('Panel Kullanıcıları', 'Panel Users'), icon: Users },
+    { id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), icon: HardDriveUpload },
     { id: 'autossl', label: 'AutoSSL', icon: ShieldCheck },
-    { id: 'litespeed', label: 'Web Sunucusu / LiteSpeed', icon: Flame },
+    { id: 'litespeed', label: tx('Web Sunucusu / LiteSpeed', 'Web Server / LiteSpeed'), icon: Flame },
     { id: 'php', label: 'Multi-PHP', icon: Code2 },
-    { id: 'databases', label: 'Veritabanları', icon: Database },
-    { id: 'crons', label: 'Cron İşleri', icon: Clock },
-    { id: 'updates', label: 'Güncellemeler', icon: ArrowUpCircle },
-    { id: 'settings', label: 'Ayarlar', icon: Settings },
+    { id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database },
+    { id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock },
+    { id: 'updates', label: tx('Güncellemeler', 'Updates'), icon: ArrowUpCircle },
+    { id: 'settings', label: tx('Ayarlar', 'Settings'), icon: Settings },
   ] as const
 
   const navigate = (next: string) => {
@@ -190,15 +198,19 @@ export default function App() {
           })}
         </nav>
 
-        <div className="p-3 border-t border-[#1a253b]">
+        <div className="p-3 border-t border-[#1a253b] space-y-2">
+          <div className="flex items-center justify-between px-2">
+            <span className="text-[11px] text-slate-500 font-medium">{tx('Dil / Language', 'Language')}</span>
+            <LangSwitch compact />
+          </div>
           <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#090d16] border border-[#1a253b]">
             <div className="min-w-0">
               <div className="text-xs font-semibold text-white truncate">{auth.username}</div>
-              <div className="text-[10px] text-slate-500">Sunucu Yöneticisi</div>
+              <div className="text-[10px] text-slate-500">{tx('Sunucu Yöneticisi', 'Server Administrator')}</div>
             </div>
             <button
               onClick={logout}
-              title="Çıkış Yap"
+              title={tx('Çıkış Yap', 'Sign Out')}
               className="p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition"
             >
               <LogOut className="w-4 h-4" />
@@ -214,7 +226,7 @@ export default function App() {
             <Menu className="w-5 h-5" />
           </button>
           <span className="font-bold text-sm text-white">VeloPanel</span>
-          <div className="w-9" />
+          <LangSwitch compact />
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
@@ -231,6 +243,8 @@ export default function App() {
               notify={notify}
             />
           )}
+          {tab === 'dns' && <DNSView isAdmin notify={notify} />}
+          {tab === 'security' && <SecurityView notify={notify} />}
           {tab === 'users' && <PanelUsersView notify={notify} />}
           {tab === 'ftp' && <FTPView notify={notify} />}
           {tab === 'autossl' && <AutoSSLView notify={notify} />}

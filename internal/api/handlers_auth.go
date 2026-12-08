@@ -28,7 +28,8 @@ func clientIP(r *http.Request) string {
 func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	ip := clientIP(r)
 	if !s.auth.CheckRateLimit(ip) {
-		writeError(w, http.StatusTooManyRequests, "Cok fazla basarisiz giris denemesi. 5 dakika sonra tekrar deneyin.")
+		s.store.LogActivity("login_blocked", ip, "error", "Brute-force rate limit triggered (15m lockout)")
+		writeError(w, http.StatusTooManyRequests, "Too many failed login attempts. Try again in 15 minutes.")
 		return
 	}
 
@@ -37,24 +38,24 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
-		writeError(w, http.StatusBadRequest, "Gecersiz istek formati")
+		writeError(w, http.StatusBadRequest, "Invalid request format")
 		return
 	}
 	uname := strings.TrimSpace(req.Username)
 
-	// 1. Check Root Admin
+	// 1. Check Root Admin (constant-time username check)
 	admin := s.store.GetAdmin()
-	if uname == admin.Username && auth.CheckPassword(admin.PasswordHash, req.Password) {
+	if auth.EqualUsername(uname, admin.Username) && auth.CheckPassword(admin.PasswordHash, req.Password) {
 		s.auth.ClearFailures(ip)
 		s.auth.SetSessionCookie(w, r, admin.Username, "admin", "")
-		s.store.LogActivity("login", admin.Username, "ok", "Root panele giris yapildi ("+ip+")")
+		s.store.LogActivity("login", admin.Username, "ok", "Admin login from "+ip)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"username": admin.Username,
 			"role":     "admin",
 			"mode":     s.driver.Mode(),
 			"version":  s.cfg.Version,
 			"permissions": store.SitePermissions{
-				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true,
+				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true,
 			},
 		})
 		return
@@ -63,18 +64,18 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// 2. Check Site Customer Panel User
 	if pu, exists := s.store.GetPanelUserByUsername(uname); exists {
 		if !pu.Active {
-			writeError(w, http.StatusForbidden, "Bu site panel hesabi devre disi birakilmis")
+			writeError(w, http.StatusForbidden, "This site panel account is disabled")
 			return
 		}
 		if auth.CheckPassword(pu.PasswordHash, req.Password) {
 			st, siteOK := s.store.GetSite(pu.SiteID)
 			if !siteOK {
-				writeError(w, http.StatusForbidden, "Bu kullaniciya bagli site bulunamadi")
+				writeError(w, http.StatusForbidden, "No site linked to this account")
 				return
 			}
 			s.auth.ClearFailures(ip)
 			s.auth.SetSessionCookie(w, r, pu.Username, "site", st.ID)
-			s.store.LogActivity("site_login", pu.Username, "ok", "Site paneline giris yapildi ("+st.Domain+", "+ip+")")
+			s.store.LogActivity("site_login", pu.Username, "ok", "Site panel login ("+st.Domain+", "+ip+")")
 			writeJSON(w, http.StatusOK, map[string]any{
 				"username":    pu.Username,
 				"role":        "site",
@@ -86,10 +87,14 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+	} else {
+		// Equalize response timing to prevent username enumeration
+		auth.DummyCheckPassword(req.Password)
 	}
 
 	s.auth.RecordFailure(ip)
-	writeError(w, http.StatusUnauthorized, "Kullanici adi veya sifre hatali")
+	s.store.LogActivity("login_failed", uname, "error", "Failed login attempt from "+ip)
+	writeError(w, http.StatusUnauthorized, "Invalid username or password")
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -149,7 +154,9 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, "Sifre kaydedilemedi")
 			return
 		}
-		s.store.LogActivity("password_change", admin.Username, "ok", "Yonetici sifresi guncellendi")
+		// Re-issue fresh session cookie for current browser while invalidating older sessions
+		s.auth.SetSessionCookie(w, r, admin.Username, "admin", "")
+		s.store.LogActivity("password_change", admin.Username, "ok", "Admin password updated (older sessions invalidated)")
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
@@ -174,6 +181,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Sifre kaydedilemedi")
 		return
 	}
+	s.auth.SetSessionCookie(w, r, pu.Username, "site", pu.SiteID)
 	// Keep Pure-FTPd password synchronized when the site user changes their password
 	if st, ok := s.store.GetSite(pu.SiteID); ok {
 		if err := s.driver.ChangeFTPPassword(pu.Username, req.NewPassword); err != nil {

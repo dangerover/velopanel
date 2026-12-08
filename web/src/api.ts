@@ -4,6 +4,9 @@ import type {
   AutoSSLStatusResponse,
   CronJob,
   DatabaseRecord,
+  DNSRecord,
+  DNSStatus,
+  DNSZone,
   FileEntry,
   FTPAccount,
   FTPStatus,
@@ -14,6 +17,8 @@ import type {
   PanelUser,
   PHPIni,
   PHPVersionInfo,
+  RateLimitStats,
+  SecurityReport,
   Site,
   SitePermissions,
   UpdatesReport,
@@ -323,4 +328,49 @@ export const api = {
     body: JSON.stringify(payload),
   }),
   deletePanelUser: (id: string) => req(`/api/users/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // DNS Management (BIND9)
+  dnsStatus: () => req<{ status: DNSStatus; zones: DNSZone[] }>('/api/dns/status'),
+  installDNS: () => req<{ ok: boolean; message: string }>('/api/dns/install', { method: 'POST' }),
+  controlDNS: (action: 'start' | 'stop' | 'restart' | 'reload') =>
+    req<{ ok: boolean }>('/api/dns/control', { method: 'POST', body: JSON.stringify({ action }) }),
+  createDNSZone: (payload: {
+    domain: string
+    site_id?: string
+    server_ip?: string
+    primary_ns?: string
+    secondary_ns?: string
+    admin_email?: string
+  }) => req<{ zone: DNSZone }>('/api/dns/zones', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteDNSZone: (id: string) => req(`/api/dns/zones/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  addDNSRecord: (zoneId: string, record: Omit<DNSRecord, 'id'>) =>
+    req<{ zone: DNSZone; record: DNSRecord }>(`/api/dns/zones/${encodeURIComponent(zoneId)}/records`, {
+      method: 'POST',
+      body: JSON.stringify(record),
+    }),
+  updateDNSRecord: (zoneId: string, recId: string, record: Omit<DNSRecord, 'id'>) =>
+    req<{ zone: DNSZone; record: DNSRecord }>(
+      `/api/dns/zones/${encodeURIComponent(zoneId)}/records/${encodeURIComponent(recId)}`,
+      { method: 'PUT', body: JSON.stringify(record) },
+    ),
+  deleteDNSRecord: (zoneId: string, recId: string) =>
+    req<{ zone: DNSZone }>(
+      `/api/dns/zones/${encodeURIComponent(zoneId)}/records/${encodeURIComponent(recId)}`,
+      { method: 'DELETE' },
+    ),
+  lookupDNS: (domain: string, type: string, server: string) =>
+    req<{ output: string }>(
+      `/api/dns/lookup?domain=${encodeURIComponent(domain)}&type=${encodeURIComponent(type)}&server=${encodeURIComponent(server)}`,
+    ),
+
+  // Security Center
+  securityStatus: () => req<{ security: SecurityReport; auth_stats: RateLimitStats }>('/api/security/status'),
+  addFirewallRule: (payload: { port: string; proto: string; action: 'allow' | 'deny' | 'limit'; from_ip?: string }) =>
+    req<{ ok: boolean }>('/api/security/firewall', { method: 'POST', body: JSON.stringify(payload) }),
+  deleteFirewallRule: (index: number) => req<{ ok: boolean }>(`/api/security/firewall/${index}`, { method: 'DELETE' }),
+  banIP: (ip: string, jail: string) =>
+    req<{ ok: boolean }>('/api/security/ban', { method: 'POST', body: JSON.stringify({ ip, jail }) }),
+  unbanIP: (ip: string, jail: string) =>
+    req<{ ok: boolean }>('/api/security/unban', { method: 'POST', body: JSON.stringify({ ip, jail }) }),
+  hardenSecurity: () => req<{ ok: boolean; log: string }>('/api/security/harden', { method: 'POST' }),
 }

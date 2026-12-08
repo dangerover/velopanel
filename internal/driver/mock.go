@@ -556,3 +556,69 @@ func (m *MockDriver) ChangeFTPPassword(username, password string) error {
 func (m *MockDriver) DeleteFTPAccount(username string) error {
 	return nil
 }
+
+func (m *MockDriver) GetDNSStatus() (*DNSStatus, error) {
+	return &DNSStatus{
+		Installed:  true,
+		Active:     true,
+		Version:    "BIND 9.18.30-Ubuntu (Mock)",
+		ServerIP:   "127.0.0.1",
+		Port53Open: true,
+	}, nil
+}
+
+func (m *MockDriver) InstallDNSServer() error { return nil }
+
+func (m *MockDriver) ControlDNSServer(action string) error { return nil }
+
+func (m *MockDriver) SyncDNSZones(zones []store.DNSZone) error { return nil }
+
+func (m *MockDriver) LookupDNS(domain, recordType, server string) (string, error) {
+	if err := ValidateDomain(domain); err != nil {
+		return "", err
+	}
+	if recordType == "" {
+		recordType = "A"
+	}
+	return fmt.Sprintf(";; Mock dig @%s %s %s\n%s.\t3600\tIN\t%s\t127.0.0.1\n;; Query time: 1 msec\n", server, domain, recordType, domain, recordType), nil
+}
+
+func (m *MockDriver) GetSecurityStatus() (*SecurityReport, error) {
+	return &SecurityReport{
+		Score:             95,
+		UFWInstalled:      true,
+		UFWActive:         true,
+		Fail2banInstalled: true,
+		Fail2banActive:    true,
+		SSHPort:           "22",
+		SSHPasswordAuth:   "no",
+		SSHPermitRoot:     "prohibit-password",
+		UnattendedUpgrades: true,
+		SysctlHardened:    true,
+		FirewallRules: []FirewallRule{
+			{Index: 1, To: "22/tcp", Action: "ALLOW IN", From: "Anywhere"},
+			{Index: 2, To: "80/tcp", Action: "ALLOW IN", From: "Anywhere"},
+			{Index: 3, To: "443", Action: "ALLOW IN", From: "Anywhere"},
+			{Index: 4, To: "53", Action: "ALLOW IN", From: "Anywhere"},
+			{Index: 5, To: "8080/tcp", Action: "ALLOW IN", From: "Anywhere"},
+		},
+		Jails: []Fail2banJail{
+			{Name: "sshd", CurrentlyFailed: 0, CurrentlyBanned: 0, TotalBanned: 4, BannedIPs: []string{}},
+			{Name: "pure-ftpd", CurrentlyFailed: 0, CurrentlyBanned: 0, TotalBanned: 1, BannedIPs: []string{}},
+		},
+		Checks: []SecurityCheck{
+			{ID: "ufw", Title: "UFW Firewall", Status: "ok", Detail: "Active (5 rules)"},
+			{ID: "fail2ban", Title: "Fail2ban Intrusion Prevention", Status: "ok", Detail: "Active (2 jails)"},
+			{ID: "sysctl", Title: "Kernel Network Hardening (sysctl)", Status: "ok", Detail: "Active"},
+			{ID: "panel_http", Title: "VeloPanel Auth & HTTP Hardening", Status: "ok", Detail: "CSP, CSRF, brute-force lockout active"},
+		},
+	}, nil
+}
+
+func (m *MockDriver) AddFirewallRule(port, proto, action, fromIP string) error { return nil }
+func (m *MockDriver) DeleteFirewallRule(index int) error                       { return nil }
+func (m *MockDriver) BanIP(ip, jail string) error                              { return nil }
+func (m *MockDriver) UnbanIP(ip, jail string) error                            { return nil }
+func (m *MockDriver) ApplySecurityHardening() (string, error) {
+	return "Mock security hardening applied successfully.", nil
+}

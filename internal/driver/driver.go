@@ -288,6 +288,72 @@ type Driver interface {
 	CreateFTPAccount(username, password, directory string) error
 	ChangeFTPPassword(username, password string) error
 	DeleteFTPAccount(username string) error
+
+	// DNS Server (BIND9 Authoritative Zones)
+	GetDNSStatus() (*DNSStatus, error)
+	InstallDNSServer() error
+	ControlDNSServer(action string) error
+	SyncDNSZones(zones []store.DNSZone) error
+	LookupDNS(domain, recordType, server string) (string, error)
+
+	// Security Center (UFW Firewall, Fail2ban, SSH & Hardening)
+	GetSecurityStatus() (*SecurityReport, error)
+	AddFirewallRule(port, proto, action, fromIP string) error
+	DeleteFirewallRule(index int) error
+	BanIP(ip, jail string) error
+	UnbanIP(ip, jail string) error
+	ApplySecurityHardening() (string, error)
+}
+
+type DNSStatus struct {
+	Installed      bool   `json:"installed"`
+	Active         bool   `json:"active"`
+	Version        string `json:"version"`
+	ServerIP       string `json:"server_ip"`
+	Port53Open     bool   `json:"port53_open"`
+	InstallRunning bool   `json:"install_running"`
+	InstallLog     string `json:"install_log,omitempty"`
+}
+
+type FirewallRule struct {
+	Index  int    `json:"index"`
+	To     string `json:"to"`
+	Action string `json:"action"`
+	From   string `json:"from"`
+}
+
+type Fail2banJail struct {
+	Name            string   `json:"name"`
+	CurrentlyFailed int      `json:"currently_failed"`
+	CurrentlyBanned int      `json:"currently_banned"`
+	TotalBanned     int      `json:"total_banned"`
+	BannedIPs       []string `json:"banned_ips"`
+}
+
+type SecurityCheck struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"` // ok, warn, fail
+	Detail string `json:"detail"`
+}
+
+type SecurityReport struct {
+	Score               int             `json:"score"`
+	UFWInstalled        bool            `json:"ufw_installed"`
+	UFWActive           bool            `json:"ufw_active"`
+	FirewallRules       []FirewallRule  `json:"firewall_rules"`
+	Fail2banInstalled   bool            `json:"fail2ban_installed"`
+	Fail2banActive      bool            `json:"fail2ban_active"`
+	Jails               []Fail2banJail  `json:"jails"`
+	SSHPort             string          `json:"ssh_port"`
+	SSHPasswordAuth     string          `json:"ssh_password_auth"`
+	SSHPermitRoot       string          `json:"ssh_permit_root"`
+	UnattendedUpgrades  bool            `json:"unattended_upgrades"`
+	SysctlHardened      bool            `json:"sysctl_hardened"`
+	InitialCredsPresent bool            `json:"initial_creds_present"`
+	Checks              []SecurityCheck `json:"checks"`
+	HardeningRunning    bool            `json:"hardening_running"`
+	HardeningLog        string          `json:"hardening_log,omitempty"`
 }
 
 type FTPStatus struct {

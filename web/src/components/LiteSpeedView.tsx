@@ -17,6 +17,7 @@ import {
   MoveRight,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { LiteSpeedStatus, OpenLiteSpeedStatus } from '../types'
 
 interface Props {
@@ -24,6 +25,7 @@ interface Props {
 }
 
 export function LiteSpeedView({ notify }: Props) {
+  const { tx } = useI18n()
   const [status, setStatus] = useState<LiteSpeedStatus | null>(null)
   const [ols, setOls] = useState<OpenLiteSpeedStatus | null>(null)
   const [loading, setLoading] = useState(true)
@@ -212,10 +214,10 @@ export function LiteSpeedView({ notify }: Props) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            <Flame className="w-5 h-5 text-amber-400" /> Web Sunucusu Motorları (Nginx • OpenLiteSpeed • Enterprise)
+            <Flame className="w-5 h-5 text-amber-400" /> {tx('Web Sunucusu Motorları (Nginx • OpenLiteSpeed • Enterprise)', 'Web Server Engines (Nginx • OpenLiteSpeed • Enterprise)')}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Nginx + PHP-FPM, ücretsiz OpenLiteSpeed ve ücretli LiteSpeed Enterprise arasında tek tıkla geçiş yapın
+            {tx('Nginx + PHP-FPM, ücretsiz OpenLiteSpeed ve ücretli LiteSpeed Enterprise arasında tek tıkla geçiş yapın', 'Switch seamlessly between Nginx + PHP-FPM, free OpenLiteSpeed, and LiteSpeed Enterprise')}
           </p>
         </div>
         <button
@@ -223,7 +225,7 @@ export function LiteSpeedView({ notify }: Props) {
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-slate-200 border border-[#24334d]"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${status.install_running || ols?.install_running ? 'animate-spin' : ''}`} />{' '}
-          Durumu Yenile
+          {tx('Durumu Yenile', 'Refresh Status')}
         </button>
       </div>
 

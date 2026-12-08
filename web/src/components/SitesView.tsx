@@ -13,6 +13,7 @@ import {
   Settings,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { Site } from '../types'
 
 interface Props {
@@ -31,6 +32,7 @@ const PRESETS = [
 const PHP_VERSIONS = ['8.4', '8.3', '8.2', '8.1', '7.4']
 
 export function SitesView({ onSelectSite, notify }: Props) {
+  const { tx } = useI18n()
   const [sites, setSites] = useState<Site[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
@@ -131,16 +133,16 @@ export function SitesView({ onSelectSite, notify }: Props) {
     <div className="space-y-6">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-bold text-white">Siteler & Domainler</h2>
+          <h2 className="text-xl font-bold text-white">{tx('Siteler & Domainler', 'Sites & Domains')}</h2>
           <p className="text-xs text-slate-400 mt-1">
-            Nginx + Multi-PHP sanal sunucularınızı tek panelden yönetin
+            {tx('Nginx / OpenLiteSpeed / LiteSpeed + Multi-PHP sanal sunucularınızı tek panelden yönetin', 'Manage Nginx / OpenLiteSpeed / LiteSpeed + Multi-PHP virtual hosts from one panel')}
           </p>
         </div>
         <button
           onClick={() => setShowModal(true)}
           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition shadow-lg shadow-emerald-500/20"
         >
-          <Plus className="w-4 h-4" /> Yeni Site Oluştur
+          <Plus className="w-4 h-4" /> {tx('Yeni Site Oluştur', 'Create New Site')}
         </button>
       </div>
 

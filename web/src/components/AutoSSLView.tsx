@@ -11,6 +11,7 @@ import {
   Lock,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { AutoSSLStatusResponse } from '../types'
 
 interface Props {
@@ -18,6 +19,7 @@ interface Props {
 }
 
 export function AutoSSLView({ notify }: Props) {
+  const { tx } = useI18n()
   const [data, setData] = useState<AutoSSLStatusResponse | null>(null)
   const [enabled, setEnabled] = useState(true)
   const [hour, setHour] = useState(3)
@@ -122,7 +124,7 @@ export function AutoSSLView({ notify }: Props) {
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h2 className="text-xl font-bold text-white flex items-center gap-2">
-              <ShieldCheck className="w-5 h-5 text-emerald-400" /> AutoSSL (Günlük Otomatik SSL)
+              <ShieldCheck className="w-5 h-5 text-emerald-400" /> {tx('AutoSSL (Günlük Otomatik SSL)', 'AutoSSL (Daily Automated SSL)')}
             </h2>
             <span
               className={`px-2.5 py-0.5 rounded-full text-xs font-semibold ${

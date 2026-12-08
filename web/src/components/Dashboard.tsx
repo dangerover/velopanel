@@ -15,6 +15,7 @@ import {
   ArrowUpCircle,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { Activity, LiveMonitorReport, MetricsResponse } from '../types'
 import { formatBytes, formatSpeed } from './MonitorView'
 
@@ -23,16 +24,22 @@ interface Props {
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-function formatUptime(sec: number) {
+function formatUptime(sec: number, en: boolean) {
   const d = Math.floor(sec / 86400)
   const h = Math.floor((sec % 86400) / 3600)
   const m = Math.floor((sec % 3600) / 60)
+  if (en) {
+    if (d > 0) return `${d}d ${h}h ${m}m`
+    if (h > 0) return `${h}h ${m}m`
+    return `${m}m`
+  }
   if (d > 0) return `${d}g ${h}s ${m}dk`
   if (h > 0) return `${h}s ${m}dk`
   return `${m}dk`
 }
 
 export function Dashboard({ onNavigate, notify }: Props) {
+  const { lang, tx } = useI18n()
   const [data, setData] = useState<MetricsResponse | null>(null)
   const [monitor, setMonitor] = useState<LiveMonitorReport | null>(null)
   const [activities, setActivities] = useState<Activity[]>([])
@@ -59,7 +66,7 @@ export function Dashboard({ onNavigate, notify }: Props) {
     setRestarting(name)
     try {
       await api.restartService(name)
-      notify(`${name} yeniden başlatıldı`)
+      notify(tx(`${name} yeniden başlatıldı`, `${name} restarted`))
       await load()
     } catch (e: any) {
       notify(e.message, 'err')
@@ -82,25 +89,25 @@ export function Dashboard({ onNavigate, notify }: Props) {
 
   const gauges = [
     {
-      label: 'CPU Yükü',
+      label: tx('CPU Yükü', 'CPU Load'),
       value: `${m.cpu_percent.toFixed(1)}%`,
-      sub: `${m.cpu_cores} Çekirdek • Load ${m.load_1.toFixed(2)}`,
+      sub: `${m.cpu_cores} ${tx('Çekirdek', 'Cores')} • Load ${m.load_1.toFixed(2)}`,
       pct: m.cpu_percent,
       color: 'bg-cyan-400',
       icon: Cpu,
     },
     {
-      label: 'RAM Kullanımı',
+      label: tx('RAM Kullanımı', 'Memory Usage'),
       value: `${(m.mem_used_mb / 1024).toFixed(2)} / ${(m.mem_total_mb / 1024).toFixed(1)} GB`,
-      sub: `%${m.mem_percent.toFixed(1)} kullanımda`,
+      sub: tx(`%${m.mem_percent.toFixed(1)} kullanımda`, `${m.mem_percent.toFixed(1)}% used`),
       pct: m.mem_percent,
       color: 'bg-emerald-400',
       icon: MemoryStick,
     },
     {
-      label: 'Disk Alanı',
+      label: tx('Disk Alanı', 'Disk Space'),
       value: `${m.disk_used_gb.toFixed(1)} / ${m.disk_total_gb.toFixed(1)} GB`,
-      sub: `%${m.disk_percent.toFixed(1)} dolu (/)`,
+      sub: tx(`%${m.disk_percent.toFixed(1)} dolu (/)`, `${m.disk_percent.toFixed(1)}% used (/)`),
       pct: m.disk_percent,
       color: 'bg-indigo-400',
       icon: HardDrive,
@@ -139,7 +146,7 @@ export function Dashboard({ onNavigate, notify }: Props) {
               <Server className="w-3.5 h-3.5" /> {m.os}
             </span>
             <span className="inline-flex items-center gap-1">
-              <Clock className="w-3.5 h-3.5" /> Uptime: {formatUptime(m.uptime_seconds)}
+              <Clock className="w-3.5 h-3.5" /> Uptime: {formatUptime(m.uptime_seconds, lang === 'en')}
             </span>
           </p>
         </div>
@@ -148,13 +155,13 @@ export function Dashboard({ onNavigate, notify }: Props) {
             onClick={load}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161f30] hover:bg-[#1d2940] text-xs font-medium text-slate-200 border border-[#24334d] transition"
           >
-            <RefreshCw className="w-3.5 h-3.5" /> Yenile
+            <RefreshCw className="w-3.5 h-3.5" /> {tx('Yenile', 'Refresh')}
           </button>
           <button
             onClick={() => onNavigate('sites')}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-xs font-semibold text-slate-950 transition"
           >
-            <Plus className="w-3.5 h-3.5" /> Yeni Site Ekle
+            <Plus className="w-3.5 h-3.5" /> {tx('Yeni Site Ekle', 'Add New Site')}
           </button>
         </div>
       </div>
@@ -166,11 +173,11 @@ export function Dashboard({ onNavigate, notify }: Props) {
           className="text-left bg-[#0f1623] hover:border-emerald-500/40 border border-[#1e2b45] rounded-2xl p-5 transition"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-400">Aktif Siteler</span>
+            <span className="text-xs font-medium text-slate-400">{tx('Aktif Siteler', 'Active Sites')}</span>
             <Globe className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="text-3xl font-bold text-white mt-2">{summary.sites}</div>
-          <div className="text-xs text-slate-500 mt-1">Nginx + Multi-PHP sanal sunucular</div>
+          <div className="text-xs text-slate-500 mt-1">{tx('Nginx / OpenLiteSpeed / LiteSpeed sanal sunucular', 'Nginx / OpenLiteSpeed / LiteSpeed virtual hosts')}</div>
         </button>
 
         <button
@@ -178,11 +185,11 @@ export function Dashboard({ onNavigate, notify }: Props) {
           className="text-left bg-[#0f1623] hover:border-cyan-500/40 border border-[#1e2b45] rounded-2xl p-5 transition"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-400">Aktif SSL Sertifikaları</span>
+            <span className="text-xs font-medium text-slate-400">{tx('Aktif SSL Sertifikaları', 'Active SSL Certificates')}</span>
             <ShieldCheck className="w-4 h-4 text-cyan-400" />
           </div>
           <div className="text-3xl font-bold text-white mt-2">{summary.ssl_sites}</div>
-          <div className="text-xs text-slate-500 mt-1">Let's Encrypt otomatik HTTPS</div>
+          <div className="text-xs text-slate-500 mt-1">{tx("Let's Encrypt otomatik HTTPS", "Let's Encrypt automated HTTPS")}</div>
         </button>
 
         <button
@@ -190,11 +197,11 @@ export function Dashboard({ onNavigate, notify }: Props) {
           className="text-left bg-[#0f1623] hover:border-indigo-500/40 border border-[#1e2b45] rounded-2xl p-5 transition"
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-400">MariaDB Veritabanları</span>
+            <span className="text-xs font-medium text-slate-400">{tx('MariaDB Veritabanları', 'MariaDB Databases')}</span>
             <Database className="w-4 h-4 text-indigo-400" />
           </div>
           <div className="text-3xl font-bold text-white mt-2">{summary.databases}</div>
-          <div className="text-xs text-slate-500 mt-1">Yüksek hızlı MySQL/MariaDB</div>
+          <div className="text-xs text-slate-500 mt-1">{tx('Yüksek hızlı MySQL/MariaDB', 'High-speed MySQL/MariaDB')}</div>
         </button>
       </div>
 
@@ -231,7 +238,7 @@ export function Dashboard({ onNavigate, notify }: Props) {
             <div className="flex items-center gap-2.5">
               <ArrowDownCircle className="w-5 h-5 text-emerald-400" />
               <div>
-                <div className="text-[11px] text-slate-400">Anlık İndirme (RX)</div>
+                <div className="text-[11px] text-slate-400">{tx('Anlık İndirme (RX)', 'Live Download (RX)')}</div>
                 <div className="text-sm font-bold font-mono text-emerald-300">
                   {formatSpeed(monitor.rx_bytes_sec)}{' '}
                   <span className="text-[11px] font-normal text-slate-500">
@@ -243,7 +250,7 @@ export function Dashboard({ onNavigate, notify }: Props) {
             <div className="flex items-center gap-2.5">
               <ArrowUpCircle className="w-5 h-5 text-cyan-400" />
               <div>
-                <div className="text-[11px] text-slate-400">Anlık Yükleme (TX)</div>
+                <div className="text-[11px] text-slate-400">{tx('Anlık Yükleme (TX)', 'Live Upload (TX)')}</div>
                 <div className="text-sm font-bold font-mono text-cyan-300">
                   {formatSpeed(monitor.tx_bytes_sec)}{' '}
                   <span className="text-[11px] font-normal text-slate-500">
@@ -254,7 +261,7 @@ export function Dashboard({ onNavigate, notify }: Props) {
             </div>
           </div>
           <span className="text-xs font-semibold text-emerald-400">
-            Yazılım Kaynakları & Canlı Grafik →
+            {tx('Yazılım Kaynakları & Canlı Grafik →', 'Software Resources & Live Graph →')}
           </span>
         </div>
       )}
@@ -263,7 +270,7 @@ export function Dashboard({ onNavigate, notify }: Props) {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
           <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-            <Server className="w-4 h-4 text-emerald-400" /> Sunucu Servisleri
+            <Server className="w-4 h-4 text-emerald-400" /> {tx('Sunucu Servisleri', 'Server Services')}
           </h3>
           <div className="space-y-2.5">
             {(m.services || []).map((svc) => (
@@ -290,12 +297,12 @@ export function Dashboard({ onNavigate, notify }: Props) {
                         : 'bg-rose-500/15 text-rose-300'
                     }`}
                   >
-                    {svc.active ? 'Çalışıyor' : svc.status}
+                    {svc.active ? tx('Çalışıyor', 'Running') : svc.status}
                   </span>
                   <button
                     onClick={() => restart(svc.name)}
                     disabled={restarting === svc.name}
-                    title="Yeniden Başlat"
+                    title={tx('Yeniden Başlat', 'Restart')}
                     className="p-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-slate-300 transition disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${restarting === svc.name ? 'animate-spin' : ''}`} />
@@ -308,10 +315,10 @@ export function Dashboard({ onNavigate, notify }: Props) {
 
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
           <h3 className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-            <ActivityIcon className="w-4 h-4 text-cyan-400" /> Son İşlemler
+            <ActivityIcon className="w-4 h-4 text-cyan-400" /> {tx('Son İşlemler', 'Recent Activity')}
           </h3>
           {activities.length === 0 ? (
-            <div className="text-sm text-slate-500 py-8 text-center">Henüz işlem kaydı yok.</div>
+            <div className="text-sm text-slate-500 py-8 text-center">{tx('Henüz işlem kaydı yok.', 'No activity logs yet.')}</div>
           ) : (
             <div className="space-y-2 max-h-[340px] overflow-y-auto pr-1">
               {activities.map((a) => (

@@ -13,6 +13,7 @@ import {
   Sparkles,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { CronJob, Site } from '../types'
 
 interface Props {
@@ -32,6 +33,7 @@ const SCHEDULE_PRESETS = [
 ]
 
 export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
+  const { tx } = useI18n()
   const [crons, setCrons] = useState<CronJob[]>([])
   const [sites, setSites] = useState<Site[]>([])
   const [filter, setFilter] = useState<string>('all') // 'all', 'root', or site_id
@@ -204,19 +206,21 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
         <div>
           <h2 className={`${fixedSite ? 'text-base' : 'text-xl'} font-bold text-white flex items-center gap-2`}>
             <Clock className="w-5 h-5 text-emerald-400" />
-            {fixedSite ? `${fixedSite.domain} — Cron İşleri` : 'Cron İşleri (Root & Site Bazlı)'}
+            {fixedSite
+              ? `${fixedSite.domain} — ${tx('Cron İşleri', 'Cron Jobs')}`
+              : tx('Cron İşleri (Root & Site Bazlı)', 'Cron Jobs (Root & Site-Scoped)')}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
             {fixedSite
-              ? 'Bu site için zamanlanmış PHP, Laravel, WordPress veya sistem görevlerini yönetin.'
-              : 'Sunucudaki tüm sistem (root) ve site bazlı cron görevlerini /etc/cron.d/velopanel üzerinden yönetin.'}
+              ? tx('Bu site için zamanlanmış PHP, Laravel, WordPress veya sistem görevlerini yönetin.', 'Manage scheduled PHP, Laravel, WordPress, or URL cron tasks for this site.')
+              : tx('Sunucudaki tüm sistem (root) ve site bazlı cron görevlerini /etc/cron.d/velopanel üzerinden yönetin.', 'Manage system (root) and site-scoped cron jobs synced atomically to /etc/cron.d/velopanel.')}
           </p>
         </div>
         <button
           onClick={openCreate}
           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm transition"
         >
-          <Plus className="w-4 h-4" /> Yeni Cron Ekle
+          <Plus className="w-4 h-4" /> {tx('Yeni Cron Ekle', 'Add Cron Job')}
         </button>
       </div>
 

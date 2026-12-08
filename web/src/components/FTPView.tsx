@@ -11,6 +11,7 @@ import {
   FolderLock,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { FTPAccount, FTPStatus, Site } from '../types'
 
 interface Props {
@@ -19,6 +20,7 @@ interface Props {
 }
 
 export function FTPView({ fixedSite, notify }: Props) {
+  const { tx } = useI18n()
   const [status, setStatus] = useState<FTPStatus | null>(null)
   const [accounts, setAccounts] = useState<FTPAccount[]>([])
   const [sites, setSites] = useState<Site[]>([])
@@ -137,10 +139,12 @@ export function FTPView({ fixedSite, notify }: Props) {
         <div>
           <h2 className={`${fixedSite ? 'text-base' : 'text-xl'} font-bold text-white flex items-center gap-2`}>
             <HardDriveUpload className="w-5 h-5 text-emerald-400" />
-            {fixedSite ? `${fixedSite.domain} — FTP Hesapları` : 'FTP Sunucusu & Hesapları'}
+            {fixedSite
+              ? `${fixedSite.domain} — ${tx('FTP Hesapları', 'FTP Accounts')}`
+              : tx('FTP Sunucusu & Hesapları', 'FTP Server & Accounts')}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            FileZilla / WinSCP ile sitelere doğrudan dosya yüklemek için site dizinine kilitli (Chroot + www-data) FTP hesapları oluşturun.
+            {tx('FileZilla / WinSCP ile sitelere doğrudan dosya yüklemek için site dizinine kilitli (Chroot + www-data) FTP hesapları oluşturun.', 'Create chrooted FTP/FTPS accounts (www-data) to upload site files directly via FileZilla / WinSCP.')}
           </p>
         </div>
         <button
@@ -148,7 +152,7 @@ export function FTPView({ fixedSite, notify }: Props) {
           disabled={!fixedSite && sites.length === 0}
           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 font-semibold text-xs sm:text-sm transition"
         >
-          <Plus className="w-4 h-4" /> Yeni FTP Hesabı
+          <Plus className="w-4 h-4" /> {tx('Yeni FTP Hesabı', 'New FTP Account')}
         </button>
       </div>
 

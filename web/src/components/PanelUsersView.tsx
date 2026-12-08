@@ -28,17 +28,19 @@ const DEFAULT_PERMS: SitePermissions = {
   crons: true,
   logs: true,
   vhost: false,
+  dns: true,
 }
 
 const PERM_LABELS: { key: keyof SitePermissions; label: string; desc: string }[] = [
-  { key: 'files', label: 'Dosya Yöneticisi', desc: 'Dosya yükleme, zip açma, kod editörü, WordPress kurulumu' },
-  { key: 'databases', label: 'Veritabanları & phpMyAdmin', desc: 'Kendi sitesi için MariaDB DB/kullanıcı oluşturma' },
-  { key: 'ftp', label: 'FTP Hesapları', desc: 'Kendi sitesi için FTP kullanıcısı açma ve şifre değiştirme' },
-  { key: 'crons', label: 'Cron İşleri (www-data)', desc: 'Yalnızca www-data kullanıcısı ile site cron görevleri' },
-  { key: 'ssl', label: 'SSL / HTTPS', desc: "Let's Encrypt SSL alma, yenileme ve HTTPS yönlendirme" },
-  { key: 'php', label: 'PHP & Site Ayarları', desc: 'PHP sürümü değiştirme, preset, LSCache, alias' },
-  { key: 'logs', label: 'Site Logları', desc: 'Kendi sitesinin Access ve Error loglarını görme' },
-  { key: 'vhost', label: 'VHost Config (Gelişmiş)', desc: 'Siteye özel LiteSpeed/Nginx vhost dosyasını düzenleme' },
+  { key: 'files', label: 'Dosya Yöneticisi / File Manager', desc: 'Upload, zip extract, code editor, WordPress install' },
+  { key: 'databases', label: 'Veritabanları / Databases & phpMyAdmin', desc: 'Create MariaDB DB/users, change password, export SQL' },
+  { key: 'ftp', label: 'FTP Hesapları / FTP Accounts', desc: 'Create FTP accounts & change passwords for this site' },
+  { key: 'dns', label: 'DNS Yönetimi / DNS Records', desc: 'Manage BIND9 DNS zone & records for this domain' },
+  { key: 'crons', label: 'Cron İşleri / Cron Jobs (www-data)', desc: 'Site cron tasks running as www-data only' },
+  { key: 'ssl', label: 'SSL / HTTPS', desc: "Issue/renew Let's Encrypt SSL & Force HTTPS" },
+  { key: 'php', label: 'PHP & Site Ayarları / PHP Settings', desc: 'Switch PHP version, preset, LSCache, aliases' },
+  { key: 'logs', label: 'Site Logları / Logs', desc: 'View Access & Error logs for this site' },
+  { key: 'vhost', label: 'VHost Config (Advanced)', desc: 'Edit LiteSpeed/OpenLiteSpeed/Nginx vhost config' },
 ]
 
 export function PanelUsersView({ fixedSite, notify }: Props) {

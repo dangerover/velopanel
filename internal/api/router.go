@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"velopanel/internal/auth"
@@ -132,10 +133,29 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("PUT /api/ftp/{id}/password", s.requireAuth(s.handleChangeFTPPassword))
 	mux.HandleFunc("DELETE /api/ftp/{id}", s.requireAuth(s.handleDeleteFTP))
 
+	// DNS Management (BIND9 Authoritative Zones & Records)
+	mux.HandleFunc("GET /api/dns/status", s.requireAuth(s.handleDNSStatus))
+	mux.HandleFunc("POST /api/dns/install", s.requireAdmin(s.handleDNSInstall))
+	mux.HandleFunc("POST /api/dns/control", s.requireAdmin(s.handleDNSControl))
+	mux.HandleFunc("POST /api/dns/zones", s.requireAuth(s.handleCreateDNSZone))
+	mux.HandleFunc("DELETE /api/dns/zones/{id}", s.requireAuth(s.handleDeleteDNSZone))
+	mux.HandleFunc("POST /api/dns/zones/{id}/records", s.requireAuth(s.handleAddDNSRecord))
+	mux.HandleFunc("PUT /api/dns/zones/{id}/records/{recId}", s.requireAuth(s.handleUpdateDNSRecord))
+	mux.HandleFunc("DELETE /api/dns/zones/{id}/records/{recId}", s.requireAuth(s.handleDeleteDNSRecord))
+	mux.HandleFunc("GET /api/dns/lookup", s.requireAuth(s.handleDNSLookup))
+
+	// Security Center (UFW Firewall, Fail2ban, Hardening Audit — Admin only)
+	mux.HandleFunc("GET /api/security/status", s.requireAdmin(s.handleSecurityStatus))
+	mux.HandleFunc("POST /api/security/firewall", s.requireAdmin(s.handleFirewallAdd))
+	mux.HandleFunc("DELETE /api/security/firewall/{index}", s.requireAdmin(s.handleFirewallDelete))
+	mux.HandleFunc("POST /api/security/ban", s.requireAdmin(s.handleSecurityBanIP))
+	mux.HandleFunc("POST /api/security/unban", s.requireAdmin(s.handleSecurityUnbanIP))
+	mux.HandleFunc("POST /api/security/harden", s.requireAdmin(s.handleSecurityHarden))
+
 	// Embedded React SPA
 	mux.Handle("/", s.spaHandler())
 
-	return withSecurityHeaders(mux)
+	return withSecurityHeaders(withCSRFProtection(mux))
 }
 
 func (s *Server) spaHandler() http.Handler {
@@ -166,7 +186,34 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("X-Frame-Options", "DENY")
-		w.Header().Set("Referrer-Policy", "same-origin")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()")
+		w.Header().Set("X-XSS-Protection", "0")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
+			w.Header().Set("Pragma", "no-cache")
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// withCSRFProtection validates Origin/Referer headers on state-changing API requests to block cross-site CSRF.
+func withCSRFProtection(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/api/") && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
+			if origin := r.Header.Get("Origin"); origin != "" {
+				if u, err := url.Parse(origin); err != nil || !strings.EqualFold(u.Host, r.Host) {
+					writeError(w, http.StatusForbidden, "CSRF origin mismatch blocked")
+					return
+				}
+			} else if ref := r.Header.Get("Referer"); ref != "" {
+				if u, err := url.Parse(ref); err != nil || !strings.EqualFold(u.Host, r.Host) {
+					writeError(w, http.StatusForbidden, "CSRF referer mismatch blocked")
+					return
+				}
+			}
+		}
 		next.ServeHTTP(w, r)
 	})
 }

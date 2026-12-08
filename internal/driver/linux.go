@@ -31,6 +31,10 @@ type LinuxDriver struct {
 	lsInstallLog      strings.Builder
 	olsInstallRunning bool
 	olsInstallLog     strings.Builder
+	dnsInstallRunning bool
+	dnsInstallLog     strings.Builder
+	secHardenRunning  bool
+	secHardenLog      strings.Builder
 	updCache         *UpdatesReport
 	updRunning       bool
 	updTarget        string
@@ -196,6 +200,12 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 	if d.isPureFTPdInstalled() {
 		services = append(services, struct{ unit, label string }{"pure-ftpd", "Pure-FTPd FTP Server"})
 	}
+	if d.isBINDInstalled() {
+		services = append(services, struct{ unit, label string }{d.bindServiceName(), "BIND9 DNS Server"})
+	}
+	if _, err := runCmd(2*time.Second, "which", "fail2ban-client"); err == nil {
+		services = append(services, struct{ unit, label string }{"fail2ban", "Fail2ban Security"})
+	}
 	for _, v := range supportedPHPVersions {
 		if _, err := os.Stat(fmt.Sprintf("/etc/php/%s/fpm/php.ini", v)); err == nil {
 			services = append(services, struct{ unit, label string }{
@@ -241,7 +251,7 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 }
 
 func (d *LinuxDriver) isAllowedService(name string) bool {
-	if name == "nginx" || name == "mariadb" || name == "lsws" || name == "openlitespeed" || name == "pure-ftpd" {
+	if name == "nginx" || name == "mariadb" || name == "lsws" || name == "openlitespeed" || name == "pure-ftpd" || name == "named" || name == "bind9" || name == "fail2ban" {
 		return true
 	}
 	for _, v := range supportedPHPVersions {

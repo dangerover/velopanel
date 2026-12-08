@@ -13,7 +13,10 @@
   - **LiteSpeed Web Server Enterprise (Paid License / 15-Day Official Trial):** One-click non-interactive installer, serial license management (`lshttpd -r` / `-V` / `-m`), **100% Apache `.htaccess` compatibility**, **LSPHP**, **LSCache**, **HTTP/3 QUIC**, WebAdmin `:7080`, and one-click switching between all three web engines.
 - **Multi-PHP (7.4, 8.1, 8.2, 8.3, 8.4):** Switch any site's PHP version on the fly and tune per-version `php.ini` limits (`memory_limit`, `upload_max_filesize`, `post_max_size`, `max_execution_time`, `max_input_vars`, `display_errors`).
 - **AutoSSL (Daily Automated Let's Encrypt):** Runs daily on a configurable schedule (`03:15` default) with `certbot.timer` + automatic LiteSpeed/Nginx reload hooks. Automatically renews expiring certificates and issues free HTTPS + Force-HTTPS once a domain's DNS `A` record points to the server.
-- **Multi-Tenant Customer Panel (RBAC):** Separate **Root/Admin (WHM)** and **Site Customer (cPanel)** views on the same login URL. Grant 8 granular per-site permissions (`Files`, `Databases`, `FTP`, `Crons (www-data only)`, `SSL`, `PHP`, `Logs`, optional `VHost Config`) enforced server-side on every API route.
+- **DNS Manager (BIND9 Authoritative Server):** One-click hardened BIND9 installation (open recursion disabled, response rate-limiting, `allow-transfer { none; }`), full DNS Zone & Record CRUD (`A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`, `SRV`, `CAA`), auto-generated default zone templates (SOA, NS1/NS2, A, MX, SPF, DMARC), pre-reload `named-checkzone` / `named-checkconf` validation, and built-in live `dig` lookup (`127.0.0.1`, `1.1.1.1`, `8.8.8.8`).
+- **Security Center & Hardening:** Built-in security audit score (0–100), **UFW Firewall Manager** (add/delete Allow/Deny/Limit rules with SSH `:22` & Panel `:8080` lockout protection), **Fail2ban** intrusion prevention (`sshd` & `pure-ftpd` jails + live IP ban/unban), one-click kernel `sysctl` + `unattended-upgrades` hardening, plus VeloPanel HTTP/Auth hardening (**CSP**, **CSRF Origin guard**, **brute-force 15-min lockout**, constant-time login, and automatic session invalidation on password change).
+- **Bilingual UI (English & Turkish):** Instant `TR | EN` language switcher available on the login screen, admin sidebar, settings, and customer panel (persisted in `localStorage`).
+- **Multi-Tenant Customer Panel (RBAC):** Separate **Root/Admin (WHM)** and **Site Customer (cPanel)** views on the same login URL. Grant 9 granular per-site permissions (`Files`, `Databases`, `FTP`, `DNS`, `Crons (www-data only)`, `SSL`, `PHP`, `Logs`, optional `VHost Config`) enforced server-side on every API route.
 - **Pure-FTPd (FTP / Explicit FTPS):** Virtual user accounts (`PureDB`) mapped to `www-data:www-data` with per-site Chroot jailing, TLS encryption, and passive port range (`30000–30500`). Site panel users automatically receive synchronized FTP/FTPS login with the same username and password.
 - **MySQL / MariaDB + phpMyAdmin (`:8081`):** Create databases and users from both Admin and Customer panels, reset existing MySQL user passwords, download one-click `.sql` dumps (`mariadb-dump`), assign databases to sites, and launch phpMyAdmin seamlessly on both Nginx and LiteSpeed.
 - **Web File Manager & Presets:** In-browser code editor, file/folder creation, `.zip` upload & safe extraction, `www-data` permission repair, script presets (General PHP, WordPress, Laravel `/public`, MVC, Static), and one-click WordPress installation.
@@ -72,6 +75,7 @@ Open `http://localhost:8080` and sign in with `admin` / `admin1234`.
 | --- | --- | --- |
 | `80` / `443` | TCP | HTTP / HTTPS (Nginx, OpenLiteSpeed & LiteSpeed Enterprise) |
 | `443` | UDP | HTTP/3 QUIC (OpenLiteSpeed & LiteSpeed Enterprise) |
+| `53` | TCP / UDP | BIND9 Authoritative DNS Server |
 | `8080` | TCP | VeloPanel Web UI & API |
 | `8081` | TCP | phpMyAdmin |
 | `7080` | TCP | LiteSpeed Enterprise WebAdmin Console |

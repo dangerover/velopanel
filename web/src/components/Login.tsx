@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { Zap, Lock, User, ArrowRight, ShieldCheck } from 'lucide-react'
 import { api } from '../api'
+import { useI18n, LangSwitch } from '../i18n'
 
 import type { AuthMe } from '../types'
 
@@ -11,6 +12,7 @@ interface Props {
 }
 
 export function Login({ mode, version, onLogin }: Props) {
+  const { tx } = useI18n()
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -33,21 +35,26 @@ export function Login({ mode, version, onLogin }: Props) {
         version: res.version,
       })
     } catch (err: any) {
-      setError(err.message || 'Giriş başarısız')
+      setError(err.message || tx('Giriş başarısız', 'Login failed'))
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.12),_transparent_60%),#090d16]">
+    <div className="min-h-screen flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.12),_transparent_60%),#090d16] relative">
+      <div className="absolute top-5 right-5">
+        <LangSwitch />
+      </div>
       <div className="w-full max-w-md">
         <div className="text-center mb-8">
           <div className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-br from-emerald-400 to-cyan-500 text-slate-950 shadow-lg shadow-emerald-500/25 mb-4">
             <Zap className="w-7 h-7 stroke-[2.5]" />
           </div>
           <h1 className="text-2xl font-bold tracking-tight text-white">VeloPanel</h1>
-          <p className="text-sm text-slate-400 mt-1">Root Yönetici veya Site Paneli Girişi</p>
+          <p className="text-sm text-slate-400 mt-1">
+            {tx('Root Yönetici veya Site Paneli Girişi', 'Root Admin or Site Panel Login')}
+          </p>
         </div>
 
         <form
@@ -62,7 +69,7 @@ export function Login({ mode, version, onLogin }: Props) {
 
           <div>
             <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">
-              Kullanıcı Adı
+              {tx('Kullanıcı Adı', 'Username')}
             </label>
             <div className="relative">
               <User className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -79,7 +86,7 @@ export function Login({ mode, version, onLogin }: Props) {
 
           <div>
             <label className="block text-xs font-medium text-slate-400 uppercase tracking-wider mb-2">
-              Şifre
+              {tx('Şifre', 'Password')}
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 text-slate-500 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -99,7 +106,7 @@ export function Login({ mode, version, onLogin }: Props) {
             disabled={loading}
             className="w-full flex items-center justify-center gap-2 py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold transition shadow-lg shadow-emerald-500/20"
           >
-            {loading ? 'Giriş yapılıyor...' : 'Panele Giriş Yap'}
+            {loading ? tx('Giriş yapılıyor...', 'Signing in...') : tx('Panele Giriş Yap', 'Sign In to Panel')}
             {!loading && <ArrowRight className="w-4 h-4" />}
           </button>
 
@@ -109,7 +116,7 @@ export function Login({ mode, version, onLogin }: Props) {
               v{version}
             </span>
             <span className="px-2 py-0.5 rounded-full bg-slate-800/80 text-slate-300 uppercase text-[10px] font-semibold">
-              {mode === 'linux' ? 'Linux Production' : 'Demo / Mock Modu'}
+              {mode === 'linux' ? 'Linux Production' : tx('Demo / Mock Modu', 'Demo / Mock Mode')}
             </span>
           </div>
         </form>

@@ -7,6 +7,7 @@ export interface SitePermissions {
   crons: boolean
   logs: boolean
   vhost: boolean
+  dns?: boolean
 }
 
 export interface PanelUser {
@@ -302,4 +303,85 @@ export interface FTPAccount {
   site_domain: string
   directory: string
   created_at: string
+}
+
+export interface DNSRecord {
+  id: string
+  type: 'A' | 'AAAA' | 'CNAME' | 'MX' | 'TXT' | 'NS' | 'SRV' | 'CAA'
+  name: string
+  value: string
+  ttl: number
+  priority?: number
+}
+
+export interface DNSZone {
+  id: string
+  domain: string
+  site_id?: string
+  primary_ns: string
+  secondary_ns: string
+  admin_email: string
+  serial: number
+  records: DNSRecord[]
+  created_at: string
+  updated_at: string
+}
+
+export interface DNSStatus {
+  installed: boolean
+  active: boolean
+  version: string
+  server_ip: string
+  port53_open: boolean
+  install_running: boolean
+  install_log?: string
+}
+
+export interface FirewallRule {
+  index: number
+  to: string
+  action: string
+  from: string
+}
+
+export interface Fail2banJail {
+  name: string
+  currently_failed: number
+  currently_banned: number
+  total_banned: number
+  banned_ips: string[]
+}
+
+export interface SecurityCheck {
+  id: string
+  title: string
+  status: 'ok' | 'warn' | 'fail'
+  detail: string
+}
+
+export interface SecurityReport {
+  score: number
+  ufw_installed: boolean
+  ufw_active: boolean
+  firewall_rules: FirewallRule[]
+  fail2ban_installed: boolean
+  fail2ban_active: boolean
+  jails: Fail2banJail[]
+  ssh_port: string
+  ssh_password_auth: string
+  ssh_permit_root: string
+  unattended_upgrades: boolean
+  sysctl_hardened: boolean
+  initial_creds_present: boolean
+  checks: SecurityCheck[]
+  hardening_running: boolean
+  hardening_log?: string
+}
+
+export interface RateLimitStats {
+  locked_ips: string[]
+  tracked_ips: number
+  max_attempts: number
+  window_minutes: number
+  lockout_minutes: number
 }

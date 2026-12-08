@@ -12,6 +12,7 @@ import {
   Terminal,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { LiveMonitorReport, TrafficPoint } from '../types'
 
 interface Props {
@@ -133,6 +134,7 @@ const CAT_BADGE: Record<string, string> = {
 }
 
 export function MonitorView({ notify }: Props) {
+  const { tx } = useI18n()
   const [data, setData] = useState<LiveMonitorReport | null>(null)
   const [live, setLive] = useState(true)
   const [sortBy, setSortBy] = useState<'cpu' | 'mem'>('mem')
@@ -178,10 +180,10 @@ export function MonitorView({ notify }: Props) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            <Activity className="w-5 h-5 text-emerald-400" /> Canlı Kaynak & Ağ Trafiği İzleme
+            <Activity className="w-5 h-5 text-emerald-400" /> {tx('Canlı Kaynak & Ağ Trafiği İzleme', 'Live Resource & Network Traffic Monitor')}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Anlık indirme/yükleme hızları, yazılım bazlı CPU/RAM tüketimi ve aktif işlemler (2 sn aralıkla güncellenir)
+            {tx('Anlık indirme/yükleme hızları, yazılım bazlı CPU/RAM tüketimi ve aktif işlemler (2 sn aralıkla güncellenir)', 'Real-time download/upload speeds, per-software CPU/RAM usage, and top processes (updates every 2s)')}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -198,7 +200,7 @@ export function MonitorView({ notify }: Props) {
             }`}
           >
             {live ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            {live ? 'Canlı (Duraklat)' : 'Devam Et'}
+            {live ? tx('Canlı (Duraklat)', 'Live (Pause)') : tx('Devam Et', 'Resume')}
           </button>
         </div>
       </div>
@@ -207,37 +209,37 @@ export function MonitorView({ notify }: Props) {
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-[#0f1623] border border-emerald-500/30 rounded-2xl p-5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Anlık İndirme (Download)</span>
+            <span>{tx('Anlık İndirme (Download)', 'Live Download (RX)')}</span>
             <ArrowDownCircle className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="text-2xl font-bold font-mono text-emerald-300 mt-2">
             {formatSpeed(data.rx_bytes_sec)}
           </div>
           <div className="text-[11px] text-slate-500 mt-1 font-mono">
-            Toplam: {formatBytes(data.rx_total_bytes)}
+            {tx('Toplam', 'Total')}: {formatBytes(data.rx_total_bytes)}
           </div>
         </div>
 
         <div className="bg-[#0f1623] border border-cyan-500/30 rounded-2xl p-5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Anlık Yükleme (Upload)</span>
+            <span>{tx('Anlık Yükleme (Upload)', 'Live Upload (TX)')}</span>
             <ArrowUpCircle className="w-4 h-4 text-cyan-400" />
           </div>
           <div className="text-2xl font-bold font-mono text-cyan-300 mt-2">
             {formatSpeed(data.tx_bytes_sec)}
           </div>
           <div className="text-[11px] text-slate-500 mt-1 font-mono">
-            Toplam: {formatBytes(data.tx_total_bytes)}
+            {tx('Toplam', 'Total')}: {formatBytes(data.tx_total_bytes)}
           </div>
         </div>
 
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Canlı CPU Kullanımı</span>
+            <span>{tx('Canlı CPU Kullanımı', 'Live CPU Usage')}</span>
             <Cpu className="w-4 h-4 text-amber-400" />
           </div>
           <div className="text-2xl font-bold font-mono text-white mt-2">
-            %{data.cpu_percent.toFixed(1)}
+            {data.cpu_percent.toFixed(1)}%
           </div>
           <div className="w-full h-1.5 bg-[#161f30] rounded-full overflow-hidden mt-2">
             <div
@@ -249,11 +251,11 @@ export function MonitorView({ notify }: Props) {
 
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>Canlı RAM Kullanımı</span>
+            <span>{tx('Canlı RAM Kullanımı', 'Live RAM Usage')}</span>
             <MemoryStick className="w-4 h-4 text-indigo-400" />
           </div>
           <div className="text-2xl font-bold font-mono text-white mt-2">
-            %{data.mem_percent.toFixed(1)}
+            {data.mem_percent.toFixed(1)}%
           </div>
           <div className="text-[11px] text-slate-500 mt-1 font-mono">
             {(data.mem_used_mb / 1024).toFixed(2)} / {(data.mem_total_mb / 1024).toFixed(1)} GB

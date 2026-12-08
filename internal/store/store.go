@@ -55,6 +55,7 @@ type SitePermissions struct {
 	Crons     bool `json:"crons"`
 	Logs      bool `json:"logs"`
 	VHost     bool `json:"vhost"`
+	DNS       bool `json:"dns"`
 }
 
 func DefaultSitePermissions() SitePermissions {
@@ -67,6 +68,7 @@ func DefaultSitePermissions() SitePermissions {
 		Crons:     true,
 		Logs:      true,
 		VHost:     false,
+		DNS:       true,
 	}
 }
 
@@ -132,16 +134,39 @@ type AutoSSLConfig struct {
 	LastResults   []AutoSSLSiteResult   `json:"last_results,omitempty"`
 }
 
+type DNSRecord struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"` // A, AAAA, CNAME, MX, TXT, NS, SRV, CAA
+	Name     string `json:"name"` // @, www, mail, *, etc.
+	Value    string `json:"value"`
+	TTL      int    `json:"ttl"`
+	Priority int    `json:"priority,omitempty"`
+}
+
+type DNSZone struct {
+	ID          string      `json:"id"`
+	Domain      string      `json:"domain"`
+	SiteID      string      `json:"site_id,omitempty"`
+	PrimaryNS   string      `json:"primary_ns"`
+	SecondaryNS string      `json:"secondary_ns"`
+	AdminEmail  string      `json:"admin_email"`
+	Serial      uint32      `json:"serial"`
+	Records     []DNSRecord `json:"records"`
+	CreatedAt   time.Time   `json:"created_at"`
+	UpdatedAt   time.Time   `json:"updated_at"`
+}
+
 type State struct {
 	Admin      Admin         `json:"admin"`
-	WebEngine  string        `json:"web_engine"` // "nginx" or "litespeed"
+	WebEngine  string        `json:"web_engine"` // "nginx", "openlitespeed", or "litespeed"
 	AutoSSL    AutoSSLConfig `json:"autossl"`
 	Sites       []Site        `json:"sites"`
 	Databases   []Database    `json:"databases"`
 	FTPAccounts []FTPAccount  `json:"ftp_accounts"`
 	PanelUsers  []PanelUser   `json:"panel_users"`
 	CronJobs    []CronJob     `json:"cron_jobs"`
-	Activities []Activity    `json:"activities"`
+	DNSZones    []DNSZone     `json:"dns_zones"`
+	Activities  []Activity    `json:"activities"`
 }
 
 type Store struct {
@@ -170,7 +195,8 @@ func Open(dataDir string) (*Store, error) {
 			FTPAccounts: []FTPAccount{},
 			PanelUsers:  []PanelUser{},
 			CronJobs:    []CronJob{},
-			Activities: []Activity{},
+			DNSZones:    []DNSZone{},
+			Activities:  []Activity{},
 		},
 	}
 	if b, err := os.ReadFile(s.path); err == nil && len(b) > 0 {
@@ -587,4 +613,70 @@ func (s *Store) ListActivities(limit int) []Activity {
 	out := make([]Activity, limit)
 	copy(out, s.state.Activities[:limit])
 	return out
+}
+
+func (s *Store) ListDNSZones(siteID string) []DNSZone {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]DNSZone, 0, len(s.state.DNSZones))
+	for _, z := range s.state.DNSZones {
+		if siteID != "" && z.SiteID != siteID {
+			continue
+		}
+		zc := z
+		zc.Records = make([]DNSRecord, len(z.Records))
+		copy(zc.Records, z.Records)
+		out = append(out, zc)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].Domain < out[j].Domain
+	})
+	return out
+}
+
+func (s *Store) GetDNSZone(idOrDomain string) (DNSZone, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, z := range s.state.DNSZones {
+		if z.ID == idOrDomain || strings.EqualFold(z.Domain, idOrDomain) {
+			zc := z
+			zc.Records = make([]DNSRecord, len(z.Records))
+			copy(zc.Records, z.Records)
+			return zc, true
+		}
+	}
+	return DNSZone{}, false
+}
+
+func (s *Store) UpsertDNSZone(zone DNSZone) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	now := time.Now()
+	for i := range s.state.DNSZones {
+		if s.state.DNSZones[i].ID == zone.ID || strings.EqualFold(s.state.DNSZones[i].Domain, zone.Domain) {
+			zone.ID = s.state.DNSZones[i].ID
+			zone.CreatedAt = s.state.DNSZones[i].CreatedAt
+			zone.UpdatedAt = now
+			s.state.DNSZones[i] = zone
+			return s.saveLocked()
+		}
+	}
+	if zone.CreatedAt.IsZero() {
+		zone.CreatedAt = now
+	}
+	zone.UpdatedAt = now
+	s.state.DNSZones = append(s.state.DNSZones, zone)
+	return s.saveLocked()
+}
+
+func (s *Store) DeleteDNSZone(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, z := range s.state.DNSZones {
+		if z.ID == id || strings.EqualFold(z.Domain, id) {
+			s.state.DNSZones = append(s.state.DNSZones[:i], s.state.DNSZones[i+1:]...)
+			return s.saveLocked()
+		}
+	}
+	return errors.New("DNS zone not found")
 }

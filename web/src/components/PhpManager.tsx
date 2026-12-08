@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import { Code2, RefreshCw, Save, CheckCircle2, XCircle, Cpu } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { PHPIni, PHPVersionInfo } from '../types'
 
 interface Props {
@@ -8,6 +9,7 @@ interface Props {
 }
 
 export function PhpManager({ notify }: Props) {
+  const { tx } = useI18n()
   const [versions, setVersions] = useState<PHPVersionInfo[]>([])
   const [selected, setSelected] = useState<string>('8.3')
   const [ini, setIni] = useState<PHPIni | null>(null)
@@ -71,9 +73,9 @@ export function PhpManager({ notify }: Props) {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-white">Multi-PHP Yönetimi</h2>
+        <h2 className="text-xl font-bold text-white">{tx('Multi-PHP Yönetimi', 'Multi-PHP Manager')}</h2>
         <p className="text-xs text-slate-400 mt-1">
-          Her PHP sürümünün FPM havuzunu, bellek ve yükleme limitlerini bağımsız yönetin
+          {tx('Her PHP sürümünün FPM havuzunu, bellek ve yükleme limitlerini bağımsız yönetin', 'Independently configure FPM pools, memory limits, and upload limits for each PHP version')}
         </p>
       </div>
 

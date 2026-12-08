@@ -20,13 +20,16 @@ import {
   Trash2,
   Download,
   Lock,
+  Globe2,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n, LangSwitch } from '../i18n'
 import type { AuthMe, Site } from '../types'
 import { FileManager } from './FileManager'
 import { DatabasesView } from './DatabasesView'
 import { FTPView } from './FTPView'
 import { CronJobsView } from './CronJobsView'
+import { DNSView } from './DNSView'
 
 interface Props {
   auth: AuthMe
@@ -37,6 +40,7 @@ interface Props {
 const PHP_VERSIONS = ['8.4', '8.3', '8.2', '8.1', '7.4']
 
 export function CustomerPanel({ auth, onLogout, notify }: Props) {
+  const { tx } = useI18n()
   const perms = auth.permissions || {
     php: false,
     ssl: false,
@@ -46,6 +50,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
     crons: false,
     logs: false,
     vhost: false,
+    dns: false,
   }
 
   const [site, setSite] = useState<Site | null>(null)
@@ -135,21 +140,22 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
   if (!site) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#090d16] text-slate-400 text-sm">
-        Site paneli yükleniyor...
+        {tx('Site paneli yükleniyor...', 'Loading site panel...')}
       </div>
     )
   }
 
   const navItems = [
-    ...(perms.php ? [{ id: 'overview', label: 'Genel & PHP', icon: Code2 }] : []),
+    ...(perms.php ? [{ id: 'overview', label: tx('Genel & PHP', 'Overview & PHP'), icon: Code2 }] : []),
     ...(perms.ssl ? [{ id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck }] : []),
-    ...(perms.files ? [{ id: 'files', label: 'Dosya Yöneticisi', icon: FolderOpen }] : []),
-    ...(perms.databases ? [{ id: 'databases', label: 'Veritabanları', icon: Database }] : []),
-    ...(perms.ftp ? [{ id: 'ftp', label: 'FTP Hesapları', icon: HardDriveUpload }] : []),
-    ...(perms.crons ? [{ id: 'crons', label: 'Cron İşleri', icon: Clock }] : []),
-    ...(perms.logs ? [{ id: 'logs', label: 'Loglar', icon: Terminal }] : []),
+    ...(perms.dns ? [{ id: 'dns', label: tx('DNS Kayıtları', 'DNS Records'), icon: Globe2 }] : []),
+    ...(perms.files ? [{ id: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), icon: FolderOpen }] : []),
+    ...(perms.databases ? [{ id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database }] : []),
+    ...(perms.ftp ? [{ id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), icon: HardDriveUpload }] : []),
+    ...(perms.crons ? [{ id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock }] : []),
+    ...(perms.logs ? [{ id: 'logs', label: tx('Loglar', 'Logs'), icon: Terminal }] : []),
     ...(perms.vhost ? [{ id: 'vhost', label: 'VHost Config', icon: FileCode2 }] : []),
-    { id: 'password', label: 'Şifre Değiştir', icon: KeyRound },
+    { id: 'password', label: tx('Şifre Değiştir', 'Change Password'), icon: KeyRound },
   ]
 
   const quickPHP = async (ver: string) => {
@@ -250,15 +256,19 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
           })}
         </nav>
 
-        <div className="p-3 border-t border-[#1a253b]">
+        <div className="p-3 border-t border-[#1a253b] space-y-2">
+          <div className="flex items-center justify-between px-2">
+            <span className="text-[11px] text-slate-500 font-medium">{tx('Dil / Language', 'Language')}</span>
+            <LangSwitch compact />
+          </div>
           <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#090d16] border border-[#1a253b]">
             <div className="min-w-0">
               <div className="text-xs font-semibold text-white truncate">{auth.username}</div>
-              <div className="text-[10px] text-cyan-400">Site Kullanıcısı</div>
+              <div className="text-[10px] text-cyan-400">{tx('Site Kullanıcısı', 'Site User')}</div>
             </div>
             <button
               onClick={onLogout}
-              title="Çıkış Yap"
+              title={tx('Çıkış Yap', 'Sign Out')}
               className="p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition"
             >
               <LogOut className="w-4 h-4" />
@@ -554,6 +564,10 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                 className="w-full p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-emerald-100 font-mono text-xs"
               />
             </div>
+          )}
+
+          {tab === 'dns' && perms.dns && (
+            <DNSView isAdmin={false} siteId={site.id} siteDomain={site.domain} notify={notify} />
           )}
 
           {tab === 'password' && (
