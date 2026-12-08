@@ -38,6 +38,10 @@ export function I18nProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     document.documentElement.lang = lang
+    document.title =
+      lang === 'en'
+        ? 'VeloPanel — Fast PHP Hosting Control Panel'
+        : 'VeloPanel — Hızlı PHP Hosting Kontrol Paneli'
   }, [lang])
 
   const tx = (tr: string, en: string) => (lang === 'en' ? en : tr)

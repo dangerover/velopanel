@@ -21,18 +21,17 @@ interface Props {
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-const PRESETS = [
-  { id: 'php', label: 'Genel PHP Script', desc: 'Standart PHP uygulamaları (/public_html)', pub: 'public_html' },
-  { id: 'wordpress', label: 'WordPress', desc: 'WP kuralları + güvenlik + 1-tık kurulum', pub: 'public_html' },
-  { id: 'laravel', label: 'Laravel / Symfony', desc: 'Modern MVC yönlendirme (/public)', pub: 'public' },
-  { id: 'mvc', label: 'CodeIgniter / Özel MVC', desc: 'Front-controller index.php routing', pub: 'public_html' },
-  { id: 'static', label: 'Statik HTML / SPA', desc: 'PHP olmadan yüksek hızlı statik yayın', pub: 'public_html' },
-]
-
 const PHP_VERSIONS = ['8.4', '8.3', '8.2', '8.1', '7.4']
 
 export function SitesView({ onSelectSite, notify }: Props) {
   const { tx } = useI18n()
+  const PRESETS = [
+    { id: 'php', label: tx('Genel PHP Script', 'General PHP Script'), desc: tx('Standart PHP uygulamaları (/public_html)', 'Standard PHP apps (/public_html)'), pub: 'public_html' },
+    { id: 'wordpress', label: 'WordPress', desc: tx('WP kuralları + güvenlik + 1-tık kurulum', 'WP rules + security + 1-click install'), pub: 'public_html' },
+    { id: 'laravel', label: 'Laravel / Symfony', desc: tx('Modern MVC yönlendirme (/public)', 'Modern MVC routing (/public)'), pub: 'public' },
+    { id: 'mvc', label: tx('CodeIgniter / Özel MVC', 'CodeIgniter / Custom MVC'), desc: 'Front-controller index.php routing', pub: 'public_html' },
+    { id: 'static', label: tx('Statik HTML / SPA', 'Static HTML / SPA'), desc: tx('PHP olmadan yüksek hızlı statik yayın', 'Ultra-fast static site without PHP'), pub: 'public_html' },
+  ]
   const [sites, setSites] = useState<Site[]>([])
   const [loading, setLoading] = useState(true)
   const [showModal, setShowModal] = useState(false)
@@ -88,7 +87,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
         create_panel_user: createPanelUser,
         install_wordpress: installWP,
       })
-      notify(`${res.site.domain} başarıyla oluşturuldu!`)
+      notify(tx(`${res.site.domain} başarıyla oluşturuldu!`, `${res.site.domain} created successfully!`))
       setShowModal(false)
       setDomain('')
       if (res.database) {
@@ -108,12 +107,15 @@ export function SitesView({ onSelectSite, notify }: Props) {
   const handleDelete = async (site: Site, e: React.MouseEvent) => {
     e.stopPropagation()
     const delFiles = window.confirm(
-      `"${site.domain}" sitesini silmek istiyor musunuz?\n\nTamam'a basarsanız Nginx yapılandırması ve site dosyaları (/var/www/${site.domain}) tamamen silinir.`,
+      tx(
+        `"${site.domain}" sitesini silmek istiyor musunuz?\n\nTamam'a basarsanız web sunucusu yapılandırması ve site dosyaları (/var/www/${site.domain}) tamamen silinir.`,
+        `Delete site "${site.domain}"?\n\nConfirming will permanently remove the web server vhost config and site files (/var/www/${site.domain}).`,
+      ),
     )
     if (!delFiles) return
     try {
       await api.deleteSite(site.id, true)
-      notify(`${site.domain} silindi`)
+      notify(tx(`${site.domain} silindi`, `${site.domain} deleted`))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -123,7 +125,10 @@ export function SitesView({ onSelectSite, notify }: Props) {
   const copyDbInfo = () => {
     if (!createdDb) return
     navigator.clipboard.writeText(
-      `Host: ${createdDb.host}\nVeritabanı: ${createdDb.name}\nKullanıcı: ${createdDb.username}\nŞifre: ${createdDb.password}`,
+      tx(
+        `Host: ${createdDb.host}\nVeritabanı: ${createdDb.name}\nKullanıcı: ${createdDb.username}\nŞifre: ${createdDb.password}`,
+        `Host: ${createdDb.host}\nDatabase: ${createdDb.name}\nUsername: ${createdDb.username}\nPassword: ${createdDb.password}`,
+      ),
     )
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
@@ -151,13 +156,13 @@ export function SitesView({ onSelectSite, notify }: Props) {
         <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1 text-sm">
             <div className="font-semibold text-emerald-300">
-              Otomatik Veritabanı Oluşturuldu (Bu şifre yalnızca bir kez gösterilir)
+              {tx('Otomatik Veritabanı Oluşturuldu (Bu şifre yalnızca bir kez gösterilir)', 'Database Created Automatically (Password shown once)')}
             </div>
             <div className="font-mono text-xs text-slate-200 flex flex-wrap gap-x-4 gap-y-1">
               <span>Host: <b>{createdDb.host}</b></span>
               <span>DB: <b>{createdDb.name}</b></span>
-              <span>Kullanıcı: <b>{createdDb.username}</b></span>
-              <span>Şifre: <b className="text-emerald-300">{createdDb.password}</b></span>
+              <span>{tx('Kullanıcı', 'User')}: <b>{createdDb.username}</b></span>
+              <span>{tx('Şifre', 'Password')}: <b className="text-emerald-300">{createdDb.password}</b></span>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -166,7 +171,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 hover:bg-emerald-500/30 text-emerald-200 text-xs font-medium"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Kopyalandı' : 'Bilgileri Kopyala'}
+              {copied ? tx('Kopyalandı', 'Copied') : tx('Bilgileri Kopyala', 'Copy Credentials')}
             </button>
             <button
               onClick={() => setCreatedDb(null)}
@@ -183,25 +188,28 @@ export function SitesView({ onSelectSite, notify }: Props) {
         <div className="bg-cyan-500/10 border border-cyan-500/30 rounded-2xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1 text-sm">
             <div className="font-semibold text-cyan-300">
-              Site Müşteri Paneli Hesabı Oluşturuldu ({createdUser.domain})
+              {tx('Site Müşteri Paneli Hesabı Oluşturuldu', 'Site Customer Panel Account Created')} ({createdUser.domain})
             </div>
             <div className="font-mono text-xs text-slate-200 flex flex-wrap gap-x-4 gap-y-1">
-              <span>Adres: <b>{window.location.origin}</b></span>
-              <span>Kullanıcı: <b>{createdUser.username}</b></span>
-              <span>Şifre: <b className="text-cyan-300">{createdUser.password}</b></span>
+              <span>{tx('Adres', 'URL')}: <b>{window.location.origin}</b></span>
+              <span>{tx('Kullanıcı', 'User')}: <b>{createdUser.username}</b></span>
+              <span>{tx('Şifre', 'Password')}: <b className="text-cyan-300">{createdUser.password}</b></span>
             </div>
           </div>
           <div className="flex items-center gap-2">
             <button
               onClick={() => {
                 navigator.clipboard.writeText(
-                  `Panel: ${window.location.origin}\nSite: ${createdUser.domain}\nKullanıcı: ${createdUser.username}\nŞifre: ${createdUser.password}`,
+                  tx(
+                    `Panel: ${window.location.origin}\nSite: ${createdUser.domain}\nKullanıcı: ${createdUser.username}\nŞifre: ${createdUser.password}`,
+                    `Panel: ${window.location.origin}\nSite: ${createdUser.domain}\nUsername: ${createdUser.username}\nPassword: ${createdUser.password}`,
+                  ),
                 )
-                notify('Panel giriş bilgileri kopyalandı')
+                notify(tx('Panel giriş bilgileri kopyalandı', 'Panel credentials copied'))
               }}
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-200 text-xs font-medium"
             >
-              <Copy className="w-3.5 h-3.5" /> Kopyala
+              <Copy className="w-3.5 h-3.5" /> {tx('Kopyala', 'Copy')}
             </button>
             <button onClick={() => setCreatedUser(null)} className="p-1.5 text-slate-400 hover:text-white">
               <X className="w-4 h-4" />
@@ -220,15 +228,15 @@ export function SitesView({ onSelectSite, notify }: Props) {
       ) : sites.length === 0 ? (
         <div className="bg-[#0f1623] border border-dashed border-[#24334d] rounded-2xl p-12 text-center">
           <Globe className="w-10 h-10 text-slate-600 mx-auto mb-3" />
-          <h3 className="text-base font-semibold text-white">Henüz hiç site eklenmemiş</h3>
+          <h3 className="text-base font-semibold text-white">{tx('Henüz hiç site eklenmemiş', 'No sites added yet')}</h3>
           <p className="text-sm text-slate-400 mt-1 max-w-md mx-auto">
-            İlk PHP sitenizi, WordPress kurulumunuzu veya Laravel projenizi birkaç saniyede oluşturun.
+            {tx('İlk PHP sitenizi, WordPress kurulumunuzu veya Laravel projenizi birkaç saniyede oluşturun.', 'Create your first PHP site, WordPress installation, or Laravel project in seconds.')}
           </p>
           <button
             onClick={() => setShowModal(true)}
             className="mt-5 inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition"
           >
-            <Plus className="w-4 h-4" /> İlk Siteyi Oluştur
+            <Plus className="w-4 h-4" /> {tx('İlk Siteyi Oluştur', 'Create First Site')}
           </button>
         </div>
       ) : (
@@ -258,14 +266,14 @@ export function SitesView({ onSelectSite, notify }: Props) {
                     rel="noreferrer"
                     onClick={(e) => e.stopPropagation()}
                     className="p-2 rounded-lg bg-[#161f30] hover:bg-[#22304a] text-slate-300 transition"
-                    title="Siteyi Aç"
+                    title={tx('Siteyi Aç', 'Open Site')}
                   >
                     <ExternalLink className="w-3.5 h-3.5" />
                   </a>
                   <button
                     onClick={(e) => handleDelete(site, e)}
                     className="p-2 rounded-lg bg-[#161f30] hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition"
-                    title="Siteyi Sil"
+                    title={tx('Siteyi Sil', 'Delete Site')}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -276,7 +284,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
                 <div className="flex items-center gap-2 flex-wrap">
                   <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
                     <Code2 className="w-3.5 h-3.5" />
-                    {site.php_version === 'none' ? 'Statik' : `PHP ${site.php_version}`}
+                    {site.php_version === 'none' ? tx('Statik', 'Static') : `PHP ${site.php_version}`}
                   </span>
                   <span className="text-xs px-2.5 py-1 rounded-lg bg-slate-800/80 text-slate-300 capitalize">
                     {site.preset}
@@ -287,13 +295,13 @@ export function SitesView({ onSelectSite, notify }: Props) {
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20">
-                      <ShieldAlert className="w-3.5 h-3.5" /> SSL Yok
+                      <ShieldAlert className="w-3.5 h-3.5" /> {tx('SSL Yok', 'No SSL')}
                     </span>
                   )}
                 </div>
 
                 <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 group-hover:translate-x-0.5 transition">
-                  <Settings className="w-3.5 h-3.5" /> Yönet
+                  <Settings className="w-3.5 h-3.5" /> {tx('Yönet', 'Manage')}
                 </span>
               </div>
             </div>
@@ -306,18 +314,18 @@ export function SitesView({ onSelectSite, notify }: Props) {
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#1e2b45]">
-              <h3 className="text-base font-bold text-white">Yeni PHP Sitesi Oluştur</h3>
+              <h3 className="text-base font-bold text-white">{tx('Yeni PHP Sitesi Oluştur', 'Create New PHP Site')}</h3>
               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <form onSubmit={handleCreate} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Alan Adı (Domain)</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Alan Adı (Domain)', 'Domain Name')}</label>
                 <input
                   type="text"
                   required
-                  placeholder="ornekdomain.com"
+                  placeholder="example.com"
                   value={domain}
                   onChange={(e) => setDomain(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500"
@@ -329,12 +337,12 @@ export function SitesView({ onSelectSite, notify }: Props) {
                     onChange={(e) => setIncludeWWW(e.target.checked)}
                     className="rounded border-slate-600 bg-slate-900 text-emerald-500"
                   />
-                  www.{domain || 'ornekdomain.com'} alias olarak eklensin
+                  {tx(`www.${domain || 'example.com'} alias olarak eklensin`, `Include www.${domain || 'example.com'} as alias`)}
                 </label>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Script / Framework Türü</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Script / Framework Türü', 'Script / Framework Preset')}</label>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                   {PRESETS.map((p) => (
                     <button
@@ -356,7 +364,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">PHP Sürümü</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('PHP Sürümü', 'PHP Version')}</label>
                   <select
                     value={phpVer}
                     disabled={preset === 'static'}
@@ -365,14 +373,14 @@ export function SitesView({ onSelectSite, notify }: Props) {
                   >
                     {PHP_VERSIONS.map((v) => (
                       <option key={v} value={v}>
-                        PHP {v} {v === '8.3' ? '(Önerilen)' : ''}
+                        PHP {v} {v === '8.3' ? tx('(Önerilen)', '(Recommended)') : ''}
                       </option>
                     ))}
                   </select>
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Document Root Alt Dizini</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Document Root Alt Dizini', 'Document Root Subdirectory')}</label>
                   <input
                     type="text"
                     value={pubDir}
@@ -390,7 +398,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
                     onChange={(e) => setCreateDb(e.target.checked)}
                     className="rounded border-slate-600 bg-slate-900 text-emerald-500"
                   />
-                  Otomatik MariaDB veritabanı & kullanıcı oluştur
+                  {tx('Otomatik MariaDB veritabanı & kullanıcı oluştur', 'Automatically create MariaDB database & user')}
                 </label>
 
                 <label className="flex items-center gap-2.5 text-sm text-cyan-200 cursor-pointer">
@@ -400,7 +408,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
                     onChange={(e) => setCreatePanelUser(e.target.checked)}
                     className="rounded border-slate-600 bg-slate-900 text-cyan-500"
                   />
-                  Bu site için otomatik müşteri paneli hesabı oluştur (Site bazlı yetki)
+                  {tx('Bu site için otomatik müşteri paneli hesabı oluştur (Site bazlı yetki)', 'Automatically create customer panel & FTP account for this site')}
                 </label>
 
                 {preset === 'wordpress' && (
@@ -411,7 +419,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
                       onChange={(e) => setInstallWP(e.target.checked)}
                       className="rounded border-slate-600 bg-slate-900 text-emerald-500"
                     />
-                    WordPress son sürümü otomatik indir ve kur
+                    {tx('WordPress son sürümü otomatik indir ve kur', 'Automatically download & install latest WordPress')}
                   </label>
                 )}
               </div>
@@ -422,14 +430,14 @@ export function SitesView({ onSelectSite, notify }: Props) {
                   onClick={() => setShowModal(false)}
                   className="px-4 py-2 rounded-xl bg-[#161f30] text-sm text-slate-300 hover:bg-[#1f2c44]"
                 >
-                  İptal
+                  {tx('İptal', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={submitting}
                   className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition"
                 >
-                  {submitting ? 'Oluşturuluyor...' : 'Siteyi Oluştur'}
+                  {submitting ? tx('Oluşturuluyor...', 'Creating...') : tx('Siteyi Oluştur', 'Create Site')}
                 </button>
               </div>
             </form>

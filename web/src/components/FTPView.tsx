@@ -83,7 +83,7 @@ export function FTPView({ fixedSite, notify }: Props) {
         username: res.account.username,
         password: res.password,
       })
-      notify(`${res.account.username} FTP hesabı oluşturuldu!`)
+      notify(tx(`${res.account.username} FTP hesabı oluşturuldu!`, `FTP account ${res.account.username} created!`))
       setShowModal(false)
       await load()
     } catch (err: any) {
@@ -95,7 +95,10 @@ export function FTPView({ fixedSite, notify }: Props) {
 
   const resetPassword = async (acc: FTPAccount) => {
     const custom = window.prompt(
-      `"${acc.username}" için yeni şifre girin (boş bırakırsanız güçlü şifre otomatik üretilir):`,
+      tx(
+        `"${acc.username}" için yeni şifre girin (boş bırakırsanız güçlü şifre otomatik üretilir):`,
+        `Enter new password for "${acc.username}" (leave blank to auto-generate):`,
+      ),
       '',
     )
     if (custom === null) return
@@ -107,17 +110,17 @@ export function FTPView({ fixedSite, notify }: Props) {
         username: res.username,
         password: res.password,
       })
-      notify(`${acc.username} FTP şifresi güncellendi!`)
+      notify(tx(`${acc.username} FTP şifresi güncellendi!`, `FTP password updated for ${acc.username}!`))
     } catch (err: any) {
       notify(err.message, 'err')
     }
   }
 
   const remove = async (acc: FTPAccount) => {
-    if (!window.confirm(`"${acc.username}" FTP hesabı silinsin mi? (Site dosyaları silinmez.)`)) return
+    if (!window.confirm(tx(`"${acc.username}" FTP hesabı silinsin mi? (Site dosyaları silinmez.)`, `Delete FTP account "${acc.username}"? (Site files are kept.)`))) return
     try {
       await api.deleteFTP(acc.id)
-      notify(`${acc.username} silindi`)
+      notify(tx(`${acc.username} silindi`, `${acc.username} deleted`))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -127,7 +130,7 @@ export function FTPView({ fixedSite, notify }: Props) {
   const copyCreds = () => {
     if (!credBanner) return
     navigator.clipboard.writeText(
-      `Sunucu (Host): ${credBanner.host}\nPort: ${credBanner.port}\nProtokol: FTP / FTPS (Explicit TLS)\nKullanıcı: ${credBanner.username}\nŞifre: ${credBanner.password}`,
+      `Host: ${credBanner.host}\nPort: ${credBanner.port}\nProtocol: FTP / FTPS (Explicit TLS)\nUsername: ${credBanner.username}\nPassword: ${credBanner.password}`,
     )
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
@@ -168,7 +171,7 @@ export function FTPView({ fixedSite, notify }: Props) {
               }`}
             >
               <span className={`w-2 h-2 rounded-full ${status.active ? 'bg-emerald-400' : 'bg-rose-400'}`} />
-              Pure-FTPd {status.active ? 'Aktif' : 'Durduruldu'}
+              Pure-FTPd {status.active ? tx('Aktif', 'Active') : tx('Durduruldu', 'Stopped')}
             </span>
             <span className="font-mono text-slate-300">
               Host: <b className="text-white">{status.host || window.location.hostname}</b>
@@ -176,11 +179,11 @@ export function FTPView({ fixedSite, notify }: Props) {
             <span className="font-mono text-slate-300">
               Port: <b className="text-white">{status.port}</b>
             </span>
-            <span className="font-mono text-slate-400">Pasif Portlar: {status.passive_range}</span>
+            <span className="font-mono text-slate-400">{tx('Pasif Portlar', 'Passive Ports')}: {status.passive_range}</span>
           </div>
           {status.tls_enabled && (
             <span className="inline-flex items-center gap-1 text-emerald-300 font-medium">
-              <ShieldCheck className="w-3.5 h-3.5" /> FTPS (Explicit TLS) & Chroot Aktif
+              <ShieldCheck className="w-3.5 h-3.5" /> {tx('FTPS (Explicit TLS) & Chroot Aktif', 'FTPS (Explicit TLS) & Chroot Active')}
             </span>
           )}
         </div>
@@ -191,13 +194,13 @@ export function FTPView({ fixedSite, notify }: Props) {
         <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="text-xs font-semibold text-emerald-300">
-              FTP Bağlantı Bilgileri (FileZilla / WinSCP — Şifre yalnızca bir kez gösterilir)
+              {tx('FTP Bağlantı Bilgileri (FileZilla / WinSCP — Şifre yalnızca bir kez gösterilir)', 'FTP Credentials (FileZilla / WinSCP — Password shown once)')}
             </div>
             <div className="font-mono text-xs text-slate-200 flex flex-wrap gap-x-4 gap-y-1">
               <span>Host: <b>{credBanner.host}</b></span>
               <span>Port: <b>{credBanner.port}</b></span>
-              <span>Kullanıcı: <b>{credBanner.username}</b></span>
-              <span>Şifre: <b className="text-emerald-300">{credBanner.password}</b></span>
+              <span>{tx('Kullanıcı', 'User')}: <b>{credBanner.username}</b></span>
+              <span>{tx('Şifre', 'Password')}: <b className="text-emerald-300">{credBanner.password}</b></span>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -206,7 +209,7 @@ export function FTPView({ fixedSite, notify }: Props) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-200 text-xs font-medium"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Kopyalandı' : 'Kopyala'}
+              {copied ? tx('Kopyalandı', 'Copied') : tx('Kopyala', 'Copy')}
             </button>
             <button onClick={() => setCredBanner(null)} className="text-slate-400 hover:text-white">
               <X className="w-4 h-4" />
@@ -220,9 +223,9 @@ export function FTPView({ fixedSite, notify }: Props) {
         {accounts.length === 0 ? (
           <div className="p-10 text-center">
             <FolderLock className="w-9 h-9 text-slate-600 mx-auto mb-3" />
-            <div className="text-sm font-semibold text-white">Henüz FTP hesabı oluşturulmamış</div>
+            <div className="text-sm font-semibold text-white">{tx('Henüz FTP hesabı oluşturulmamış', 'No FTP accounts created yet')}</div>
             <p className="text-xs text-slate-400 mt-1">
-              Yeni FTP Hesabı butonuna tıklayarak sitenizin dizinine kilitli bir FTP kullanıcısı açabilirsiniz.
+              {tx('Yeni FTP Hesabı butonuna tıklayarak sitenizin dizinine kilitli bir FTP kullanıcısı açabilirsiniz.', 'Click "New FTP Account" to create a chrooted FTP user for your site.')}
             </p>
           </div>
         ) : (
@@ -230,10 +233,10 @@ export function FTPView({ fixedSite, notify }: Props) {
             <table className="w-full text-left text-xs">
               <thead className="bg-[#0f1623] text-slate-400 border-b border-[#1a253b]">
                 <tr>
-                  <th className="py-3 px-4">FTP Kullanıcısı</th>
+                  <th className="py-3 px-4">{tx('FTP Kullanıcısı', 'FTP User')}</th>
                   {!fixedSite && <th className="py-3 px-4">Site</th>}
-                  <th className="py-3 px-4">Kilitli Dizin (Chroot)</th>
-                  <th className="py-3 px-4 text-right">İşlem</th>
+                  <th className="py-3 px-4">{tx('Kilitli Dizin (Chroot)', 'Chroot Directory')}</th>
+                  <th className="py-3 px-4 text-right">{tx('İşlem', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#162035]">
@@ -247,12 +250,12 @@ export function FTPView({ fixedSite, notify }: Props) {
                         onClick={() => resetPassword(acc)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-slate-200 font-medium transition"
                       >
-                        <KeyRound className="w-3.5 h-3.5 text-amber-400" /> Şifre Değiştir
+                        <KeyRound className="w-3.5 h-3.5 text-amber-400" /> {tx('Şifre Değiştir', 'Reset Password')}
                       </button>
                       <button
                         onClick={() => remove(acc)}
                         className="p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 align-middle transition"
-                        title="Sil"
+                        title={tx('Sil', 'Delete')}
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                       </button>
@@ -270,7 +273,7 @@ export function FTPView({ fixedSite, notify }: Props) {
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#1e2b45]">
-              <h3 className="text-base font-bold text-white">Yeni FTP Hesabı Oluştur</h3>
+              <h3 className="text-base font-bold text-white">{tx('Yeni FTP Hesabı Oluştur', 'Create New FTP Account')}</h3>
               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
@@ -295,39 +298,39 @@ export function FTPView({ fixedSite, notify }: Props) {
               )}
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">FTP Kullanıcı Adı</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('FTP Kullanıcı Adı', 'FTP Username')}</label>
                 <input
                   type="text"
                   required
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
-                  placeholder="ftp_sitem"
+                  placeholder="ftp_site"
                   className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  Şifre (Boş bırakılırsa güçlü şifre üretilir)
+                  {tx('Şifre (Boş bırakılırsa güçlü şifre üretilir)', 'Password (auto-generated if blank)')}
                 </label>
                 <input
                   type="text"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder="Otomatik üretilsin..."
+                  placeholder={tx('Otomatik üretilsin...', 'Auto-generate...')}
                   className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Erişim Dizini</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Erişim Dizini', 'Access Directory')}</label>
                 <select
                   value={scope}
                   onChange={(e) => setScope(e.target.value as 'public' | 'root')}
                   className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                 >
-                  <option value="public">Public Dizini (/public_html veya /public)</option>
-                  <option value="root">Site Kök Dizini (/var/www/domain — Laravel/env için)</option>
+                  <option value="public">{tx('Public Dizini (/public_html veya /public)', 'Public Directory (/public_html or /public)')}</option>
+                  <option value="root">{tx('Site Kök Dizini (/var/www/domain — Laravel/env için)', 'Site Root Directory (/var/www/domain — for Laravel/.env)')}</option>
                 </select>
               </div>
 
@@ -337,14 +340,14 @@ export function FTPView({ fixedSite, notify }: Props) {
                   onClick={() => setShowModal(false)}
                   className="px-4 py-2 rounded-xl bg-[#161f30] text-sm text-slate-300"
                 >
-                  İptal
+                  {tx('İptal', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
                   className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
                 >
-                  {creating ? 'Oluşturuluyor...' : 'Oluştur'}
+                  {creating ? tx('Oluşturuluyor...', 'Creating...') : tx('Oluştur', 'Create')}
                 </button>
               </div>
             </form>

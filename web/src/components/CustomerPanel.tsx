@@ -166,7 +166,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
     try {
       const res = await api.updateSite(site.id, { php_version: ver })
       setSite(res.site)
-      notify(`PHP ${ver} aktif edildi`)
+      notify(tx(`PHP ${ver} aktif edildi`, `PHP ${ver} activated`))
     } catch (e: any) {
       notify(e.message, 'err')
     }
@@ -185,7 +185,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
           .filter(Boolean),
       })
       setSite(res.site)
-      notify('Site ayarları güncellendi!')
+      notify(tx('Site ayarları güncellendi!', 'Site settings updated!'))
     } catch (err: any) {
       notify(err.message, 'err')
     } finally {
@@ -196,13 +196,13 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault()
     if (newPass !== confirmPass) {
-      notify('Yeni şifreler eşleşmiyor', 'err')
+      notify(tx('Yeni şifreler eşleşmiyor', 'New passwords do not match'), 'err')
       return
     }
     setSavingPass(true)
     try {
       await api.changePassword(curPass, newPass)
-      notify('Şifreniz başarıyla güncellendi!')
+      notify(tx('Şifreniz başarıyla güncellendi!', 'Password updated successfully!'))
       setCurPass('')
       setNewPass('')
       setConfirmPass('')
@@ -228,7 +228,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold text-white truncate">{site.domain}</div>
-              <div className="text-[10px] text-cyan-400 font-mono">Site Paneli</div>
+              <div className="text-[10px] text-cyan-400 font-mono">{tx('Site Paneli', 'Site Panel')}</div>
             </div>
           </div>
           <button onClick={() => setMobileMenu(false)} className="lg:hidden text-slate-400">
@@ -290,7 +290,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
             <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="font-bold text-sm text-white truncate">{site.domain}</span>
             <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-semibold">
-              {site.php_version === 'none' ? 'Statik' : `PHP ${site.php_version}`}
+              {site.php_version === 'none' ? tx('Statik', 'Static') : `PHP ${site.php_version}`}
             </span>
             {site.ssl_enabled && (
               <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">
@@ -304,7 +304,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
             rel="noreferrer"
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-emerald-300 border border-[#24334d]"
           >
-            Siteyi Aç <ExternalLink className="w-3.5 h-3.5" />
+            {tx('Siteyi Aç', 'Open Site')} <ExternalLink className="w-3.5 h-3.5" />
           </a>
         </header>
 
@@ -312,7 +312,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
           {tab === 'overview' && perms.php && (
             <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-6">
               <div>
-                <h2 className="text-base font-bold text-white mb-2">Hızlı PHP Sürüm Değiştirici</h2>
+                <h2 className="text-base font-bold text-white mb-2">{tx('Hızlı PHP Sürüm Değiştirici', 'Quick PHP Version Switcher')}</h2>
                 <div className="flex flex-wrap gap-2">
                   {PHP_VERSIONS.map((v) => (
                     <button
@@ -332,21 +332,21 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
 
               <form onSubmit={saveGeneral} className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-[#1a253b]">
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1.5">Script / Preset</label>
+                  <label className="block text-xs text-slate-400 mb-1.5">{tx('Script / Preset', 'Script / Preset')}</label>
                   <select
                     value={preset}
                     onChange={(e) => setPreset(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                   >
-                    <option value="php">Genel PHP Script</option>
+                    <option value="php">{tx('Genel PHP Script', 'General PHP Script')}</option>
                     <option value="wordpress">WordPress</option>
                     <option value="laravel">Laravel / Symfony</option>
-                    <option value="mvc">CodeIgniter / Özel MVC</option>
-                    <option value="static">Statik HTML / SPA</option>
+                    <option value="mvc">{tx('CodeIgniter / Özel MVC', 'CodeIgniter / Custom MVC')}</option>
+                    <option value="static">{tx('Statik HTML / SPA', 'Static HTML / SPA')}</option>
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs text-slate-400 mb-1.5">Document Root Alt Dizini</label>
+                  <label className="block text-xs text-slate-400 mb-1.5">{tx('Document Root Alt Dizini', 'Document Root Subdirectory')}</label>
                   <input
                     type="text"
                     value={pubDir}
@@ -355,7 +355,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                   />
                 </div>
                 <div className="md:col-span-2">
-                  <label className="block text-xs text-slate-400 mb-1.5">Alias Domainler (virgülle)</label>
+                  <label className="block text-xs text-slate-400 mb-1.5">{tx('Alias Domainler (virgülle)', 'Domain Aliases (comma-separated)')}</label>
                   <input
                     type="text"
                     value={aliases}
@@ -369,11 +369,11 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                       type="button"
                       disabled={installingWP}
                       onClick={async () => {
-                        if (!window.confirm('WordPress son sürümü kurulsun mu?')) return
+                        if (!window.confirm(tx('WordPress son sürümü kurulsun mu?', 'Install latest WordPress?'))) return
                         setInstallingWP(true)
                         try {
                           await api.installWordPress(site.id)
-                          notify('WordPress kuruldu!')
+                          notify(tx('WordPress kuruldu!', 'WordPress installed!'))
                         } catch (e: any) {
                           notify(e.message, 'err')
                         } finally {
@@ -383,7 +383,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                       className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500/15 text-cyan-300 border border-cyan-500/30 text-xs font-semibold"
                     >
                       <Download className="w-3.5 h-3.5" />
-                      {installingWP ? 'Kuruluyor...' : 'Tek Tıkla WordPress Kur'}
+                      {installingWP ? tx('Kuruluyor...', 'Installing...') : tx('Tek Tıkla WordPress Kur', '1-Click WordPress Install')}
                     </button>
                   ) : (
                     <div />
@@ -393,7 +393,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                     disabled={savingGen}
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
                   >
-                    <Save className="w-4 h-4" /> {savingGen ? 'Kaydediliyor...' : 'Ayarları Kaydet'}
+                    <Save className="w-4 h-4" /> {savingGen ? tx('Kaydediliyor...', 'Saving...') : tx('Ayarları Kaydet', 'Save Settings')}
                   </button>
                 </div>
               </form>
@@ -405,7 +405,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
               <div className="flex items-center gap-2">
                 <Lock className={`w-5 h-5 ${site.ssl_enabled ? 'text-emerald-400' : 'text-slate-500'}`} />
                 <h2 className="text-base font-bold text-white">
-                  {site.ssl_enabled ? "Let's Encrypt SSL Aktif" : 'SSL Sertifikası Kurulu Değil'}
+                  {site.ssl_enabled ? tx("Let's Encrypt SSL Aktif", "Let's Encrypt SSL Active") : tx('SSL Sertifikası Kurulu Değil', 'SSL Certificate Not Installed')}
                 </h2>
               </div>
               {!site.ssl_enabled ? (
@@ -414,7 +414,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                     type="email"
                     value={sslEmail}
                     onChange={(e) => setSslEmail(e.target.value)}
-                    placeholder="E-posta (opsiyonel)"
+                    placeholder={tx('E-posta (opsiyonel)', 'Email (optional)')}
                     className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                   />
                   <button
@@ -424,7 +424,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                       try {
                         const r = await api.issueSSL(site.id, sslEmail)
                         setSite(r.site)
-                        notify("Let's Encrypt SSL kuruldu!")
+                        notify(tx("Let's Encrypt SSL kuruldu!", "Let's Encrypt SSL issued!"))
                       } catch (e: any) {
                         notify(e.message, 'err')
                       } finally {
@@ -433,24 +433,24 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                     }}
                     className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
                   >
-                    <ShieldCheck className="w-4 h-4" /> {sslBusy ? 'Alınıyor...' : 'Ücretsiz SSL Kur'}
+                    <ShieldCheck className="w-4 h-4" /> {sslBusy ? tx('Alınıyor...', 'Issuing...') : tx('Ücretsiz SSL Kur', 'Issue Free SSL')}
                   </button>
                 </div>
               ) : (
                 <div className="space-y-4">
                   <div className="text-xs text-slate-400">
-                    Bitiş Tarihi: <b className="text-white font-mono">{site.ssl_expires_at || 'Otomatik'}</b>
+                    {tx('Bitiş Tarihi', 'Expires')}: <b className="text-white font-mono">{site.ssl_expires_at || tx('Otomatik', 'Automatic')}</b>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
                       onClick={async () => {
                         const r = await api.updateSite(site.id, { force_https: !site.force_https })
                         setSite(r.site)
-                        notify(r.site.force_https ? 'HTTPS zorunlu açıldı' : 'HTTPS zorunlu kapatıldı')
+                        notify(r.site.force_https ? tx('HTTPS zorunlu açıldı', 'Force HTTPS enabled') : tx('HTTPS zorunlu kapatıldı', 'Force HTTPS disabled'))
                       }}
                       className="px-4 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-semibold border border-emerald-500/30"
                     >
-                      HTTPS Zorunlu: {site.force_https ? 'Açık' : 'Kapalı'}
+                      {tx('HTTPS Zorunlu', 'Force HTTPS')}: {site.force_https ? tx('Açık', 'On') : tx('Kapalı', 'Off')}
                     </button>
                     <button
                       disabled={sslBusy}
@@ -459,7 +459,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                         try {
                           const r = await api.renewSSL(site.id)
                           setSite(r.site)
-                          notify('SSL yenilendi')
+                          notify(tx('SSL yenilendi', 'SSL renewed'))
                         } catch (e: any) {
                           notify(e.message, 'err')
                         } finally {
@@ -468,7 +468,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                       }}
                       className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#161f30] text-xs text-slate-200"
                     >
-                      <RefreshCw className={`w-3.5 h-3.5 ${sslBusy ? 'animate-spin' : ''}`} /> Yenile
+                      <RefreshCw className={`w-3.5 h-3.5 ${sslBusy ? 'animate-spin' : ''}`} /> {tx('Yenile', 'Renew')}
                     </button>
                   </div>
                 </div>
@@ -522,12 +522,12 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                 <button
                   onClick={async () => {
                     await api.clearLogs(site.id, logType)
-                    setLogs('(Log temizlendi)')
-                    notify('Log temizlendi')
+                    setLogs(tx('(Log temizlendi)', '(Log cleared)'))
+                    notify(tx('Log temizlendi', 'Log cleared'))
                   }}
                   className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/15 text-xs text-rose-300"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> Temizle
+                  <Trash2 className="w-3.5 h-3.5" /> {tx('Temizle', 'Clear')}
                 </button>
               </div>
               <pre className="p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] max-h-[450px] overflow-auto whitespace-pre-wrap">
@@ -540,7 +540,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
             <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-3">
               <div className="flex items-center justify-between">
                 <span className="text-xs text-slate-400">
-                  Aktif Motor: <b className="text-white uppercase">{vhostEngine}</b>
+                  {tx('Aktif Motor', 'Active Engine')}: <b className="text-white uppercase">{vhostEngine}</b>
                 </span>
                 <button
                   disabled={savingVhost}
@@ -548,7 +548,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                     setSavingVhost(true)
                     try {
                       await api.saveNginx(site.id, vhostCfg, vhostEngine)
-                      notify('VHost yapılandırması kaydedildi!')
+                      notify(tx('VHost yapılandırması kaydedildi!', 'VHost configuration saved!'))
                     } catch (e: any) {
                       notify(e.message, 'err')
                     } finally {
@@ -557,7 +557,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                   }}
                   className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 text-slate-950 font-semibold text-xs"
                 >
-                  <Save className="w-3.5 h-3.5" /> Kaydet
+                  <Save className="w-3.5 h-3.5" /> {tx('Kaydet', 'Save')}
                 </button>
               </div>
               <textarea
@@ -584,14 +584,14 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
               className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-4 max-w-md"
             >
               <h2 className="text-base font-bold text-white flex items-center gap-2">
-                <KeyRound className="w-4 h-4 text-emerald-400" /> Panel Şifremi Değiştir
+                <KeyRound className="w-4 h-4 text-emerald-400" /> {tx('Panel Şifremi Değiştir', 'Change Panel Password')}
               </h2>
               <input
                 type="password"
                 required
                 value={curPass}
                 onChange={(e) => setCurPass(e.target.value)}
-                placeholder="Mevcut Şifre"
+                placeholder={tx('Mevcut Şifre', 'Current Password')}
                 className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
               />
               <input
@@ -600,7 +600,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                 minLength={8}
                 value={newPass}
                 onChange={(e) => setNewPass(e.target.value)}
-                placeholder="Yeni Şifre (en az 8 karakter)"
+                placeholder={tx('Yeni Şifre (en az 8 karakter)', 'New Password (min 8 characters)')}
                 className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
               />
               <input
@@ -609,7 +609,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                 minLength={8}
                 value={confirmPass}
                 onChange={(e) => setConfirmPass(e.target.value)}
-                placeholder="Yeni Şifre (Tekrar)"
+                placeholder={tx('Yeni Şifre (Tekrar)', 'Confirm New Password')}
                 className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
               />
               <button
@@ -617,7 +617,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                 disabled={savingPass}
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
               >
-                <Save className="w-4 h-4" /> {savingPass ? 'Güncelleniyor...' : 'Şifreyi Güncelle'}
+                <Save className="w-4 h-4" /> {savingPass ? tx('Güncelleniyor...', 'Updating...') : tx('Şifreyi Güncelle', 'Update Password')}
               </button>
             </form>
           )}

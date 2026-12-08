@@ -213,7 +213,7 @@ func classifySoftware(comm, args string) (key, label, category string) {
 	case strings.HasPrefix(c, "lsphp") || strings.Contains(a, "/lsphp"):
 		return "lsphp", "LSPHP (LiteSpeed PHP)", "php"
 	case strings.HasPrefix(c, "php-fpm") || strings.Contains(a, "php-fpm"):
-		return "php-fpm", "PHP-FPM Havuzu", "php"
+		return "php-fpm", "PHP-FPM Pool", "php"
 	case strings.HasPrefix(c, "php"):
 		return "php-cli", "PHP CLI / Cron", "php"
 	case strings.Contains(c, "mariadb") || strings.Contains(c, "mysqld"):
@@ -229,9 +229,9 @@ func classifySoftware(comm, args string) (key, label, category string) {
 	case c == "sshd":
 		return "sshd", "OpenSSH Server", "system"
 	case c == "cron":
-		return "cron", "Cron Servisi", "system"
+		return "cron", "Cron Daemon", "system"
 	case strings.HasPrefix(c, "systemd"):
-		return "systemd", "Systemd (Sistem)", "system"
+		return "systemd", "Systemd", "system"
 	default:
 		return c, comm, "system"
 	}

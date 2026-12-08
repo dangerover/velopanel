@@ -74,13 +74,13 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
         site_id: fixedSiteId || selectedSiteId || undefined,
       })
       setCredBanner({
-        title: 'Yeni MySQL Veritabanı Bağlantı Bilgileri',
+        title: tx('Yeni MySQL Veritabanı Bağlantı Bilgileri', 'New MySQL Database Credentials'),
         name: res.database.name,
         username: res.database.username,
         password: res.password,
         host: res.host,
       })
-      notify(`${res.database.name} veritabanı oluşturuldu!`)
+      notify(tx(`${res.database.name} veritabanı oluşturuldu!`, `Database ${res.database.name} created!`))
       setShowModal(false)
       setName('')
       setUsername('')
@@ -95,20 +95,23 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
 
   const resetPassword = async (db: DatabaseRecord) => {
     const custom = window.prompt(
-      `"${db.username}" (${db.name}) için yeni MySQL şifresi girin.\n(Boş bırakıp Tamam'a basarsanız güçlü şifre otomatik üretilir):`,
+      tx(
+        `"${db.username}" (${db.name}) için yeni MySQL şifresi girin.\n(Boş bırakıp Tamam'a basarsanız güçlü şifre otomatik üretilir):`,
+        `Enter new MySQL password for "${db.username}" (${db.name}).\n(Leave blank to auto-generate a strong password):`,
+      ),
       '',
     )
     if (custom === null) return
     try {
       const res = await api.changeDatabasePassword(db.id, custom.trim() || undefined)
       setCredBanner({
-        title: 'MySQL Kullanıcı Şifresi Güncellendi',
+        title: tx('MySQL Kullanıcı Şifresi Güncellendi', 'MySQL User Password Updated'),
         name: res.name,
         username: res.username,
         password: res.password,
         host: res.host,
       })
-      notify(`${db.username} MySQL şifresi güncellendi ve yetkileri yenilendi!`)
+      notify(tx(`${db.username} MySQL şifresi güncellendi ve yetkileri yenilendi!`, `Updated MySQL password & privileges for ${db.username}!`))
     } catch (err: any) {
       notify(err.message, 'err')
     }
@@ -117,7 +120,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
   const changeSiteLink = async (db: DatabaseRecord, nextSiteId: string) => {
     try {
       await api.assignDatabaseSite(db.id, nextSiteId)
-      notify(`${db.name} site bağlantısı güncellendi`)
+      notify(tx(`${db.name} site bağlantısı güncellendi`, `Updated site assignment for ${db.name}`))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -125,10 +128,10 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
   }
 
   const remove = async (db: DatabaseRecord) => {
-    if (!window.confirm(`"${db.name}" veritabanı ve "${db.username}" kullanıcısı kalıcı olarak silinsin mi?`)) return
+    if (!window.confirm(tx(`"${db.name}" veritabanı ve "${db.username}" kullanıcısı kalıcı olarak silinsin mi?`, `Permanently delete database "${db.name}" and user "${db.username}"?`))) return
     try {
       await api.deleteDatabase(db.id)
-      notify(`${db.name} silindi`)
+      notify(tx(`${db.name} silindi`, `${db.name} deleted`))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -138,7 +141,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
   const copyCreds = () => {
     if (!credBanner) return
     navigator.clipboard.writeText(
-      `Host: ${credBanner.host}\nVeritabanı: ${credBanner.name}\nKullanıcı: ${credBanner.username}\nŞifre: ${credBanner.password}`,
+      `Host: ${credBanner.host}\nDatabase: ${credBanner.name}\nUsername: ${credBanner.username}\nPassword: ${credBanner.password}`,
     )
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
@@ -185,8 +188,8 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
             <div className="font-mono text-xs text-slate-200 flex flex-wrap gap-x-4 gap-y-1">
               <span>Host: <b>{credBanner.host}</b></span>
               <span>DB: <b>{credBanner.name}</b></span>
-              <span>Kullanıcı: <b>{credBanner.username}</b></span>
-              <span>Şifre: <b className="text-emerald-300">{credBanner.password}</b></span>
+              <span>{tx('Kullanıcı', 'User')}: <b>{credBanner.username}</b></span>
+              <span>{tx('Şifre', 'Password')}: <b className="text-emerald-300">{credBanner.password}</b></span>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -195,7 +198,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-200 text-xs font-medium"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Kopyalandı' : 'Kopyala'}
+              {copied ? tx('Kopyalandı', 'Copied') : tx('Kopyala', 'Copy')}
             </button>
             <button onClick={() => setCredBanner(null)} className="text-slate-400 hover:text-white">
               <X className="w-4 h-4" />
@@ -208,9 +211,9 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
         {dbs.length === 0 ? (
           <div className="p-12 text-center">
             <Database className="w-10 h-10 text-slate-600 mx-auto mb-3" />
-            <div className="text-sm font-medium text-slate-300">Henüz veritabanı oluşturulmadı</div>
+            <div className="text-sm font-medium text-slate-300">{tx('Henüz veritabanı oluşturulmadı', 'No databases created yet')}</div>
             <p className="text-xs text-slate-500 mt-1">
-              Yukarıdaki "Yeni Veritabanı" butonuyla hemen yeni bir MySQL veritabanı ve kullanıcı açabilirsiniz.
+              {tx('Yukarıdaki "Yeni Veritabanı" butonuyla hemen yeni bir MySQL veritabanı ve kullanıcı açabilirsiniz.', 'Click "New Database" above to create a MariaDB database and user.')}
             </p>
           </div>
         ) : (
@@ -218,11 +221,11 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
             <table className="w-full text-left text-xs sm:text-sm">
               <thead className="bg-[#090d16] text-xs text-slate-400 border-b border-[#1e2b45]">
                 <tr>
-                  <th className="py-3 px-4">Veritabanı</th>
-                  <th className="py-3 px-4">MySQL Kullanıcısı</th>
-                  {!fixedSiteId && isAdmin && <th className="py-3 px-4">Bağlı Site</th>}
-                  <th className="py-3 px-4">Boyut / Tablo</th>
-                  <th className="py-3 px-4 text-right">Yönetim</th>
+                  <th className="py-3 px-4">{tx('Veritabanı', 'Database')}</th>
+                  <th className="py-3 px-4">{tx('MySQL Kullanıcısı', 'MySQL User')}</th>
+                  {!fixedSiteId && isAdmin && <th className="py-3 px-4">{tx('Bağlı Site', 'Assigned Site')}</th>}
+                  <th className="py-3 px-4">{tx('Boyut / Tablo', 'Size / Tables')}</th>
+                  <th className="py-3 px-4 text-right">{tx('Yönetim', 'Actions')}</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#1a253b]">
@@ -240,7 +243,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
                           onChange={(e) => changeSiteLink(db, e.target.value)}
                           className="px-2.5 py-1 bg-[#090d16] border border-[#1e2b45] rounded-lg text-xs text-cyan-300"
                         >
-                          <option value="">(Genel / Bağlı Değil)</option>
+                          <option value="">{tx('(Genel / Bağlı Değil)', '(Global / Unassigned)')}</option>
                           {sites.map((s) => (
                             <option key={s.id} value={s.id}>
                               {s.domain}
@@ -250,20 +253,20 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
                       </td>
                     )}
                     <td className="py-3.5 px-4 text-xs text-slate-400 whitespace-nowrap">
-                      {db.size_mb.toFixed(2)} MB • {db.tables} tablo
+                      {db.size_mb.toFixed(2)} MB • {db.tables} {tx('tablo', 'tables')}
                     </td>
                     <td className="py-3.5 px-4 text-right space-x-1.5 whitespace-nowrap">
                       <button
                         onClick={() => resetPassword(db)}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-slate-200 text-xs font-medium transition"
-                        title="MySQL Kullanıcı Şifresini Değiştir"
+                        title={tx('MySQL Kullanıcı Şifresini Değiştir', 'Change MySQL User Password')}
                       >
-                        <KeyRound className="w-3.5 h-3.5 text-amber-400" /> Şifre
+                        <KeyRound className="w-3.5 h-3.5 text-amber-400" /> {tx('Şifre', 'Password')}
                       </button>
                       <a
                         href={`/api/databases/${encodeURIComponent(db.id)}/export`}
                         className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-medium transition"
-                        title="SQL Yedeği İndir"
+                        title={tx('SQL Yedeği İndir', 'Download SQL Dump')}
                       >
                         <Download className="w-3.5 h-3.5" /> SQL
                       </a>
@@ -273,7 +276,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
                           target="_blank"
                           rel="noreferrer"
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-indigo-300 text-xs font-medium transition"
-                          title="phpMyAdmin'de Aç"
+                          title={tx("phpMyAdmin'de Aç", 'Open in phpMyAdmin')}
                         >
                           <ExternalLink className="w-3.5 h-3.5" /> PMA
                         </a>
@@ -281,7 +284,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
                       <button
                         onClick={() => remove(db)}
                         className="p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-300 transition align-middle"
-                        title="Sil"
+                        title={tx('Sil', 'Delete')}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -298,7 +301,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-md shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#1e2b45]">
-              <h3 className="text-base font-bold text-white">Yeni MySQL / MariaDB Veritabanı</h3>
+              <h3 className="text-base font-bold text-white">{tx('Yeni MySQL / MariaDB Veritabanı', 'New MySQL / MariaDB Database')}</h3>
               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
@@ -307,14 +310,14 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
               {!fixedSiteId && isAdmin && sites.length > 0 && (
                 <div>
                   <label className="block text-xs font-medium text-slate-400 mb-1.5 flex items-center gap-1.5">
-                    <Globe className="w-3.5 h-3.5 text-cyan-400" /> Siteye Bağla (Site kullanıcısı kendi panelinde görsün)
+                    <Globe className="w-3.5 h-3.5 text-cyan-400" /> {tx('Siteye Bağla (Site kullanıcısı kendi panelinde görsün)', 'Assign to Site (visible in customer panel)')}
                   </label>
                   <select
                     value={selectedSiteId}
                     onChange={(e) => setSelectedSiteId(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                   >
-                    <option value="">Genel (Siteye Bağlı Değil)</option>
+                    <option value="">{tx('Genel (Siteye Bağlı Değil)', 'Global (Unassigned)')}</option>
                     {sites.map((s) => (
                       <option key={s.id} value={s.id}>
                         {s.domain}
@@ -324,7 +327,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
                 </div>
               )}
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Veritabanı Adı</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Veritabanı Adı', 'Database Name')}</label>
                 <input
                   type="text"
                   required
@@ -336,7 +339,7 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  Kullanıcı Adı (Boş bırakılırsa aynı ad kullanılır)
+                  {tx('Kullanıcı Adı (Boş bırakılırsa aynı ad kullanılır)', 'Username (defaults to DB name if blank)')}
                 </label>
                 <input
                   type="text"
@@ -348,11 +351,11 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
               </div>
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  Şifre (Boş bırakılırsa güçlü şifre otomatik üretilir)
+                  {tx('Şifre (Boş bırakılırsa güçlü şifre otomatik üretilir)', 'Password (auto-generated if blank)')}
                 </label>
                 <input
                   type="text"
-                  placeholder="Otomatik üretilsin..."
+                  placeholder={tx('Otomatik üretilsin...', 'Auto-generate...')}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
@@ -364,14 +367,14 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
                   onClick={() => setShowModal(false)}
                   className="px-4 py-2 rounded-xl bg-[#161f30] text-sm text-slate-300"
                 >
-                  İptal
+                  {tx('İptal', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={creating}
                   className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
                 >
-                  {creating ? 'Oluşturuluyor...' : 'Oluştur'}
+                  {creating ? tx('Oluşturuluyor...', 'Creating...') : tx('Oluştur', 'Create')}
                 </button>
               </div>
             </form>

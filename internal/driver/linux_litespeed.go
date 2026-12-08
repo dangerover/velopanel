@@ -92,7 +92,7 @@ func (d *LinuxDriver) GetLiteSpeedStatus() (*LiteSpeedStatus, error) {
 		InstallRunning: installRunning,
 		InstallLog:     installLog,
 		LicenseType:    "missing",
-		LicenseStatus:  "Kurulu degil",
+		LicenseStatus:  "Not installed",
 	}
 
 	if !st.Installed {
@@ -122,15 +122,15 @@ func (d *LinuxDriver) GetLiteSpeedStatus() (*LiteSpeedStatus, error) {
 
 	if _, err := os.Stat(filepath.Join(lswsConfDir, "license.key")); err == nil {
 		if st.LicenseType == "trial" {
-			st.LicenseStatus = "Aktif (15 Gunluk Enterprise Deneme)"
+			st.LicenseStatus = "Active (15-Day Enterprise Trial)"
 		} else {
-			st.LicenseStatus = "Aktif (LiteSpeed Enterprise Lisansli)"
+			st.LicenseStatus = "Active (LiteSpeed Enterprise Licensed)"
 		}
 	} else if _, err := os.Stat(filepath.Join(lswsConfDir, "trial.key")); err == nil {
 		st.LicenseType = "trial"
-		st.LicenseStatus = "Aktif (15 Gunluk Enterprise Deneme)"
+		st.LicenseStatus = "Active (15-Day Enterprise Trial)"
 	} else {
-		st.LicenseStatus = "Lisans anahtari bulunamadi"
+		st.LicenseStatus = "No license key found"
 	}
 
 	return st, nil

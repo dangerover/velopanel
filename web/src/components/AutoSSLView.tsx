@@ -70,7 +70,7 @@ export function AutoSSLView({ notify }: Props) {
         auto_issue_new: autoIssue,
         force_https_new: forceHTTPS,
       })
-      notify(`AutoSSL ayarları kaydedildi! Sonraki çalışma: ${res.next_run_at}`)
+      notify(tx(`AutoSSL ayarları kaydedildi! Sonraki çalışma: ${res.next_run_at}`, `AutoSSL settings saved! Next run: ${res.next_run_at}`))
       await load(false)
     } catch (err: any) {
       notify(err.message, 'err')
@@ -83,7 +83,7 @@ export function AutoSSLView({ notify }: Props) {
     setTriggering(true)
     try {
       await api.runAutoSSLNow()
-      notify('AutoSSL taraması başlatıldı!')
+      notify(tx('AutoSSL taraması başlatıldı!', 'AutoSSL scan started!'))
       await load(false)
     } catch (err: any) {
       notify(err.message, 'err')
@@ -97,10 +97,10 @@ export function AutoSSLView({ notify }: Props) {
     try {
       if (hasSSL) {
         await api.renewSSL(id)
-        notify(`${domain} SSL sertifikası yenilendi`)
+        notify(tx(`${domain} SSL sertifikası yenilendi`, `${domain} SSL certificate renewed`))
       } else {
         await api.issueSSL(id, email)
-        notify(`${domain} için Let's Encrypt SSL kuruldu!`)
+        notify(tx(`${domain} için Let's Encrypt SSL kuruldu!`, `Let's Encrypt SSL installed for ${domain}!`))
       }
       await load(false)
     } catch (err: any) {
@@ -133,11 +133,14 @@ export function AutoSSLView({ notify }: Props) {
                   : 'bg-slate-800 text-slate-400'
               }`}
             >
-              {a.enabled ? `Aktif • Her gün ${pad(a.daily_hour)}:${pad(a.daily_minute)}` : 'Devre Dışı'}
+              {a.enabled ? tx(`Aktif • Her gün ${pad(a.daily_hour)}:${pad(a.daily_minute)}`, `Active • Daily ${pad(a.daily_hour)}:${pad(a.daily_minute)}`) : tx('Devre Dışı', 'Disabled')}
             </span>
           </div>
           <p className="text-xs text-slate-400 mt-1">
-            Let's Encrypt sertifikalarını her gün otomatik yeniler, DNS'i bu sunucuya ({a.server_ip}) yönlenen yeni sitelere otomatik ücretsiz HTTPS kurar ve aktif motoru (LiteSpeed / Nginx) yeniler.
+            {tx(
+              `Let's Encrypt sertifikalarını her gün otomatik yeniler, DNS'i bu sunucuya (${a.server_ip}) yönlenen yeni sitelere otomatik ücretsiz HTTPS kurar ve aktif motoru yeniler.`,
+              `Automatically renews Let's Encrypt certificates daily, issues free HTTPS for sites whose DNS points to this server (${a.server_ip}), and reloads the active web engine.`,
+            )}
           </p>
         </div>
 
@@ -145,7 +148,7 @@ export function AutoSSLView({ notify }: Props) {
           <button
             onClick={() => load(false)}
             className="p-2.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-slate-300 border border-[#24334d]"
-            title="Yenile"
+            title={tx('Yenile', 'Refresh')}
           >
             <RefreshCw className={`w-4 h-4 ${a.running ? 'animate-spin text-emerald-400' : ''}`} />
           </button>
@@ -155,7 +158,7 @@ export function AutoSSLView({ notify }: Props) {
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-xs sm:text-sm transition shadow-lg shadow-emerald-500/20"
           >
             <Play className="w-4 h-4" />
-            {a.running ? 'AutoSSL Çalışıyor...' : "AutoSSL'i Şimdi Çalıştır"}
+            {a.running ? tx('AutoSSL Çalışıyor...', 'AutoSSL Running...') : tx("AutoSSL'i Şimdi Çalıştır", 'Run AutoSSL Now')}
           </button>
         </div>
       </div>
@@ -163,28 +166,28 @@ export function AutoSSLView({ notify }: Props) {
       {/* Summary KPIs */}
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-4">
-          <div className="text-xs text-slate-400">SSL Korumalı Siteler</div>
+          <div className="text-xs text-slate-400">{tx('SSL Korumalı Siteler', 'SSL-Protected Sites')}</div>
           <div className="text-2xl font-bold text-white mt-1">
             {a.ssl_active} / {a.total_sites}
           </div>
-          <div className="text-[11px] text-emerald-400 mt-1">Let's Encrypt + Certbot Timer aktif</div>
+          <div className="text-[11px] text-emerald-400 mt-1">{tx("Let's Encrypt + Certbot Timer aktif", "Let's Encrypt + Certbot Timer active")}</div>
         </div>
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-4">
           <div className="text-xs text-slate-400 flex items-center gap-1.5">
-            <Clock className="w-3.5 h-3.5 text-cyan-400" /> Sonraki Otomatik Çalışma
+            <Clock className="w-3.5 h-3.5 text-cyan-400" /> {tx('Sonraki Otomatik Çalışma', 'Next Scheduled Run')}
           </div>
           <div className="text-lg font-bold font-mono text-cyan-300 mt-1.5">{a.next_run_at}</div>
-          <div className="text-[11px] text-slate-500 mt-1">Günlük periyodik yenileme & kurulum</div>
+          <div className="text-[11px] text-slate-500 mt-1">{tx('Günlük periyodik yenileme & kurulum', 'Daily automated renewal & issuance')}</div>
         </div>
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-4">
-          <div className="text-xs text-slate-400">Son Çalıştırma</div>
-          <div className="text-lg font-bold font-mono text-white mt-1.5">{a.last_run_at || 'Henüz yok'}</div>
+          <div className="text-xs text-slate-400">{tx('Son Çalıştırma', 'Last Run')}</div>
+          <div className="text-lg font-bold font-mono text-white mt-1.5">{a.last_run_at || tx('Henüz yok', 'Not yet')}</div>
           <div className="text-[11px] text-slate-500 mt-1">
             {a.last_status === 'ok'
-              ? 'Son tarama sorunsuz tamamlandı'
+              ? tx('Son tarama sorunsuz tamamlandı', 'Last scan completed cleanly')
               : a.last_status === 'warning'
-                ? 'Bazı sitelerde uyarı var (loga bakın)'
-                : 'İlk günlük çalışmayı bekliyor'}
+                ? tx('Bazı sitelerde uyarı var (loga bakın)', 'Some sites had warnings (check log)')
+                : tx('İlk günlük çalışmayı bekliyor', 'Waiting for first scheduled run')}
           </div>
         </div>
       </div>
@@ -196,13 +199,13 @@ export function AutoSSLView({ notify }: Props) {
           className="lg:col-span-2 bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-4"
         >
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Lock className="w-4 h-4 text-emerald-400" /> Günlük AutoSSL Ayarları
+            <Lock className="w-4 h-4 text-emerald-400" /> {tx('Günlük AutoSSL Ayarları', 'Daily AutoSSL Settings')}
           </h3>
 
           <label className="flex items-center justify-between p-3 rounded-xl bg-[#090d16] border border-[#1a253b] cursor-pointer">
             <div>
-              <div className="text-xs font-semibold text-white">Günlük Otomatik AutoSSL</div>
-              <div className="text-[11px] text-slate-400">Her gün belirlenen saatte otomatik çalışır</div>
+              <div className="text-xs font-semibold text-white">{tx('Günlük Otomatik AutoSSL', 'Daily Automated AutoSSL')}</div>
+              <div className="text-[11px] text-slate-400">{tx('Her gün belirlenen saatte otomatik çalışır', 'Runs automatically at the configured time daily')}</div>
             </div>
             <input
               type="checkbox"
@@ -214,7 +217,7 @@ export function AutoSSLView({ notify }: Props) {
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">Saat (00–23)</label>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Saat (00–23)', 'Hour (00–23)')}</label>
               <select
                 value={hour}
                 onChange={(e) => setHour(Number(e.target.value))}
@@ -228,7 +231,7 @@ export function AutoSSLView({ notify }: Props) {
               </select>
             </div>
             <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">Dakika (00–59)</label>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Dakika (00–59)', 'Minute (00–59)')}</label>
               <select
                 value={minute}
                 onChange={(e) => setMinute(Number(e.target.value))}
@@ -245,13 +248,13 @@ export function AutoSSLView({ notify }: Props) {
 
           <div>
             <label className="block text-xs font-medium text-slate-400 mb-1.5">
-              Let's Encrypt Bildirim E-postası (Opsiyonel)
+              {tx("Let's Encrypt Bildirim E-postası (Opsiyonel)", "Let's Encrypt Notification Email (Optional)")}
             </label>
             <input
               type="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
-              placeholder="admin@domaininiz.com"
+              placeholder="admin@example.com"
               className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
             />
           </div>
@@ -263,7 +266,7 @@ export function AutoSSLView({ notify }: Props) {
               onChange={(e) => setAutoIssue(e.target.checked)}
               className="rounded border-slate-600 bg-slate-900 text-emerald-500"
             />
-            SSL'siz sitelerde DNS yönlendiğinde otomatik SSL kur
+            {tx("SSL'siz sitelerde DNS yönlendiğinde otomatik SSL kur", 'Auto-issue SSL once domain DNS points to this server')}
           </label>
 
           <label className="flex items-center gap-2.5 text-xs text-slate-200 cursor-pointer">
@@ -273,7 +276,7 @@ export function AutoSSLView({ notify }: Props) {
               onChange={(e) => setForceHTTPS(e.target.checked)}
               className="rounded border-slate-600 bg-slate-900 text-emerald-500"
             />
-            Yeni kurulan SSL'lerde HTTP → HTTPS yönlendirmesini otomatik aç
+            {tx("Yeni kurulan SSL'lerde HTTP → HTTPS yönlendirmesini otomatik aç", 'Auto-enable Force HTTP → HTTPS on newly issued SSL')}
           </label>
 
           <button
@@ -281,19 +284,19 @@ export function AutoSSLView({ notify }: Props) {
             disabled={saving}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition"
           >
-            <Save className="w-3.5 h-3.5" /> {saving ? 'Kaydediliyor...' : 'AutoSSL Ayarlarını Kaydet'}
+            <Save className="w-3.5 h-3.5" /> {saving ? tx('Kaydediliyor...', 'Saving...') : tx('AutoSSL Ayarlarını Kaydet', 'Save AutoSSL Settings')}
           </button>
         </form>
 
         {/* Sites SSL Table */}
         <div className="lg:col-span-3 bg-[#0f1623] border border-[#1e2b45] rounded-2xl overflow-hidden flex flex-col">
           <div className="px-5 py-4 border-b border-[#1e2b45] flex items-center justify-between">
-            <h3 className="text-sm font-bold text-white">Site Sertifika Durumları</h3>
-            <span className="text-[11px] text-slate-500">Sunucu IP: {a.server_ip}</span>
+            <h3 className="text-sm font-bold text-white">{tx('Site Sertifika Durumları', 'Site Certificate Status')}</h3>
+            <span className="text-[11px] text-slate-500">{tx('Sunucu IP', 'Server IP')}: {a.server_ip}</span>
           </div>
           {data.sites.length === 0 ? (
             <div className="p-10 text-center text-xs text-slate-500">
-              Henüz site eklenmemiş. Site eklediğinizde AutoSSL otomatik olarak kapsamına alır.
+              {tx('Henüz site eklenmemiş. Site eklediğinizde AutoSSL otomatik olarak kapsamına alır.', 'No sites added yet. New sites are automatically covered by AutoSSL.')}
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -301,9 +304,9 @@ export function AutoSSLView({ notify }: Props) {
                 <thead className="bg-[#090d16] text-slate-400 border-b border-[#1a253b]">
                   <tr>
                     <th className="py-2.5 px-4">Domain</th>
-                    <th className="py-2.5 px-4">Durum</th>
-                    <th className="py-2.5 px-4">Bitiş / Kalan</th>
-                    <th className="py-2.5 px-4 text-right">İşlem</th>
+                    <th className="py-2.5 px-4">{tx('Durum', 'Status')}</th>
+                    <th className="py-2.5 px-4">{tx('Bitiş / Kalan', 'Expires / Days Left')}</th>
+                    <th className="py-2.5 px-4 text-right">{tx('İşlem', 'Action')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#1a253b]">
@@ -317,7 +320,7 @@ export function AutoSSLView({ notify }: Props) {
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 font-medium">
-                            <ShieldAlert className="w-3 h-3" /> Bekliyor
+                            <ShieldAlert className="w-3 h-3" /> {tx('Bekliyor', 'Pending')}
                           </span>
                         )}
                       </td>
@@ -331,7 +334,7 @@ export function AutoSSLView({ notify }: Props) {
                                   s.days_left <= 15 ? 'text-amber-300 font-semibold' : 'text-slate-500'
                                 }
                               >
-                                ({s.days_left} gün)
+                                ({s.days_left} {tx('gün', 'days')})
                               </span>
                             )}
                           </>
@@ -345,7 +348,7 @@ export function AutoSSLView({ notify }: Props) {
                           disabled={issuingId === s.id}
                           className="px-2.5 py-1 rounded-lg bg-[#161f30] hover:bg-emerald-500/20 text-emerald-300 font-medium transition disabled:opacity-50"
                         >
-                          {issuingId === s.id ? '...' : s.ssl_enabled ? 'Yenile' : 'SSL Al'}
+                          {issuingId === s.id ? '...' : s.ssl_enabled ? tx('Yenile', 'Renew') : tx('SSL Al', 'Issue SSL')}
                         </button>
                       </td>
                     </tr>
@@ -362,7 +365,7 @@ export function AutoSSLView({ notify }: Props) {
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-2.5">
           <div className="text-xs font-semibold text-emerald-300 flex items-center gap-2">
             <Terminal className="w-4 h-4" />
-            {a.running ? 'AutoSSL Canlı Çalışma Logu' : 'Son AutoSSL Çalışma Logu'}
+            {a.running ? tx('AutoSSL Canlı Çalışma Logu', 'AutoSSL Live Run Log') : tx('Son AutoSSL Çalışma Logu', 'Last AutoSSL Run Log')}
           </div>
           <pre className="p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] leading-relaxed max-h-64 overflow-auto whitespace-pre-wrap">
             {a.last_log}

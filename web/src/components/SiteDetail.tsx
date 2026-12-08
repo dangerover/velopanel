@@ -18,6 +18,7 @@ import {
   Database,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { Site } from '../types'
 import { FileManager } from './FileManager'
 import { CronJobsView } from './CronJobsView'
@@ -35,6 +36,7 @@ interface Props {
 const PHP_VERSIONS = ['8.4', '8.3', '8.2', '8.1', '7.4']
 
 export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Props) {
+  const { tx } = useI18n()
   const [site, setSite] = useState<Site>(initialSite)
   const [tab, setTab] = useState<'general' | 'ssl' | 'files' | 'databases' | 'ftp' | 'crons' | 'users' | 'nginx' | 'logs'>('general')
 
@@ -115,7 +117,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
       })
       setSite(res.site)
       onUpdated(res.site)
-      notify('Site ayarları ve Nginx yapılandırması güncellendi!')
+      notify(tx('Site ayarları ve web sunucusu yapılandırması güncellendi!', 'Site settings and web server config updated!'))
     } catch (err: any) {
       notify(err.message, 'err')
     } finally {
@@ -129,7 +131,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
       const res = await api.updateSite(site.id, { php_version: ver })
       setSite(res.site)
       onUpdated(res.site)
-      notify(`${site.domain} → PHP ${ver} aktif edildi`)
+      notify(tx(`${site.domain} → PHP ${ver} aktif edildi`, `${site.domain} → PHP ${ver} enabled`))
     } catch (err: any) {
       notify(err.message, 'err')
     }
@@ -141,7 +143,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
       const res = await api.issueSSL(site.id, sslEmail)
       setSite(res.site)
       onUpdated(res.site)
-      notify(res.ssl?.message || 'Let\'s Encrypt SSL kuruldu!')
+      notify(res.ssl?.message || tx("Let's Encrypt SSL kuruldu!", "Let's Encrypt SSL installed!"))
     } catch (err: any) {
       notify(err.message, 'err')
     } finally {
@@ -154,7 +156,11 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
       const res = await api.updateSite(site.id, { force_https: !site.force_https })
       setSite(res.site)
       onUpdated(res.site)
-      notify(res.site.force_https ? 'HTTP → HTTPS zorunlu yönlendirme açıldı' : 'HTTPS yönlendirme kapatıldı')
+      notify(
+        res.site.force_https
+          ? tx('HTTP → HTTPS zorunlu yönlendirme açıldı', 'Force HTTP → HTTPS enabled')
+          : tx('HTTPS yönlendirme kapatıldı', 'Force HTTPS disabled'),
+      )
     } catch (err: any) {
       notify(err.message, 'err')
     }
@@ -166,7 +172,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
       const res = await api.renewSSL(site.id)
       setSite(res.site)
       onUpdated(res.site)
-      notify('SSL sertifikası yenilendi')
+      notify(tx('SSL sertifikası yenilendi', 'SSL certificate renewed'))
     } catch (err: any) {
       notify(err.message, 'err')
     } finally {
@@ -175,12 +181,12 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
   }
 
   const removeSSL = async () => {
-    if (!window.confirm('Bu sitede HTTPS / SSL devre dışı bırakılsın mı?')) return
+    if (!window.confirm(tx('Bu sitede HTTPS / SSL devre dışı bırakılsın mı?', 'Disable HTTPS / SSL for this site?'))) return
     try {
       const res = await api.removeSSL(site.id)
       setSite(res.site)
       onUpdated(res.site)
-      notify('SSL devre dışı bırakıldı')
+      notify(tx('SSL devre dışı bırakıldı', 'SSL disabled'))
     } catch (err: any) {
       notify(err.message, 'err')
     }
@@ -192,8 +198,10 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
       await api.saveNginx(site.id, nginxCfg, vhostEngine)
       notify(
         vhostEngine === 'litespeed'
-          ? 'LiteSpeed Enterprise VHost yapılandırması kaydedildi ve uygulandı!'
-          : 'Nginx yapılandırması doğrulandı (nginx -t) ve uygulandı!',
+          ? tx('LiteSpeed Enterprise VHost yapılandırması kaydedildi ve uygulandı!', 'LiteSpeed Enterprise VHost config saved & applied!')
+          : vhostEngine === 'openlitespeed'
+            ? tx('OpenLiteSpeed VHost yapılandırması kaydedildi ve uygulandı!', 'OpenLiteSpeed VHost config saved & applied!')
+            : tx('Nginx yapılandırması doğrulandı (nginx -t) ve uygulandı!', 'Nginx config validated (nginx -t) & applied!'),
       )
     } catch (err: any) {
       notify(err.message, 'err')
@@ -207,18 +215,18 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
       const res = await api.updateSite(site.id, { lscache_enabled: !site.lscache_enabled })
       setSite(res.site)
       onUpdated(res.site)
-      notify(res.site.lscache_enabled ? 'LSCache (LiteSpeed Cache) açıldı' : 'LSCache kapatıldı')
+      notify(res.site.lscache_enabled ? tx('LSCache (LiteSpeed Cache) açıldı', 'LSCache enabled') : tx('LSCache kapatıldı', 'LSCache disabled'))
     } catch (err: any) {
       notify(err.message, 'err')
     }
   }
 
   const installWP = async () => {
-    if (!window.confirm('WordPress son sürümü sitenin public dizinine indirilip kurulsun mu?')) return
+    if (!window.confirm(tx('WordPress son sürümü sitenin public dizinine indirilip kurulsun mu?', 'Download and install latest WordPress into the public directory?'))) return
     setInstallingWP(true)
     try {
       await api.installWordPress(site.id)
-      notify('WordPress başarıyla kuruldu! Siteyi açıp kurulumu tamamlayabilirsiniz.')
+      notify(tx('WordPress başarıyla kuruldu! Siteyi açıp kurulumu tamamlayabilirsiniz.', 'WordPress installed! Open your site to complete setup.'))
     } catch (err: any) {
       notify(err.message, 'err')
     } finally {
@@ -227,15 +235,15 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
   }
 
   const tabs = [
-    { id: 'general', label: 'Genel & PHP', icon: Code2 },
+    { id: 'general', label: tx('Genel & PHP', 'Overview & PHP'), icon: Code2 },
     { id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck },
-    { id: 'files', label: 'Dosya Yöneticisi', icon: FolderOpen },
-    { id: 'databases', label: 'Veritabanları', icon: Database },
-    { id: 'ftp', label: 'FTP Hesapları', icon: HardDriveUpload },
-    { id: 'crons', label: 'Cron İşleri', icon: Clock },
-    { id: 'users', label: 'Panel Hesabı', icon: Users },
+    { id: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), icon: FolderOpen },
+    { id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database },
+    { id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), icon: HardDriveUpload },
+    { id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock },
+    { id: 'users', label: tx('Panel Hesabı', 'Panel Users'), icon: Users },
     { id: 'nginx', label: 'VHost Config', icon: FileCode2 },
-    { id: 'logs', label: 'Loglar', icon: Terminal },
+    { id: 'logs', label: tx('Loglar', 'Logs'), icon: Terminal },
   ] as const
 
   return (
@@ -253,11 +261,11 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-lg font-bold text-white">{site.domain}</h2>
               <span className="text-xs px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 font-semibold">
-                {site.php_version === 'none' ? 'Statik' : `PHP ${site.php_version}`}
+                {site.php_version === 'none' ? tx('Statik', 'Static') : `PHP ${site.php_version}`}
               </span>
               {site.ssl_enabled && (
                 <span className="text-xs px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-semibold">
-                  HTTPS Aktif
+                  {tx('HTTPS Aktif', 'HTTPS Active')}
                 </span>
               )}
             </div>
@@ -272,7 +280,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
           rel="noreferrer"
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-emerald-300 border border-[#24334d]"
         >
-          Siteyi Ziyaret Et <ExternalLink className="w-3.5 h-3.5" />
+          {tx('Siteyi Ziyaret Et', 'Visit Site')} <ExternalLink className="w-3.5 h-3.5" />
         </a>
       </div>
 
@@ -304,9 +312,9 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
             {/* Instant Multi-PHP Switcher */}
             {preset !== 'static' && (
               <div>
-                <h3 className="text-sm font-semibold text-white mb-2">Hızlı PHP Sürüm Değiştirici</h3>
+                <h3 className="text-sm font-semibold text-white mb-2">{tx('Hızlı PHP Sürüm Değiştirici', 'Quick PHP Version Switcher')}</h3>
                 <p className="text-xs text-slate-400 mb-3">
-                  Tıkladığınız anda Nginx FPM soketi anında seçilen PHP sürümüne geçirilir.
+                  {tx('Tıkladığınız anda web sunucusu anında seçilen PHP sürümüne geçirilir.', 'Instantly switches this site to the selected PHP version.')}
                 </p>
                 <div className="flex flex-wrap gap-2">
                   {PHP_VERSIONS.map((v) => (
@@ -334,16 +342,16 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                   onChange={(e) => setPreset(e.target.value)}
                   className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                 >
-                  <option value="php">Genel PHP Script</option>
+                  <option value="php">{tx('Genel PHP Script', 'General PHP Script')}</option>
                   <option value="wordpress">WordPress</option>
                   <option value="laravel">Laravel / Symfony</option>
-                  <option value="mvc">CodeIgniter / Özel MVC</option>
-                  <option value="static">Statik HTML / SPA</option>
+                  <option value="mvc">{tx('CodeIgniter / Özel MVC', 'CodeIgniter / Custom MVC')}</option>
+                  <option value="static">{tx('Statik HTML / SPA', 'Static HTML / SPA')}</option>
                 </select>
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Document Root Alt Dizini</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Document Root Alt Dizini', 'Document Root Subdirectory')}</label>
                 <input
                   type="text"
                   value={pubDir}
@@ -354,13 +362,13 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
 
               <div className="md:col-span-2">
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  Ek Domain / Alias'lar (virgülle ayırın)
+                  {tx("Ek Domain / Alias'lar (virgülle ayırın)", 'Extra Domains / Aliases (comma separated)')}
                 </label>
                 <input
                   type="text"
                   value={aliases}
                   onChange={(e) => setAliases(e.target.value)}
-                  placeholder="www.ornek.com, app.ornek.com"
+                  placeholder="www.example.com, app.example.com"
                   className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                 />
               </div>
@@ -369,7 +377,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                 <div>
                   <div className="text-xs font-semibold text-white">LiteSpeed Cache (LSCache)</div>
                   <div className="text-[11px] text-slate-400">
-                    LiteSpeed Enterprise motoru aktifken sayfa düzeyinde sunucu önbelleğini etkinleştirir
+                    {tx('OpenLiteSpeed / LiteSpeed Enterprise motoru aktifken sayfa düzeyinde sunucu önbelleğini etkinleştirir', 'Enables server-level page caching when OpenLiteSpeed or LiteSpeed Enterprise is active')}
                   </div>
                 </div>
                 <button
@@ -381,7 +389,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                       : 'bg-slate-800 text-slate-400'
                   }`}
                 >
-                  {site.lscache_enabled || site.preset === 'wordpress' ? 'Aktif' : 'Kapalı'}
+                  {site.lscache_enabled || site.preset === 'wordpress' ? tx('Aktif', 'Active') : tx('Kapalı', 'Off')}
                 </button>
               </div>
 
@@ -393,7 +401,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-semibold transition"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  {installingWP ? 'WordPress İndiriliyor...' : 'Tek Tıkla WordPress Kur'}
+                  {installingWP ? tx('WordPress İndiriliyor...', 'Downloading WordPress...') : tx('Tek Tıkla WordPress Kur', '1-Click Install WordPress')}
                 </button>
 
                 <button
@@ -402,7 +410,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition"
                 >
                   <Save className="w-4 h-4" />
-                  {savingGeneral ? 'Kaydediliyor...' : 'Ayarları Uygula'}
+                  {savingGeneral ? tx('Kaydediliyor...', 'Saving...') : tx('Ayarları Uygula', 'Apply Settings')}
                 </button>
               </div>
             </form>
@@ -416,13 +424,13 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                 <div className="flex items-center gap-2">
                   <Lock className={`w-5 h-5 ${site.ssl_enabled ? 'text-emerald-400' : 'text-slate-500'}`} />
                   <h3 className="text-sm font-bold text-white">
-                    {site.ssl_enabled ? 'Let\'s Encrypt SSL Aktif' : 'SSL Sertifikası Kurulu Değil'}
+                    {site.ssl_enabled ? tx("Let's Encrypt SSL Aktif", "Let's Encrypt SSL Active") : tx('SSL Sertifikası Kurulu Değil', 'No SSL Certificate Installed')}
                   </h3>
                 </div>
                 <p className="text-xs text-slate-400 mt-1">
                   {site.ssl_enabled
-                    ? `Sağlayıcı: ${site.ssl_issuer || "Let's Encrypt"} • Bitiş Tarihi: ${site.ssl_expires_at || 'Otomatik yenilenir'}`
-                    : 'Ücretsiz Let\'s Encrypt SSL sertifikası almak için domain DNS A kaydının bu sunucu IP adresine yönlenmiş olması gerekir.'}
+                    ? `${tx('Sağlayıcı', 'Issuer')}: ${site.ssl_issuer || "Let's Encrypt"} • ${tx('Bitiş Tarihi', 'Expires')}: ${site.ssl_expires_at || tx('Otomatik yenilenir', 'Auto-renews')}`
+                    : tx("Ücretsiz Let's Encrypt SSL sertifikası almak için domain DNS A kaydının bu sunucu IP adresine yönlenmiş olması gerekir.", "Point your domain DNS A record to this server IP to issue a free Let's Encrypt SSL certificate.")}
                 </p>
               </div>
             </div>
@@ -431,13 +439,13 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
               <div className="space-y-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                    Let's Encrypt Bildirim E-postası (Opsiyonel)
+                    {tx("Let's Encrypt Bildirim E-postası (Opsiyonel)", "Let's Encrypt Notification Email (Optional)")}
                   </label>
                   <input
                     type="email"
                     value={sslEmail}
                     onChange={(e) => setSslEmail(e.target.value)}
-                    placeholder="admin@ornekdomain.com"
+                    placeholder="admin@example.com"
                     className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                   />
                 </div>
@@ -447,15 +455,15 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                   className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition"
                 >
                   <ShieldCheck className="w-4 h-4" />
-                  {sslLoading ? 'Sertifika Alınıyor (Certbot)...' : 'Ücretsiz Let\'s Encrypt SSL Kur'}
+                  {sslLoading ? tx('Sertifika Alınıyor (Certbot)...', 'Issuing Certificate (Certbot)...') : tx("Ücretsiz Let's Encrypt SSL Kur", "Issue Free Let's Encrypt SSL")}
                 </button>
               </div>
             ) : (
               <div className="space-y-4">
                 <div className="flex items-center justify-between p-4 rounded-xl bg-[#090d16] border border-[#1a253b]">
                   <div>
-                    <div className="text-sm font-medium text-white">HTTP → HTTPS Zorunlu Yönlendirme</div>
-                    <div className="text-xs text-slate-400">Tüm HTTP isteklerini 301 ile HTTPS adresine yönlendirir</div>
+                    <div className="text-sm font-medium text-white">{tx('HTTP → HTTPS Zorunlu Yönlendirme', 'Force HTTP → HTTPS Redirect')}</div>
+                    <div className="text-xs text-slate-400">{tx('Tüm HTTP isteklerini 301 ile HTTPS adresine yönlendirir', 'Redirects all HTTP traffic to HTTPS with 301 status')}</div>
                   </div>
                   <button
                     onClick={toggleForceHTTPS}
@@ -465,7 +473,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                         : 'bg-slate-800 text-slate-400'
                     }`}
                   >
-                    {site.force_https ? 'Açık' : 'Kapalı'}
+                    {site.force_https ? tx('Açık', 'On') : tx('Kapalı', 'Off')}
                   </button>
                 </div>
 
@@ -475,13 +483,13 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                     disabled={sslLoading}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-semibold text-slate-200"
                   >
-                    <RefreshCw className={`w-3.5 h-3.5 ${sslLoading ? 'animate-spin' : ''}`} /> Sertifikayı Yenile
+                    <RefreshCw className={`w-3.5 h-3.5 ${sslLoading ? 'animate-spin' : ''}`} /> {tx('Sertifikayı Yenile', 'Renew Certificate')}
                   </button>
                   <button
                     onClick={removeSSL}
                     className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-xs font-semibold text-rose-300"
                   >
-                    <Trash2 className="w-3.5 h-3.5" /> SSL'i Devre Dışı Bırak
+                    <Trash2 className="w-3.5 h-3.5" /> {tx("SSL'i Devre Dışı Bırak", 'Disable SSL')}
                   </button>
                 </div>
               </div>
@@ -503,14 +511,14 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
           <div className="space-y-3">
             <div className="flex items-center justify-between flex-wrap gap-2">
               <p className="text-xs text-slate-400">
-                Aktif motor: <b className="text-white uppercase">{vhostEngine}</b>{' '}
+                {tx('Aktif motor', 'Active engine')}: <b className="text-white uppercase">{vhostEngine}</b>{' '}
                 {vhostEngine === 'nginx' ? (
                   <>
-                    — Kaydettiğinizde <code className="text-emerald-300">nginx -t</code> ile otomatik doğrulanır.
+                    — {tx('Kaydettiğinizde', 'Automatically validated via')} <code className="text-emerald-300">nginx -t</code> {tx('ile otomatik doğrulanır.', 'on save.')}
                   </>
                 ) : (
                   <>
-                    — Apache / LiteSpeed Enterprise VHost (tam <code className="text-amber-300">.htaccess</code> + LSPHP uyumlu).
+                    — {tx('LiteSpeed / OpenLiteSpeed VHost', 'LiteSpeed / OpenLiteSpeed VHost')} (<code className="text-amber-300">.htaccess</code> + LSPHP).
                   </>
                 )}
               </p>
@@ -519,7 +527,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                 disabled={savingNginx}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs"
               >
-                <Save className="w-3.5 h-3.5" /> {savingNginx ? 'Uygulanıyor...' : 'Doğrula ve Kaydet'}
+                <Save className="w-3.5 h-3.5" /> {savingNginx ? tx('Uygulanıyor...', 'Applying...') : tx('Doğrula ve Kaydet', 'Validate & Save')}
               </button>
             </div>
             <textarea
@@ -558,22 +566,22 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                   onClick={() => loadLogs(logType)}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#161f30] text-xs text-slate-200"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" /> Yenile
+                  <RefreshCw className="w-3.5 h-3.5" /> {tx('Yenile', 'Refresh')}
                 </button>
                 <button
                   onClick={async () => {
                     await api.clearLogs(site.id, logType)
-                    notify('Log temizlendi')
+                    notify(tx('Log temizlendi', 'Log cleared'))
                     loadLogs(logType)
                   }}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/15 text-xs text-rose-300"
                 >
-                  <Trash2 className="w-3.5 h-3.5" /> Temizle
+                  <Trash2 className="w-3.5 h-3.5" /> {tx('Temizle', 'Clear')}
                 </button>
               </div>
             </div>
             <pre className="p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] leading-relaxed max-h-[420px] overflow-auto whitespace-pre-wrap">
-              {logs || '(Log yükleniyor...)'}
+              {logs || tx('(Log yükleniyor...)', '(Loading logs...)')}
             </pre>
           </div>
         )}

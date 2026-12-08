@@ -22,18 +22,17 @@ interface Props {
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-const SCHEDULE_PRESETS = [
-  { label: 'Her dakika', expr: '* * * * *' },
-  { label: 'Her 5 dk', expr: '*/5 * * * *' },
-  { label: 'Her 15 dk', expr: '*/15 * * * *' },
-  { label: 'Saatlik', expr: '0 * * * *' },
-  { label: 'Günlük 03:00', expr: '0 3 * * *' },
-  { label: 'Haftalık (Pzt)', expr: '0 4 * * 1' },
-  { label: 'Açılışta', expr: '@reboot' },
-]
-
 export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
   const { tx } = useI18n()
+  const SCHEDULE_PRESETS = [
+    { label: tx('Her dakika', 'Every min'), expr: '* * * * *' },
+    { label: tx('Her 5 dk', 'Every 5m'), expr: '*/5 * * * *' },
+    { label: tx('Her 15 dk', 'Every 15m'), expr: '*/15 * * * *' },
+    { label: tx('Saatlik', 'Hourly'), expr: '0 * * * *' },
+    { label: tx('Günlük 03:00', 'Daily 03:00'), expr: '0 3 * * *' },
+    { label: tx('Haftalık (Pzt)', 'Weekly (Mon)'), expr: '0 4 * * 1' },
+    { label: tx('Açılışta', 'On Reboot'), expr: '@reboot' },
+  ]
   const [crons, setCrons] = useState<CronJob[]>([])
   const [sites, setSites] = useState<Site[]>([])
   const [filter, setFilter] = useState<string>('all') // 'all', 'root', or site_id
@@ -135,10 +134,10 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
       }
       if (editingId) {
         await api.updateCron(editingId, payload)
-        notify('Cron işi güncellendi ve /etc/cron.d/velopanel senkronize edildi')
+        notify(tx('Cron işi güncellendi ve /etc/cron.d/velopanel senkronize edildi', 'Cron job updated and synced to /etc/cron.d/velopanel'))
       } else {
         await api.createCron(payload)
-        notify('Cron işi oluşturuldu ve sisteme tanımlandı!')
+        notify(tx('Cron işi oluşturuldu ve sisteme tanımlandı!', 'Cron job created and registered!'))
       }
       setShowModal(false)
       await load()
@@ -152,7 +151,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
   const toggleEnabled = async (job: CronJob) => {
     try {
       await api.updateCron(job.id, { enabled: !job.enabled })
-      notify(job.enabled ? 'Cron işi duraklatıldı' : 'Cron işi etkinleştirildi')
+      notify(job.enabled ? tx('Cron işi duraklatıldı', 'Cron job paused') : tx('Cron işi etkinleştirildi', 'Cron job enabled'))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -163,7 +162,12 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
     setRunningId(job.id)
     try {
       const res = await api.runCronNow(job.id)
-      notify(res.ok ? `"${job.name}" başarıyla çalıştırıldı` : `Çalıştırma hatası: ${res.error}`, res.ok ? 'ok' : 'err')
+      notify(
+        res.ok
+          ? tx(`"${job.name}" başarıyla çalıştırıldı`, `"${job.name}" executed successfully`)
+          : tx(`Çalıştırma hatası: ${res.error}`, `Execution error: ${res.error}`),
+        res.ok ? 'ok' : 'err',
+      )
       setLogModal({ job: res.cron, log: res.output || res.error || '' })
       await load()
     } catch (err: any) {
@@ -183,10 +187,10 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
   }
 
   const remove = async (job: CronJob) => {
-    if (!window.confirm(`"${job.name}" cron işi kalıcı olarak silinsin mi?`)) return
+    if (!window.confirm(tx(`"${job.name}" cron işi kalıcı olarak silinsin mi?`, `Permanently delete cron job "${job.name}"?`))) return
     try {
       await api.deleteCron(job.id)
-      notify('Cron işi silindi')
+      notify(tx('Cron işi silindi', 'Cron job deleted'))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -235,7 +239,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
                 : 'bg-[#0f1623] text-slate-400 border border-[#1e2b45] hover:text-white'
             }`}
           >
-            Tümü ({crons.length})
+            {tx('Tümü', 'All')} ({crons.length})
           </button>
           <button
             onClick={() => setFilter('root')}
@@ -245,7 +249,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
                 : 'bg-[#0f1623] text-slate-400 border border-[#1e2b45] hover:text-white'
             }`}
           >
-            Sistem / Root ({crons.filter((c) => !c.site_id).length})
+            {tx('Sistem / Root', 'System / Root')} ({crons.filter((c) => !c.site_id).length})
           </button>
           {sites.map((s) => (
             <button
@@ -269,9 +273,9 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
       ) : visibleCrons.length === 0 ? (
         <div className="bg-[#090d16] border border-dashed border-[#24334d] rounded-2xl p-10 text-center">
           <Clock className="w-9 h-9 text-slate-600 mx-auto mb-3" />
-          <div className="text-sm font-semibold text-white">Henüz cron işi eklenmemiş</div>
+          <div className="text-sm font-semibold text-white">{tx('Henüz cron işi eklenmemiş', 'No cron jobs added yet')}</div>
           <p className="text-xs text-slate-400 mt-1">
-            Laravel Scheduler, WordPress WP-Cron, özel PHP script veya root sistem görevleri oluşturabilirsiniz.
+            {tx('Laravel Scheduler, WordPress WP-Cron, özel PHP script veya root sistem görevleri oluşturabilirsiniz.', 'Create Laravel Scheduler, WordPress WP-Cron, custom PHP script, or root system tasks.')}
           </p>
         </div>
       ) : (
@@ -307,7 +311,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
                   {!fixedSite && (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-cyan-500/10 text-cyan-300 text-[11px]">
                       <Globe className="w-3 h-3" />
-                      {job.site_domain || 'Sistem / Root'}
+                      {job.site_domain || tx('Sistem / Root', 'System / Root')}
                     </span>
                   )}
                 </div>
@@ -316,9 +320,9 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
                 </div>
                 {job.last_run_at && (
                   <div className="text-[11px] text-slate-500 flex items-center gap-2">
-                    <span>Son test: {job.last_run_at}</span>
+                    <span>{tx('Son test', 'Last run')}: {job.last_run_at}</span>
                     <span className={job.last_status === 'ok' ? 'text-emerald-400' : 'text-rose-400'}>
-                      • {job.last_status === 'ok' ? 'Başarılı' : 'Hatalı'}
+                      • {job.last_status === 'ok' ? tx('Başarılı', 'Success') : tx('Hatalı', 'Failed')}
                     </span>
                   </div>
                 )}
@@ -329,15 +333,15 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
                   onClick={() => runNow(job)}
                   disabled={runningId === job.id}
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 text-xs font-semibold transition"
-                  title="Şimdi Çalıştır (Test)"
+                  title={tx('Şimdi Çalıştır (Test)', 'Run Now (Test)')}
                 >
                   <Play className="w-3.5 h-3.5" />
-                  {runningId === job.id ? 'Çalışıyor...' : 'Çalıştır'}
+                  {runningId === job.id ? tx('Çalışıyor...', 'Running...') : tx('Çalıştır', 'Run')}
                 </button>
                 <button
                   onClick={() => viewLog(job)}
                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-slate-300 text-xs"
-                  title="Logları Gör"
+                  title={tx('Logları Gör', 'View Logs')}
                 >
                   <Terminal className="w-3.5 h-3.5" /> Log
                 </button>
@@ -348,21 +352,21 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
                       ? 'bg-[#161f30] hover:bg-amber-500/20 text-emerald-400 hover:text-amber-300'
                       : 'bg-[#161f30] hover:bg-emerald-500/20 text-slate-500 hover:text-emerald-300'
                   }`}
-                  title={job.enabled ? 'Duraklat' : 'Etkinleştir'}
+                  title={job.enabled ? tx('Duraklat', 'Pause') : tx('Etkinleştir', 'Enable')}
                 >
                   <Power className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => openEdit(job)}
                   className="p-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-slate-300"
-                  title="Düzenle"
+                  title={tx('Düzenle', 'Edit')}
                 >
                   <Pencil className="w-3.5 h-3.5" />
                 </button>
                 <button
                   onClick={() => remove(job)}
                   className="p-2 rounded-xl bg-[#161f30] hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
-                  title="Sil"
+                  title={tx('Sil', 'Delete')}
                 >
                   <Trash2 className="w-3.5 h-3.5" />
                 </button>
@@ -378,7 +382,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-xl shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#1e2b45]">
               <h3 className="text-base font-bold text-white">
-                {editingId ? 'Cron İşini Düzenle' : 'Yeni Cron İşi Oluştur'}
+                {editingId ? tx('Cron İşini Düzenle', 'Edit Cron Job') : tx('Yeni Cron İşi Oluştur', 'Create Cron Job')}
               </h3>
               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
@@ -387,27 +391,27 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
             <form onSubmit={submit} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Görev Adı</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Görev Adı', 'Task Name')}</label>
                   <input
                     type="text"
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="Örn: Laravel Queue / Yedekleme"
+                    placeholder={tx('Örn: Laravel Queue / Yedekleme', 'e.g. Laravel Queue / Backup')}
                     className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                   />
                 </div>
 
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Çalıştırma Kullanıcısı</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Çalıştırma Kullanıcısı', 'Run As User')}</label>
                   <select
                     value={isSiteUser ? 'www-data' : user}
                     disabled={isSiteUser}
                     onChange={(e) => setUser(e.target.value as 'www-data' | 'root')}
                     className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white disabled:opacity-70"
                   >
-                    <option value="www-data">www-data (Site Kullanıcısı — Önerilen)</option>
-                    {!isSiteUser && <option value="root">root (Tam Sistem Yetkisi)</option>}
+                    <option value="www-data">{tx('www-data (Site Kullanıcısı — Önerilen)', 'www-data (Site User — Recommended)')}</option>
+                    {!isSiteUser && <option value="root">{tx('root (Tam Sistem Yetkisi)', 'root (Full System Privileges)')}</option>}
                   </select>
                 </div>
               </div>
@@ -415,7 +419,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
               {!fixedSite && (
                 <div>
                   <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                    Kapsam (Sistem / Root veya Site Bazlı)
+                    {tx('Kapsam (Sistem / Root veya Site Bazlı)', 'Scope (System / Root or Site-Scoped)')}
                   </label>
                   <select
                     value={siteId}
@@ -426,7 +430,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
                     }}
                     className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                   >
-                    <option value="">Sistem / Root (Genel — Siteye Bağlı Değil)</option>
+                    <option value="">{tx('Sistem / Root (Genel — Siteye Bağlı Değil)', 'System / Root (Global — Not tied to a site)')}</option>
                     {sites.map((s) => (
                       <option key={s.id} value={s.id}>
                         Site: {s.domain} (PHP {s.php_version})
@@ -440,7 +444,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
               {selectedSiteObj && (
                 <div className="p-3 rounded-xl bg-[#090d16] border border-[#1a253b] space-y-2">
                   <div className="text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5">
-                    <Sparkles className="w-3.5 h-3.5" /> {selectedSiteObj.domain} için Hazır Şablonlar
+                    <Sparkles className="w-3.5 h-3.5" /> {tx(`${selectedSiteObj.domain} için Hazır Şablonlar`, `Quick Templates for ${selectedSiteObj.domain}`)}
                   </div>
                   <div className="flex flex-wrap gap-1.5">
                     <button
@@ -469,7 +473,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
                       onClick={() => applySitePreset('curl')}
                       className="px-2.5 py-1 rounded-lg bg-[#161f30] hover:bg-emerald-500/20 text-xs text-slate-200 hover:text-emerald-300 transition"
                     >
-                      URL Tetikle (curl)
+                      {tx('URL Tetikle (curl)', 'Trigger URL (curl)')}
                     </button>
                   </div>
                 </div>
@@ -477,7 +481,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
 
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  Zamanlama (Cron İfadesi: dk saat gün ay hafta)
+                  {tx('Zamanlama (Cron İfadesi: dk saat gün ay hafta)', 'Schedule (Cron Expression: min hour day month weekday)')}
                 </label>
                 <input
                   type="text"
@@ -506,7 +510,7 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
               </div>
 
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">Komut</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Komut', 'Command')}</label>
                 <input
                   type="text"
                   required
@@ -523,14 +527,14 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
                   onClick={() => setShowModal(false)}
                   className="px-4 py-2 rounded-xl bg-[#161f30] text-sm text-slate-300"
                 >
-                  İptal
+                  {tx('İptal', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
                   className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
                 >
-                  {saving ? 'Kaydediliyor...' : editingId ? 'Güncelle' : 'Cron İşini Kaydet'}
+                  {saving ? tx('Kaydediliyor...', 'Saving...') : editingId ? tx('Güncelle', 'Update') : tx('Cron İşini Kaydet', 'Save Cron Job')}
                 </button>
               </div>
             </form>
@@ -544,14 +548,14 @@ export function CronJobsView({ fixedSite, isSiteUser, notify }: Props) {
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-2xl shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-5 py-3.5 border-b border-[#1e2b45]">
               <div className="text-sm font-bold text-white flex items-center gap-2">
-                <Terminal className="w-4 h-4 text-emerald-400" /> {logModal.job.name} — Çıktı / Log
+                <Terminal className="w-4 h-4 text-emerald-400" /> {logModal.job.name} — {tx('Çıktı / Log', 'Output / Log')}
               </div>
               <button onClick={() => setLogModal(null)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <pre className="p-4 bg-[#070a12] text-slate-200 font-mono text-xs leading-relaxed max-h-[65vh] overflow-auto whitespace-pre-wrap">
-              {logModal.log || '(Çıktı yok)'}
+              {logModal.log || tx('(Çıktı yok)', '(No output)')}
             </pre>
           </div>
         </div>

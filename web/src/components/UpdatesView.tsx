@@ -64,8 +64,8 @@ export function UpdatesView({ notify, onCountChange }: Props) {
       onCountChange?.(res.updates.total_available)
       notify(
         res.updates.total_available > 0
-          ? `${res.updates.total_available} bileşen için güncelleme bulundu!`
-          : 'Tüm bileşenler güncel!',
+          ? tx(`${res.updates.total_available} bileşen için güncelleme bulundu!`, `Updates available for ${res.updates.total_available} component(s)!`)
+          : tx('Tüm bileşenler güncel!', 'All components are up to date!'),
       )
     } catch (e: any) {
       notify(e.message, 'err')
@@ -77,7 +77,10 @@ export function UpdatesView({ notify, onCountChange }: Props) {
   const apply = async (target: string, label: string) => {
     if (
       !window.confirm(
-        `"${label}" güncellemesi başlatılsın mı?\n\nYapılandırma dosyalarınız ve veritabanlarınız korunur; ilgili servis güncelleme sonunda otomatik yenilenir.`,
+        tx(
+          `"${label}" güncellemesi başlatılsın mı?\n\nYapılandırma dosyalarınız ve veritabanlarınız korunur; ilgili servis güncelleme sonunda otomatik yenilenir.`,
+          `Start updating "${label}"?\n\nYour configuration files and databases are preserved; related services will automatically reload upon completion.`,
+        ),
       )
     ) {
       return
@@ -85,7 +88,7 @@ export function UpdatesView({ notify, onCountChange }: Props) {
     setStartingTarget(target)
     try {
       await api.applyUpdate(target)
-      notify(`${label} güncellemesi başlatıldı`)
+      notify(tx(`${label} güncellemesi başlatıldı`, `Started updating ${label}`))
       await load()
     } catch (e: any) {
       notify(e.message, 'err')
@@ -132,11 +135,11 @@ export function UpdatesView({ notify, onCountChange }: Props) {
 
           {report.total_available > 0 && (
             <button
-              onClick={() => apply('all', 'Tüm Bileşenler')}
+              onClick={() => apply('all', tx('Tüm Bileşenler', 'All Components'))}
               disabled={report.updating || startingTarget !== null}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs transition"
             >
-              <Download className="w-3.5 h-3.5" /> Tümünü Güncelle ({report.total_available})
+              <Download className="w-3.5 h-3.5" /> {tx('Tümünü Güncelle', 'Update All')} ({report.total_available})
             </button>
           )}
         </div>
@@ -149,13 +152,13 @@ export function UpdatesView({ notify, onCountChange }: Props) {
             <span className="inline-flex items-center gap-2 font-semibold text-amber-300">
               <Terminal className="w-4 h-4" />
               {report.updating
-                ? `Güncelleme uygulanıyor (${report.updating_target})...`
-                : 'Son Güncelleme İşlem Kaydı'}
+                ? tx(`Güncelleme uygulanıyor (${report.updating_target})...`, `Applying update (${report.updating_target})...`)
+                : tx('Son Güncelleme İşlem Kaydı', 'Last Update Log')}
             </span>
             {report.updating && <RefreshCw className="w-3.5 h-3.5 text-amber-400 animate-spin" />}
           </div>
           <pre className="p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] leading-relaxed max-h-64 overflow-auto whitespace-pre-wrap">
-            {report.update_log || 'Başlatılıyor...'}
+            {report.update_log || tx('Başlatılıyor...', 'Starting...')}
           </pre>
         </div>
       )}
@@ -194,15 +197,15 @@ export function UpdatesView({ notify, onCountChange }: Props) {
 
                   {!comp.installed ? (
                     <span className="px-2.5 py-1 rounded-full bg-slate-800 text-slate-400 text-[11px] font-medium shrink-0">
-                      Kurulu Değil
+                      {tx('Kurulu Değil', 'Not Installed')}
                     </span>
                   ) : comp.update_available ? (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-semibold shrink-0">
-                      <AlertTriangle className="w-3 h-3" /> Güncelleme Var
+                      <AlertTriangle className="w-3 h-3" /> {tx('Güncelleme Var', 'Update Available')}
                     </span>
                   ) : (
                     <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-300 text-[11px] font-semibold shrink-0">
-                      <CheckCircle2 className="w-3 h-3" /> Güncel
+                      <CheckCircle2 className="w-3 h-3" /> {tx('Güncel', 'Up to Date')}
                     </span>
                   )}
                 </div>
@@ -210,11 +213,11 @@ export function UpdatesView({ notify, onCountChange }: Props) {
                 {comp.installed && (
                   <div className="grid grid-cols-2 gap-2.5 text-xs">
                     <div className="p-2.5 rounded-xl bg-[#090d16] border border-[#1a253b]">
-                      <div className="text-[10px] text-slate-500 uppercase">Mevcut Sürüm</div>
+                      <div className="text-[10px] text-slate-500 uppercase">{tx('Mevcut Sürüm', 'Installed Version')}</div>
                       <div className="font-mono text-slate-200 mt-0.5 break-words">{comp.current_version || '—'}</div>
                     </div>
                     <div className="p-2.5 rounded-xl bg-[#090d16] border border-[#1a253b]">
-                      <div className="text-[10px] text-slate-500 uppercase">En Güncel</div>
+                      <div className="text-[10px] text-slate-500 uppercase">{tx('En Güncel', 'Latest Version')}</div>
                       <div
                         className={`font-mono mt-0.5 break-words ${
                           comp.update_available ? 'text-amber-300 font-semibold' : 'text-emerald-300'
@@ -250,10 +253,10 @@ export function UpdatesView({ notify, onCountChange }: Props) {
                   >
                     <Download className="w-3.5 h-3.5" />
                     {comp.update_available
-                      ? 'Şimdi Güncelle'
+                      ? tx('Şimdi Güncelle', 'Update Now')
                       : comp.id === 'litespeed'
-                        ? 'LiteSpeed Sürümünü Yenile (lsup.sh)'
-                        : 'En Son Sürümü Yeniden Kur'}
+                        ? tx('LiteSpeed Sürümünü Yenile (lsup.sh)', 'Refresh LiteSpeed Release (lsup.sh)')
+                        : tx('En Son Sürümü Yeniden Kur', 'Reinstall Latest Release')}
                   </button>
                 </div>
               )}

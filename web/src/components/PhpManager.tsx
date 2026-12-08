@@ -46,7 +46,7 @@ export function PhpManager({ notify }: Props) {
     setSaving(true)
     try {
       await api.updatePHPIni(selected, ini)
-      notify(`PHP ${selected} php.ini kaydedildi ve FPM yeniden başlatıldı!`)
+      notify(tx(`PHP ${selected} php.ini kaydedildi ve FPM yeniden başlatıldı!`, `PHP ${selected} php.ini saved and FPM restarted!`))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -59,7 +59,7 @@ export function PhpManager({ notify }: Props) {
     setRestarting(true)
     try {
       await api.restartPHP(ver)
-      notify(`php${ver}-fpm yeniden başlatıldı`)
+      notify(tx(`php${ver}-fpm yeniden başlatıldı`, `php${ver}-fpm restarted`))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -101,11 +101,11 @@ export function PhpManager({ notify }: Props) {
               )}
             </div>
             <div className="text-[11px] text-slate-400 mt-1.5">
-              {!v.installed ? 'Kurulu değil' : v.active ? 'FPM Aktif' : 'Durduruldu'}
+              {!v.installed ? tx('Kurulu değil', 'Not installed') : v.active ? tx('FPM Aktif', 'FPM Active') : tx('Durduruldu', 'Stopped')}
             </div>
             {v.installed && (
               <div className="text-[10px] font-mono text-slate-500 mt-1">
-                {v.extensions?.length || 0} eklenti
+                {v.extensions?.length || 0} {tx('eklenti', 'extensions')}
               </div>
             )}
           </button>
@@ -122,7 +122,7 @@ export function PhpManager({ notify }: Props) {
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
                 <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <Code2 className="w-4 h-4 text-indigo-400" /> PHP {activeInfo.version} — php.ini Ayarları
+                  <Code2 className="w-4 h-4 text-indigo-400" /> PHP {activeInfo.version} — {tx('php.ini Ayarları', 'php.ini Settings')}
                 </h3>
                 <p className="text-[11px] font-mono text-slate-500 mt-0.5">{activeInfo.ini_path}</p>
               </div>
@@ -132,7 +132,7 @@ export function PhpManager({ notify }: Props) {
                 disabled={restarting}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-slate-200"
               >
-                <RefreshCw className={`w-3.5 h-3.5 ${restarting ? 'animate-spin' : ''}`} /> FPM Yeniden Başlat
+                <RefreshCw className={`w-3.5 h-3.5 ${restarting ? 'animate-spin' : ''}`} /> {tx('FPM Yeniden Başlat', 'Restart FPM')}
               </button>
             </div>
 
@@ -168,7 +168,7 @@ export function PhpManager({ notify }: Props) {
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-400 mb-1.5">max_execution_time (sn)</label>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">max_execution_time ({tx('sn', 'sec')})</label>
                 <input
                   type="text"
                   value={ini.max_execution_time}
@@ -194,8 +194,8 @@ export function PhpManager({ notify }: Props) {
                   onChange={(e) => setIni({ ...ini, display_errors: e.target.value })}
                   className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
                 >
-                  <option value="Off">Off (Üretim Önerilen)</option>
-                  <option value="On">On (Geliştirme)</option>
+                  <option value="Off">{tx('Off (Üretim Önerilen)', 'Off (Production Recommended)')}</option>
+                  <option value="On">{tx('On (Geliştirme)', 'On (Development)')}</option>
                 </select>
               </div>
             </div>
@@ -207,7 +207,7 @@ export function PhpManager({ notify }: Props) {
                 className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition"
               >
                 <Save className="w-4 h-4" />
-                {saving ? 'Uygulanıyor...' : 'Ayarları Kaydet ve FPM Yenile'}
+                {saving ? tx('Uygulanıyor...', 'Applying...') : tx('Ayarları Kaydet ve FPM Yenile', 'Save Settings & Restart FPM')}
               </button>
             </div>
           </form>
@@ -215,7 +215,7 @@ export function PhpManager({ notify }: Props) {
           {/* Extensions list */}
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6">
             <h3 className="text-sm font-bold text-white flex items-center gap-2 mb-3">
-              <Cpu className="w-4 h-4 text-emerald-400" /> Kurulu Eklentiler ({activeInfo.extensions?.length || 0})
+              <Cpu className="w-4 h-4 text-emerald-400" /> {tx('Kurulu Eklentiler', 'Installed Extensions')} ({activeInfo.extensions?.length || 0})
             </h3>
             <p className="text-[11px] font-mono text-slate-500 mb-3 truncate">{activeInfo.socket_path}</p>
             <div className="flex flex-wrap gap-1.5 max-h-[300px] overflow-y-auto">

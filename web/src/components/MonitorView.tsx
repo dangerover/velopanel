@@ -35,6 +35,7 @@ export function formatBytes(b: number): string {
 }
 
 function TrafficChart({ points }: { points: TrafficPoint[] }) {
+  const { tx } = useI18n()
   const width = 760
   const height = 180
   const padX = 10
@@ -76,13 +77,13 @@ function TrafficChart({ points }: { points: TrafficPoint[] }) {
   return (
     <div className="relative">
       <div className="flex items-center justify-between text-[11px] text-slate-500 mb-2 font-mono">
-        <span>Tavan: {formatSpeed(maxVal)}</span>
+        <span>{tx('Tavan', 'Peak')}: {formatSpeed(maxVal)}</span>
         <div className="flex items-center gap-4">
           <span className="inline-flex items-center gap-1.5 text-emerald-300">
-            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" /> İndirme (RX)
+            <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" /> {tx('İndirme (RX)', 'Download (RX)')}
           </span>
           <span className="inline-flex items-center gap-1.5 text-cyan-300">
-            <span className="w-2.5 h-2.5 rounded-full bg-cyan-400" /> Yükleme (TX)
+            <span className="w-2.5 h-2.5 rounded-full bg-cyan-400" /> {tx('Yükleme (TX)', 'Upload (TX)')}
           </span>
         </div>
       </div>
@@ -267,15 +268,15 @@ export function MonitorView({ notify }: Props) {
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
           <h3 className="text-sm font-bold text-white mb-3 flex items-center gap-2">
-            <Network className="w-4 h-4 text-emerald-400" /> Canlı Ağ Trafiği Grafiği (İndirme / Yükleme)
+            <Network className="w-4 h-4 text-emerald-400" /> {tx('Canlı Ağ Trafiği Grafiği (İndirme / Yükleme)', 'Live Network Traffic Graph (Download / Upload)')}
           </h3>
           <TrafficChart points={data.history || []} />
         </div>
 
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-3">
-          <h3 className="text-sm font-bold text-white">Ağ Arayüzleri</h3>
+          <h3 className="text-sm font-bold text-white">{tx('Ağ Arayüzleri', 'Network Interfaces')}</h3>
           {(data.interfaces || []).length === 0 ? (
-            <div className="text-xs text-slate-500 py-6 text-center">Arayüz verisi bekleniyor...</div>
+            <div className="text-xs text-slate-500 py-6 text-center">{tx('Arayüz verisi bekleniyor...', 'Waiting for interface stats...')}</div>
           ) : (
             <div className="space-y-2.5">
               {data.interfaces.map((iface) => (
@@ -283,17 +284,17 @@ export function MonitorView({ notify }: Props) {
                   <div className="flex items-center justify-between">
                     <span className="font-mono text-xs font-bold text-white">{iface.name}</span>
                     <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-300">
-                      Aktif
+                      {tx('Aktif', 'Active')}
                     </span>
                   </div>
                   <div className="grid grid-cols-2 gap-2 text-xs font-mono">
                     <div>
-                      <div className="text-[10px] text-slate-500">İndirme (RX)</div>
+                      <div className="text-[10px] text-slate-500">{tx('İndirme (RX)', 'Download (RX)')}</div>
                       <div className="text-emerald-300 font-semibold">{formatSpeed(iface.rx_bytes_sec)}</div>
                       <div className="text-[10px] text-slate-500">{formatBytes(iface.rx_total)}</div>
                     </div>
                     <div>
-                      <div className="text-[10px] text-slate-500">Yükleme (TX)</div>
+                      <div className="text-[10px] text-slate-500">{tx('Yükleme (TX)', 'Upload (TX)')}</div>
                       <div className="text-cyan-300 font-semibold">{formatSpeed(iface.tx_bytes_sec)}</div>
                       <div className="text-[10px] text-slate-500">{formatBytes(iface.tx_total)}</div>
                     </div>
@@ -309,10 +310,10 @@ export function MonitorView({ notify }: Props) {
       <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-4">
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Layers className="w-4 h-4 text-amber-400" /> Yazılım Bazlı Kaynak Kullanımı
+            <Layers className="w-4 h-4 text-amber-400" /> {tx('Yazılım Bazlı Kaynak Kullanımı', 'Per-Software Resource Usage')}
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">
-            LiteSpeed, MariaDB, LSPHP, PHP-FPM, VeloPanel ve sistem servislerinin anlık RAM ve CPU tüketimi
+            {tx('LiteSpeed, OpenLiteSpeed, MariaDB, LSPHP, PHP-FPM, VeloPanel ve sistem servislerinin anlık RAM ve CPU tüketimi', 'Live RAM and CPU consumption across LiteSpeed, OpenLiteSpeed, MariaDB, LSPHP, PHP-FPM, VeloPanel, and system services')}
           </p>
         </div>
 
@@ -320,11 +321,11 @@ export function MonitorView({ notify }: Props) {
           <table className="w-full text-left text-xs">
             <thead className="bg-[#090d16] text-slate-400 border-b border-[#1a253b]">
               <tr>
-                <th className="py-2.5 px-4">Yazılım / Servis</th>
-                <th className="py-2.5 px-4">Kullanıcı</th>
-                <th className="py-2.5 px-4">Worker / Süreç</th>
+                <th className="py-2.5 px-4">{tx('Yazılım / Servis', 'Software / Service')}</th>
+                <th className="py-2.5 px-4">{tx('Kullanıcı', 'User')}</th>
+                <th className="py-2.5 px-4">{tx('Worker / Süreç', 'Workers / Procs')}</th>
                 <th className="py-2.5 px-4">CPU %</th>
-                <th className="py-2.5 px-4">RAM Kullanımı</th>
+                <th className="py-2.5 px-4">{tx('RAM Kullanımı', 'RAM Usage')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1a253b]">
@@ -343,16 +344,16 @@ export function MonitorView({ notify }: Props) {
                     </div>
                   </td>
                   <td className="py-3 px-4 font-mono text-slate-400">{sw.user}</td>
-                  <td className="py-3 px-4 font-mono text-slate-300">{sw.instances} süreç</td>
+                  <td className="py-3 px-4 font-mono text-slate-300">{sw.instances} {tx('süreç', 'procs')}</td>
                   <td className="py-3 px-4 font-mono">
                     <span className={sw.cpu_percent >= 20 ? 'text-amber-300 font-bold' : 'text-slate-200'}>
-                      %{sw.cpu_percent.toFixed(1)}
+                      {sw.cpu_percent.toFixed(1)}%
                     </span>
                   </td>
                   <td className="py-3 px-4 min-w-[210px]">
                     <div className="flex items-center justify-between font-mono text-[11px] mb-1">
                       <span className="text-emerald-300 font-semibold">{sw.mem_mb.toFixed(1)} MB</span>
-                      <span className="text-slate-500">%{sw.mem_percent.toFixed(2)}</span>
+                      <span className="text-slate-500">{sw.mem_percent.toFixed(2)}%</span>
                     </div>
                     <div className="w-full h-1.5 bg-[#161f30] rounded-full overflow-hidden">
                       <div
@@ -372,7 +373,7 @@ export function MonitorView({ notify }: Props) {
       <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-4">
         <div className="flex items-center justify-between flex-wrap gap-2">
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
-            <Terminal className="w-4 h-4 text-cyan-400" /> En Çok Kaynak Harcayan İşlemler (PID)
+            <Terminal className="w-4 h-4 text-cyan-400" /> {tx('En Çok Kaynak Harcayan İşlemler (PID)', 'Top Resource Processes (PID)')}
           </h3>
           <div className="flex items-center gap-1.5">
             <button
@@ -383,7 +384,7 @@ export function MonitorView({ notify }: Props) {
                   : 'bg-[#090d16] text-slate-400'
               }`}
             >
-              RAM'e Göre
+              {tx("RAM'e Göre", 'By RAM')}
             </button>
             <button
               onClick={() => setSortBy('cpu')}
@@ -393,7 +394,7 @@ export function MonitorView({ notify }: Props) {
                   : 'bg-[#090d16] text-slate-400'
               }`}
             >
-              CPU'ya Göre
+              {tx("CPU'ya Göre", 'By CPU')}
             </button>
           </div>
         </div>
@@ -403,11 +404,11 @@ export function MonitorView({ notify }: Props) {
             <thead className="bg-[#090d16] text-slate-400 border-b border-[#1a253b]">
               <tr>
                 <th className="py-2.5 px-3">PID</th>
-                <th className="py-2.5 px-3">Kullanıcı</th>
-                <th className="py-2.5 px-3">Yazılım</th>
+                <th className="py-2.5 px-3">{tx('Kullanıcı', 'User')}</th>
+                <th className="py-2.5 px-3">{tx('Yazılım', 'Process')}</th>
                 <th className="py-2.5 px-3">CPU %</th>
                 <th className="py-2.5 px-3">RAM</th>
-                <th className="py-2.5 px-3">Komut</th>
+                <th className="py-2.5 px-3">{tx('Komut', 'Command')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#1a253b]">
@@ -416,7 +417,7 @@ export function MonitorView({ notify }: Props) {
                   <td className="py-2.5 px-3 font-mono text-slate-400">{p.pid}</td>
                   <td className="py-2.5 px-3 font-mono text-slate-300">{p.user}</td>
                   <td className="py-2.5 px-3 font-semibold text-white whitespace-nowrap">{p.name}</td>
-                  <td className="py-2.5 px-3 font-mono text-amber-300">%{p.cpu_percent.toFixed(1)}</td>
+                  <td className="py-2.5 px-3 font-mono text-amber-300">{p.cpu_percent.toFixed(1)}%</td>
                   <td className="py-2.5 px-3 font-mono text-emerald-300 whitespace-nowrap">
                     {p.mem_mb.toFixed(1)} MB
                   </td>

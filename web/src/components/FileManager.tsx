@@ -15,6 +15,7 @@ import {
   PackageOpen,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { FileEntry, Site } from '../types'
 
 interface Props {
@@ -29,6 +30,7 @@ function fmtSize(b: number) {
 }
 
 export function FileManager({ site, notify }: Props) {
+  const { tx } = useI18n()
   const [cwd, setCwd] = useState('/' + site.public_subdir)
   const [files, setFiles] = useState<FileEntry[]>([])
   const [loading, setLoading] = useState(false)
@@ -78,7 +80,7 @@ export function FileManager({ site, notify }: Props) {
     setSaving(true)
     try {
       await api.writeFile(site.id, editing.path, editing.content)
-      notify('Dosya kaydedildi')
+      notify(tx('Dosya kaydedildi', 'File saved'))
       setEditing(null)
       await loadDir()
     } catch (e: any) {
@@ -89,12 +91,12 @@ export function FileManager({ site, notify }: Props) {
   }
 
   const createFolder = async () => {
-    const name = window.prompt('Yeni klasör adı:')
+    const name = window.prompt(tx('Yeni klasör adı:', 'New folder name:'))
     if (!name?.trim()) return
     const target = (cwd === '/' ? '' : cwd) + '/' + name.trim()
     try {
       await api.mkdir(site.id, target)
-      notify('Klasör oluşturuldu')
+      notify(tx('Klasör oluşturuldu', 'Folder created'))
       await loadDir()
     } catch (e: any) {
       notify(e.message, 'err')
@@ -102,7 +104,7 @@ export function FileManager({ site, notify }: Props) {
   }
 
   const createFile = async () => {
-    const name = window.prompt('Yeni dosya adı (örn. info.php):')
+    const name = window.prompt(tx('Yeni dosya adı (örn. info.php):', 'New file name (e.g. info.php):'))
     if (!name?.trim()) return
     const target = (cwd === '/' ? '' : cwd) + '/' + name.trim()
     try {
@@ -118,9 +120,9 @@ export function FileManager({ site, notify }: Props) {
     const f = e.target.files?.[0]
     if (!f) return
     try {
-      notify(`Yükleniyor: ${f.name}...`)
+      notify(tx(`Yükleniyor: ${f.name}...`, `Uploading: ${f.name}...`))
       await api.uploadFile(site.id, cwd, f)
-      notify(`${f.name} yüklendi`)
+      notify(tx(`${f.name} yüklendi`, `${f.name} uploaded`))
       await loadDir()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -132,7 +134,7 @@ export function FileManager({ site, notify }: Props) {
   const unzip = async (entry: FileEntry) => {
     try {
       const res = await api.unzipFile(site.id, entry.path)
-      notify(res.message || 'Arşiv çıkarıldı')
+      notify(res.message || tx('Arşiv çıkarıldı', 'Archive extracted'))
       await loadDir()
     } catch (e: any) {
       notify(e.message, 'err')
@@ -140,10 +142,10 @@ export function FileManager({ site, notify }: Props) {
   }
 
   const remove = async (entry: FileEntry) => {
-    if (!window.confirm(`"${entry.name}" kalıcı olarak silinsin mi?`)) return
+    if (!window.confirm(tx(`"${entry.name}" kalıcı olarak silinsin mi?`, `Permanently delete "${entry.name}"?`))) return
     try {
       await api.deleteFile(site.id, entry.path)
-      notify('Silindi')
+      notify(tx('Silindi', 'Deleted'))
       await loadDir()
     } catch (e: any) {
       notify(e.message, 'err')
@@ -153,7 +155,7 @@ export function FileManager({ site, notify }: Props) {
   const fixPerms = async () => {
     try {
       await api.fixPermissions(site.id)
-      notify('www-data dosya izinleri düzeltildi')
+      notify(tx('www-data dosya izinleri düzeltildi', 'www-data file permissions fixed'))
     } catch (e: any) {
       notify(e.message, 'err')
     }
@@ -168,7 +170,7 @@ export function FileManager({ site, notify }: Props) {
             onClick={goUp}
             disabled={cwd === '/'}
             className="p-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] disabled:opacity-40 text-slate-200"
-            title="Üst Dizin"
+            title={tx('Üst Dizin', 'Parent Directory')}
           >
             <ArrowUp className="w-4 h-4" />
           </button>
@@ -181,26 +183,26 @@ export function FileManager({ site, notify }: Props) {
             onClick={() => uploadRef.current?.click()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs transition"
           >
-            <Upload className="w-3.5 h-3.5" /> Dosya / .zip Yükle
+            <Upload className="w-3.5 h-3.5" /> {tx('Dosya / .zip Yükle', 'Upload File / .zip')}
           </button>
           <button
             onClick={createFile}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-slate-200 text-xs"
           >
-            <FilePlus className="w-3.5 h-3.5" /> Yeni Dosya
+            <FilePlus className="w-3.5 h-3.5" /> {tx('Yeni Dosya', 'New File')}
           </button>
           <button
             onClick={createFolder}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-slate-200 text-xs"
           >
-            <FolderPlus className="w-3.5 h-3.5" /> Klasör
+            <FolderPlus className="w-3.5 h-3.5" /> {tx('Klasör', 'Folder')}
           </button>
           <button
             onClick={fixPerms}
             className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-slate-300 text-xs"
-            title="Dosya sahipliğini www-data olarak düzelt"
+            title={tx('Dosya sahipliğini www-data olarak düzelt', 'Fix file ownership to www-data')}
           >
-            <Wrench className="w-3.5 h-3.5" /> İzinleri Düzelt
+            <Wrench className="w-3.5 h-3.5" /> {tx('İzinleri Düzelt', 'Fix Permissions')}
           </button>
           <button
             onClick={() => loadDir()}
@@ -222,7 +224,7 @@ export function FileManager({ site, notify }: Props) {
                 disabled={saving}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs"
               >
-                <Save className="w-3.5 h-3.5" /> {saving ? 'Kaydediliyor...' : 'Kaydet'}
+                <Save className="w-3.5 h-3.5" /> {saving ? tx('Kaydediliyor...', 'Saving...') : tx('Kaydet', 'Save')}
               </button>
               <button
                 onClick={() => setEditing(null)}
@@ -248,17 +250,17 @@ export function FileManager({ site, notify }: Props) {
           <table className="w-full text-left text-xs">
             <thead className="bg-[#0f1623] text-slate-400 border-b border-[#1a253b]">
               <tr>
-                <th className="py-2.5 px-4 font-medium">Ad</th>
-                <th className="py-2.5 px-4 font-medium">Boyut</th>
-                <th className="py-2.5 px-4 font-medium">İzin</th>
-                <th className="py-2.5 px-4 font-medium text-right">İşlem</th>
+                <th className="py-2.5 px-4 font-medium">{tx('Ad', 'Name')}</th>
+                <th className="py-2.5 px-4 font-medium">{tx('Boyut', 'Size')}</th>
+                <th className="py-2.5 px-4 font-medium">{tx('İzin', 'Mode')}</th>
+                <th className="py-2.5 px-4 font-medium text-right">{tx('İşlem', 'Actions')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#131c2e]">
               {files.length === 0 ? (
                 <tr>
                   <td colSpan={4} className="py-8 text-center text-slate-500">
-                    Bu klasör boş. PHP scriptinizi veya .zip arşivinizi yükleyebilirsiniz.
+                    {tx('Bu klasör boş. PHP scriptinizi veya .zip arşivinizi yükleyebilirsiniz.', 'This directory is empty. Upload your PHP script or .zip archive.')}
                   </td>
                 </tr>
               ) : (
@@ -290,15 +292,15 @@ export function FileManager({ site, notify }: Props) {
                           <button
                             onClick={() => unzip(f)}
                             className="inline-flex items-center gap-1 px-2 py-1 rounded bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 font-medium"
-                            title="Bu dizine çıkar"
+                            title={tx('Bu dizine çıkar', 'Extract here')}
                           >
-                            <PackageOpen className="w-3.5 h-3.5" /> Çıkar
+                            <PackageOpen className="w-3.5 h-3.5" /> {tx('Çıkar', 'Extract')}
                           </button>
                         )}
                         <button
                           onClick={() => remove(f)}
                           className="inline-flex items-center p-1 rounded hover:bg-rose-500/20 text-slate-500 hover:text-rose-300"
-                          title="Sil"
+                          title={tx('Sil', 'Delete')}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>

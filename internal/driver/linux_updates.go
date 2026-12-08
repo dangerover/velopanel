@@ -102,11 +102,11 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 	}
 	phpCurrent := strings.Join(installedPHPs, ", ")
 	if phpCurrent == "" {
-		phpCurrent = "Kurulu degil"
+		phpCurrent = "Not installed"
 	}
-	phpLatest := "Guncel"
+	phpLatest := "Up to date"
 	if len(phpPkgs) > 0 {
-		phpLatest = fmt.Sprintf("%d paket guncellemesi", len(phpPkgs))
+		phpLatest = fmt.Sprintf("%d package update(s)", len(phpPkgs))
 	}
 	phpComp := ComponentUpdate{
 		ID:              "php",
@@ -116,7 +116,7 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 		LatestVersion:   phpLatest,
 		UpdateAvailable: len(phpPkgs) > 0,
 		Packages:        phpPkgs,
-		Detail:          "Ondrej PHP-FPM (7.4–8.4) ve LiteSpeed LSPHP paketleri",
+		Detail:          "Ondrej PHP-FPM (7.4–8.4) & LiteSpeed LSPHP packages",
 	}
 
 	// 2. MariaDB
@@ -129,13 +129,13 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 	}
 	mariaComp := ComponentUpdate{
 		ID:              "mariadb",
-		Name:            "MariaDB Veritabani",
+		Name:            "MariaDB Database",
 		Installed:       mariaCur != "",
 		CurrentVersion:  mariaCur,
 		LatestVersion:   mariaLatest,
 		UpdateAvailable: len(mariaPkgs) > 0,
 		Packages:        mariaPkgs,
-		Detail:          "MariaDB Server & Client paketleri",
+		Detail:          "MariaDB Server & Client packages",
 	}
 
 	// 3. phpMyAdmin
@@ -152,7 +152,7 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 		CurrentVersion:  pmaCur,
 		LatestVersion:   pmaLatest,
 		UpdateAvailable: pmaAvail,
-		Detail:          "Web veritabani yoneticisi (/usr/share/velopanel-pma)",
+		Detail:          "Web database manager (/usr/share/velopanel-pma)",
 	}
 
 	// 4. LiteSpeed Enterprise
@@ -175,7 +175,7 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 		CurrentVersion:  lsCur,
 		LatestVersion:   lsLatest,
 		UpdateAvailable: lsAvail,
-		Detail:          "Resmi LiteSpeed Enterprise (lsup.sh ile kesintisiz guncelleme)",
+		Detail:          "Official LiteSpeed Enterprise (zero-downtime lsup.sh upgrades)",
 	}
 
 	// 5. Nginx
@@ -188,13 +188,13 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 	}
 	nginxComp := ComponentUpdate{
 		ID:              "nginx",
-		Name:            "Nginx Web Sunucusu",
+		Name:            "Nginx Web Server",
 		Installed:       nginxCur != "",
 		CurrentVersion:  nginxCur,
 		LatestVersion:   nginxLatest,
 		UpdateAvailable: len(nginxPkgs) > 0,
 		Packages:        nginxPkgs,
-		Detail:          "Nginx HTTP/HTTPS sunucu paketleri",
+		Detail:          "Nginx HTTP/HTTPS server packages",
 	}
 
 	comps := []ComponentUpdate{phpComp, mariaComp, pmaComp, lsComp, nginxComp}

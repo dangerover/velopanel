@@ -12,6 +12,7 @@ import {
   Pencil,
 } from 'lucide-react'
 import { api } from '../api'
+import { useI18n } from '../i18n'
 import type { PanelUser, Site, SitePermissions } from '../types'
 
 interface Props {
@@ -32,20 +33,20 @@ const DEFAULT_PERMS: SitePermissions = {
   backups: true,
 }
 
-const PERM_LABELS: { key: keyof SitePermissions; label: string; desc: string }[] = [
-  { key: 'files', label: 'Dosya Yöneticisi / File Manager', desc: 'Upload, zip extract, code editor, WordPress install' },
-  { key: 'databases', label: 'Veritabanları / Databases & phpMyAdmin', desc: 'Create MariaDB DB/users, change password, export SQL' },
-  { key: 'ftp', label: 'FTP Hesapları / FTP Accounts', desc: 'Create FTP accounts & change passwords for this site' },
-  { key: 'dns', label: 'DNS Yönetimi / DNS Records', desc: 'Manage BIND9 DNS zone & records for this domain' },
-  { key: 'backups', label: 'Yedeklemeler / Backups & Restore', desc: 'Create, download, and restore site files & DB backups' },
-  { key: 'crons', label: 'Cron İşleri / Cron Jobs (www-data)', desc: 'Site cron tasks running as www-data only' },
-  { key: 'ssl', label: 'SSL / HTTPS', desc: "Issue/renew Let's Encrypt SSL & Force HTTPS" },
-  { key: 'php', label: 'PHP & Site Ayarları / PHP Settings', desc: 'Switch PHP version, preset, LSCache, aliases' },
-  { key: 'logs', label: 'Site Logları / Logs', desc: 'View Access & Error logs for this site' },
-  { key: 'vhost', label: 'VHost Config (Advanced)', desc: 'Edit LiteSpeed/OpenLiteSpeed/Nginx vhost config' },
-]
-
 export function PanelUsersView({ fixedSite, notify }: Props) {
+  const { tx } = useI18n()
+  const PERM_LABELS: { key: keyof SitePermissions; label: string; desc: string }[] = [
+    { key: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), desc: tx('Dosya yükleme, zip çıkarma, kod editörü, WordPress kurulumu', 'Upload, zip extract, code editor, WordPress install') },
+    { key: 'databases', label: tx('Veritabanları & phpMyAdmin', 'Databases & phpMyAdmin'), desc: tx('MariaDB DB/kullanıcı oluşturma, şifre değiştirme, SQL indirme', 'Create MariaDB DB/users, change password, export SQL') },
+    { key: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), desc: tx('Bu site için FTP hesabı oluşturma ve şifre değiştirme', 'Create FTP accounts & change passwords for this site') },
+    { key: 'dns', label: tx('DNS Kayıtları', 'DNS Records'), desc: tx('Bu domain için BIND9 DNS bölgesi ve kayıt yönetimi', 'Manage BIND9 DNS zone & records for this domain') },
+    { key: 'backups', label: tx('Yedekleme & Geri Yükleme', 'Backups & Restore'), desc: tx('Site dosyaları ve veritabanı yedeklerini alma, indirme ve geri yükleme', 'Create, download, and restore site files & DB backups') },
+    { key: 'crons', label: tx('Cron İşleri (www-data)', 'Cron Jobs (www-data)'), desc: tx('Yalnızca www-data olarak çalışan site cron görevleri', 'Site cron tasks running as www-data only') },
+    { key: 'ssl', label: 'SSL / HTTPS', desc: tx("Let's Encrypt SSL kurulumu/yenileme ve HTTPS zorlama", "Issue/renew Let's Encrypt SSL & Force HTTPS") },
+    { key: 'php', label: tx('PHP & Site Ayarları', 'PHP & Site Settings'), desc: tx('PHP sürümü, preset, LSCache ve alias yönetimi', 'Switch PHP version, preset, LSCache, aliases') },
+    { key: 'logs', label: tx('Site Logları', 'Site Logs'), desc: tx('Bu siteye ait Access & Error loglarını görüntüleme', 'View Access & Error logs for this site') },
+    { key: 'vhost', label: tx('VHost Config (Gelişmiş)', 'VHost Config (Advanced)'), desc: tx('LiteSpeed/OpenLiteSpeed/Nginx vhost dosyasını düzenleme', 'Edit LiteSpeed/OpenLiteSpeed/Nginx vhost config') },
+  ]
   const [users, setUsers] = useState<PanelUser[]>([])
   const [sites, setSites] = useState<Site[]>([])
   const [showModal, setShowModal] = useState(false)
@@ -114,7 +115,7 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
         if (res.password) {
           setCredBanner({ url: panelUrl, username: res.user.username, password: res.password, domain: res.user.site_domain })
         }
-        notify(`${res.user.username} yetkileri güncellendi!`)
+        notify(tx(`${res.user.username} yetkileri güncellendi!`, `${res.user.username} permissions updated!`))
       } else {
         const res = await api.createPanelUser({
           username: username.trim(),
@@ -128,7 +129,7 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
           password: res.password,
           domain: res.user.site_domain,
         })
-        notify(`${res.user.username} site panel kullanıcısı oluşturuldu!`)
+        notify(tx(`${res.user.username} site panel kullanıcısı oluşturuldu!`, `Site panel user ${res.user.username} created!`))
       }
       setShowModal(false)
       await load()
@@ -142,7 +143,7 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
   const toggleActive = async (u: PanelUser) => {
     try {
       await api.updatePanelUser(u.id, { active: !u.active })
-      notify(u.active ? `${u.username} pasif yapıldı` : `${u.username} aktif edildi`)
+      notify(u.active ? tx(`${u.username} pasif yapıldı`, `${u.username} suspended`) : tx(`${u.username} aktif edildi`, `${u.username} activated`))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -151,7 +152,7 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
 
   const resetPass = async (u: PanelUser) => {
     const custom = window.prompt(
-      `"${u.username}" için yeni panel şifresi girin (en az 6 karakter):`,
+      tx(`"${u.username}" için yeni panel şifresi girin (en az 6 karakter):`, `Enter a new panel password for "${u.username}" (min 6 characters):`),
       '',
     )
     if (!custom || !custom.trim()) return
@@ -163,17 +164,17 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
         password: res.password || custom.trim(),
         domain: u.site_domain,
       })
-      notify(`${u.username} şifresi güncellendi`)
+      notify(tx(`${u.username} şifresi güncellendi`, `${u.username} password updated`))
     } catch (err: any) {
       notify(err.message, 'err')
     }
   }
 
   const remove = async (u: PanelUser) => {
-    if (!window.confirm(`"${u.username}" panel kullanıcısı silinsin mi?`)) return
+    if (!window.confirm(tx(`"${u.username}" panel kullanıcısı silinsin mi?`, `Delete panel user "${u.username}"?`))) return
     try {
       await api.deletePanelUser(u.id)
-      notify(`${u.username} silindi`)
+      notify(tx(`${u.username} silindi`, `${u.username} deleted`))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
@@ -183,7 +184,10 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
   const copyCreds = () => {
     if (!credBanner) return
     navigator.clipboard.writeText(
-      `Site Paneli Adresi: ${credBanner.url}\nFTP Sunucusu: ${window.location.hostname} (Port 21, FTP/FTPS)\nSite: ${credBanner.domain}\nKullanıcı Adı: ${credBanner.username}\nŞifre: ${credBanner.password}`,
+      tx(
+        `Site Paneli Adresi: ${credBanner.url}\nFTP Sunucusu: ${window.location.hostname} (Port 21, FTP/FTPS)\nSite: ${credBanner.domain}\nKullanıcı Adı: ${credBanner.username}\nŞifre: ${credBanner.password}`,
+        `Site Panel URL: ${credBanner.url}\nFTP Host: ${window.location.hostname} (Port 21, FTP/FTPS)\nSite: ${credBanner.domain}\nUsername: ${credBanner.username}\nPassword: ${credBanner.password}`,
+      ),
     )
     setCopied(true)
     setTimeout(() => setCopied(false), 2000)
@@ -195,10 +199,12 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
         <div>
           <h2 className={`${fixedSite ? 'text-base' : 'text-xl'} font-bold text-white flex items-center gap-2`}>
             <Users className="w-5 h-5 text-emerald-400" />
-            {fixedSite ? `${fixedSite.domain} — Site Panel Hesapları` : 'Site Panel Kullanıcıları (Müşteri Hesapları)'}
+            {fixedSite
+              ? `${fixedSite.domain} — ${tx('Site Panel Hesapları', 'Site Panel Accounts')}`
+              : tx('Site Panel Kullanıcıları (Müşteri Hesapları)', 'Site Panel Users (Customer Accounts)')}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            Root dışında yalnızca kendi sitesine ve izin verilen modüllere erişebilen müşteri paneli hesapları oluşturun.
+            {tx('Root dışında yalnızca kendi sitesine ve izin verilen modüllere erişebilen müşteri paneli hesapları oluşturun.', 'Create customer accounts scoped strictly to their own site and permitted modules.')}
           </p>
         </div>
         <button
@@ -206,7 +212,7 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
           disabled={!fixedSite && sites.length === 0}
           className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-45 text-slate-950 font-semibold text-xs sm:text-sm transition"
         >
-          <Plus className="w-4 h-4" /> Yeni Panel Kullanıcısı
+          <Plus className="w-4 h-4" /> {tx('Yeni Panel Kullanıcısı', 'New Panel User')}
         </button>
       </div>
 
@@ -214,13 +220,13 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
         <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="text-xs font-semibold text-emerald-300">
-              Site Müşteri Paneli & FTP/FTPS Giriş Bilgileri ({credBanner.domain})
+              {tx('Site Müşteri Paneli & FTP/FTPS Giriş Bilgileri', 'Site Customer Panel & FTP/FTPS Credentials')} ({credBanner.domain})
             </div>
             <div className="font-mono text-xs text-slate-200 flex flex-wrap gap-x-4 gap-y-1">
               <span>Panel: <b>{credBanner.url}</b></span>
               <span>FTP: <b>{window.location.hostname}:21</b></span>
-              <span>Kullanıcı: <b>{credBanner.username}</b></span>
-              <span>Şifre: <b className="text-emerald-300">{credBanner.password}</b></span>
+              <span>{tx('Kullanıcı', 'User')}: <b>{credBanner.username}</b></span>
+              <span>{tx('Şifre', 'Password')}: <b className="text-emerald-300">{credBanner.password}</b></span>
             </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
@@ -229,7 +235,7 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-emerald-500/20 text-emerald-200 text-xs font-medium"
             >
               {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? 'Kopyalandı' : 'Bilgileri Kopyala'}
+              {copied ? tx('Kopyalandı', 'Copied') : tx('Bilgileri Kopyala', 'Copy Credentials')}
             </button>
             <button onClick={() => setCredBanner(null)} className="text-slate-400 hover:text-white">
               <X className="w-4 h-4" />
@@ -241,9 +247,9 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
       {users.length === 0 ? (
         <div className="bg-[#090d16] border border-dashed border-[#24334d] rounded-2xl p-10 text-center">
           <Shield className="w-9 h-9 text-slate-600 mx-auto mb-3" />
-          <div className="text-sm font-semibold text-white">Henüz site panel kullanıcısı yok</div>
+          <div className="text-sm font-semibold text-white">{tx('Henüz site panel kullanıcısı yok', 'No site panel users yet')}</div>
           <p className="text-xs text-slate-400 mt-1">
-            Bir site için kullanıcı adı ve şifre tanımladığınızda müşteri aynı panel adresinden yalnızca kendi sitesine giriş yapabilir.
+            {tx('Bir site için kullanıcı adı ve şifre tanımladığınızda müşteri aynı panel adresinden yalnızca kendi sitesine giriş yapabilir.', 'When you assign a username and password for a site, the customer can sign in at the same panel URL and access only their own site.')}
           </p>
         </div>
       ) : (
@@ -271,7 +277,7 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
                         u.active ? 'bg-emerald-500/15 text-emerald-300' : 'bg-rose-500/15 text-rose-300'
                       }`}
                     >
-                      {u.active ? 'Aktif' : 'Askıda'}
+                      {u.active ? tx('Aktif', 'Active') : tx('Askıda', 'Suspended')}
                     </span>
                   </div>
                   <div className="flex flex-wrap gap-1.5">
@@ -291,25 +297,25 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
                     onClick={() => openEdit(u)}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs text-slate-200 font-medium"
                   >
-                    <Pencil className="w-3.5 h-3.5 text-emerald-400" /> Yetkiler
+                    <Pencil className="w-3.5 h-3.5 text-emerald-400" /> {tx('Yetkiler', 'Permissions')}
                   </button>
                   <button
                     onClick={() => resetPass(u)}
                     className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs text-slate-200 font-medium"
                   >
-                    <KeyRound className="w-3.5 h-3.5 text-amber-400" /> Şifre
+                    <KeyRound className="w-3.5 h-3.5 text-amber-400" /> {tx('Şifre', 'Password')}
                   </button>
                   <button
                     onClick={() => toggleActive(u)}
                     className="p-2 rounded-xl bg-[#161f30] hover:bg-amber-500/20 text-slate-300"
-                    title={u.active ? 'Askıya Al' : 'Aktifleştir'}
+                    title={u.active ? tx('Askıya Al', 'Suspend') : tx('Aktifleştir', 'Activate')}
                   >
                     <Power className="w-3.5 h-3.5" />
                   </button>
                   <button
                     onClick={() => remove(u)}
                     className="p-2 rounded-xl bg-[#161f30] hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
-                    title="Sil"
+                    title={tx('Sil', 'Delete')}
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
@@ -326,7 +332,7 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#1e2b45]">
               <h3 className="text-base font-bold text-white">
-                {editing ? `Yetkileri Düzenle — ${editing.username}` : 'Yeni Site Panel Kullanıcısı'}
+                {editing ? `${tx('Yetkileri Düzenle', 'Edit Permissions')} — ${editing.username}` : tx('Yeni Site Panel Kullanıcısı', 'New Site Panel User')}
               </h3>
               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
@@ -335,7 +341,7 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
             <form onSubmit={submit} className="p-6 space-y-4 max-h-[82vh] overflow-y-auto">
               {!editing && !fixedSite && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Bağlı Site</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Bağlı Site', 'Assigned Site')}</label>
                   <select
                     required
                     value={siteId}
@@ -353,13 +359,13 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
 
               {!editing && (
                 <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">Panel Kullanıcı Adı</label>
+                  <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Panel Kullanıcı Adı', 'Panel Username')}</label>
                   <input
                     type="text"
                     required
                     value={username}
                     onChange={(e) => setUsername(e.target.value)}
-                    placeholder="ilacbilgi"
+                    placeholder="siteuser"
                     className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
                   />
                 </div>
@@ -367,19 +373,21 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
 
               <div>
                 <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                  {editing ? 'Yeni Şifre (Değiştirmek istemiyorsanız boş bırakın)' : 'Şifre (Boş bırakılırsa otomatik üretilir)'}
+                  {editing
+                    ? tx('Yeni Şifre (Değiştirmek istemiyorsanız boş bırakın)', 'New Password (Leave blank to keep unchanged)')
+                    : tx('Şifre (Boş bırakılırsa otomatik üretilir)', 'Password (Auto-generated if left blank)')}
                 </label>
                 <input
                   type="text"
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
-                  placeholder={editing ? 'Değiştirmek için yeni şifre girin...' : 'Otomatik güçlü şifre...'}
+                  placeholder={editing ? tx('Değiştirmek için yeni şifre girin...', 'Enter new password to change...') : tx('Otomatik güçlü şifre...', 'Auto strong password...')}
                   className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
                 />
               </div>
 
               <div className="space-y-2 pt-2 border-t border-[#1a253b]">
-                <div className="text-xs font-semibold text-white">Site Bazlı Yetkiler</div>
+                <div className="text-xs font-semibold text-white">{tx('Site Bazlı Yetkiler', 'Site Permissions')}</div>
                 <div className="grid grid-cols-1 gap-2">
                   {PERM_LABELS.map((p) => (
                     <label
@@ -407,14 +415,14 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
                   onClick={() => setShowModal(false)}
                   className="px-4 py-2 rounded-xl bg-[#161f30] text-sm text-slate-300"
                 >
-                  İptal
+                  {tx('İptal', 'Cancel')}
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
                   className="px-5 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm"
                 >
-                  {saving ? 'Kaydediliyor...' : editing ? 'Yetkileri Kaydet' : 'Kullanıcı Oluştur'}
+                  {saving ? tx('Kaydediliyor...', 'Saving...') : editing ? tx('Yetkileri Kaydet', 'Save Permissions') : tx('Kullanıcı Oluştur', 'Create User')}
                 </button>
               </div>
             </form>
