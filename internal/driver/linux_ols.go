@@ -260,6 +260,13 @@ func (d *LinuxDriver) SyncOpenLiteSpeedSites(sites []store.Site, reload bool) er
 	_, _ = runCmd(5*time.Second, "chmod", "710", "/usr/local/ols/admin/cgid")
 	_, _ = runCmd(5*time.Second, "chmod", "700", "/usr/local/ols/admin/cgid/secret")
 
+	_ = d.ensureDefaultVHostAssets()
+
+	// Write default catch-all vhost
+	defDir := filepath.Join(olsVHostsDir, defaultOLSVHostName)
+	_ = os.MkdirAll(defDir, 0755)
+	_ = os.WriteFile(filepath.Join(defDir, "vhconf.conf"), []byte(RenderOLSDefaultVHostConfig()), 0644)
+
 	// Write phpMyAdmin vhost
 	pmaDir := filepath.Join(olsVHostsDir, "velopanel-pma")
 	_ = os.MkdirAll(pmaDir, 0755)

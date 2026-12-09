@@ -56,6 +56,31 @@ DirectoryIndex index.php index.html index.htm
     AddHandler application/x-httpd-lsphp84 .php84
 </IfModule>
 
+# Default catch-all VirtualHosts for raw IP / unconfigured domains (must appear before site includes)
+<VirtualHost *:80>
+    ServerName _default_
+    DocumentRoot /var/www/_velopanel_default
+    <Directory "/var/www/_velopanel_default">
+        Options -Indexes
+        AllowOverride None
+        Require all granted
+    </Directory>
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName _default_
+    DocumentRoot /var/www/_velopanel_default
+    SSLEngine on
+    SSLCertificateFile /etc/velopanel/ssl/default.crt
+    SSLCertificateKeyFile /etc/velopanel/ssl/default.key
+    SSLProtocol all -SSLv3 -TLSv1 -TLSv1.1
+    <Directory "/var/www/_velopanel_default">
+        Options -Indexes
+        AllowOverride None
+        Require all granted
+    </Directory>
+</VirtualHost>
+
 IncludeOptional %s/*.conf
 `, filepath.ToSlash(sitesDir))
 }

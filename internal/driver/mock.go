@@ -675,6 +675,8 @@ func (m *MockDriver) GetBackupStorageStats() (*BackupStorageStats, error) {
 	}, nil
 }
 
+func (m *MockDriver) EnsureDefaultVHost(sites []store.Site) error { return nil }
+
 func (m *MockDriver) SetHostnameConfig(cfg store.HostnameConfig) {}
 
 func (m *MockDriver) GetHostnameStatus(cfg store.HostnameConfig) (*HostnameStatus, error) {

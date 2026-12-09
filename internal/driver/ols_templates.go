@@ -139,6 +139,17 @@ module cache {
 `, short, short, short))
 	}
 
+	// Default catch-all virtualhost for raw IP / unconfigured domains
+	b.WriteString(`virtualhost _velopanel-default {
+  vhRoot                  /var/www/_velopanel_default
+  configFile              /usr/local/ols/conf/vhosts/_velopanel-default/vhconf.conf
+  allowSymbolLink         0
+  enableScript            0
+  restrained              1
+}
+
+`)
+
 	// Default phpMyAdmin virtualhost on :8081
 	b.WriteString(`virtualhost velopanel-pma {
   vhRoot                  /usr/share/velopanel-pma
@@ -201,44 +212,35 @@ virtualhost _velopanel-hostname {
 		}
 		b.WriteString(fmt.Sprintf("  map                     %s %s\n", st.Domain, strings.Join(domains, ", ")))
 	}
+	b.WriteString("  map                     _velopanel-default *\n")
 	b.WriteString("}\n\n")
 
-	// HTTPS Listener (:443) — uses fallback cert from OLS admin cert; per-vhost vhssl overrides with Let's Encrypt cert
-	hasSSL := hostnameCfg.Domain != "" && hostnameCfg.SSLEnabled
-	if !hasSSL {
-		for _, st := range sites {
-			if st.SSLEnabled {
-				hasSSL = true
-				break
-			}
-		}
-	}
-	if hasSSL {
-		b.WriteString(`listener HTTPS {
+	// HTTPS Listener (:443) — default catch-all uses self-signed fallback cert; per-vhost vhssl overrides with Let's Encrypt cert
+	b.WriteString(`listener HTTPS {
   address                 *:443
   secure                  1
-  keyFile                 $SERVER_ROOT/admin/conf/cert/admin.key
-  certFile                $SERVER_ROOT/admin/conf/cert/admin.crt
+  keyFile                 /etc/velopanel/ssl/default.key
+  certFile                /etc/velopanel/ssl/default.crt
   sslProtocol             24
 `)
-		if hostnameCfg.Domain != "" && hostnameCfg.SSLEnabled {
-			b.WriteString(fmt.Sprintf("  map                     _velopanel-hostname %s\n", hostnameCfg.Domain))
-		}
-		for _, st := range sites {
-			if !st.SSLEnabled {
-				continue
-			}
-			domains := []string{st.Domain}
-			for _, a := range st.Aliases {
-				a = strings.TrimSpace(a)
-				if a != "" && a != st.Domain {
-					domains = append(domains, a)
-				}
-			}
-			b.WriteString(fmt.Sprintf("  map                     %s %s\n", st.Domain, strings.Join(domains, ", ")))
-		}
-		b.WriteString("}\n\n")
+	if hostnameCfg.Domain != "" && hostnameCfg.SSLEnabled {
+		b.WriteString(fmt.Sprintf("  map                     _velopanel-hostname %s\n", hostnameCfg.Domain))
 	}
+	for _, st := range sites {
+		if !st.SSLEnabled {
+			continue
+		}
+		domains := []string{st.Domain}
+		for _, a := range st.Aliases {
+			a = strings.TrimSpace(a)
+			if a != "" && a != st.Domain {
+				domains = append(domains, a)
+			}
+		}
+		b.WriteString(fmt.Sprintf("  map                     %s %s\n", st.Domain, strings.Join(domains, ", ")))
+	}
+	b.WriteString("  map                     _velopanel-default *\n")
+	b.WriteString("}\n\n")
 
 	// phpMyAdmin Listener (:8081)
 	b.WriteString(`listener PMA {

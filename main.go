@@ -67,6 +67,7 @@ func main() {
 	}
 	drv.SetActiveEngine(st.GetWebEngine())
 	drv.SetHostnameConfig(st.GetHostnameConfig())
+	_ = drv.EnsureDefaultVHost(st.ListSites())
 	_ = drv.SyncCronJobs(st.ListCronJobs(""))
 
 	uiFS, err := fs.Sub(embeddedUI, "web/dist")

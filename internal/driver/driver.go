@@ -312,6 +312,7 @@ type Driver interface {
 	GetBackupStorageStats() (*BackupStorageStats, error)
 
 	// Server Hostname Domain & Panel SSL
+	EnsureDefaultVHost(sites []store.Site) error
 	SetHostnameConfig(cfg store.HostnameConfig)
 	GetHostnameStatus(cfg store.HostnameConfig) (*HostnameStatus, error)
 	ConfigureHostname(cfg store.HostnameConfig, sites []store.Site) error

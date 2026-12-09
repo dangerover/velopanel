@@ -530,9 +530,11 @@ func (d *LinuxDriver) SwitchWebEngine(engine string, sites []store.Site) error {
 		if !d.isLiteSpeedInstalled() {
 			return errors.New("Once LiteSpeed Enterprise kurulumunu tamamlayin")
 		}
+		_ = d.ensureDefaultVHostAssets()
 		if err := d.configureLiteSpeedIntegration(); err != nil {
 			return err
 		}
+		_ = os.WriteFile(lswsMasterConf, []byte(RenderLiteSpeedMasterConfig(lswsSitesDir)), 0644)
 		for i := range sites {
 			if err := d.writeLiteSpeedVHost(&sites[i], false); err != nil {
 				return err
@@ -569,6 +571,12 @@ func (d *LinuxDriver) SwitchWebEngine(engine string, sites []store.Site) error {
 		return nil
 
 	case "nginx":
+		_ = d.ensureDefaultVHostAssets()
+		_ = os.WriteFile(defaultNginxAvailPath, []byte(RenderNginxDefaultVHost()), 0644)
+		if _, err := os.Lstat(defaultNginxEnabPath); os.IsNotExist(err) {
+			_ = os.Symlink(defaultNginxAvailPath, defaultNginxEnabPath)
+		}
+		_ = os.Remove("/etc/nginx/sites-enabled/default")
 		for i := range sites {
 			cfg := RenderNginxConfig(&sites[i])
 			_ = os.WriteFile(d.nginxAvailPath(sites[i].Domain), []byte(cfg), 0644)
