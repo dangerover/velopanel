@@ -130,6 +130,7 @@ func (d *LinuxDriver) ConfigureHostname(cfg store.HostnameConfig, sites []store.
 	}
 
 	d.SetHostnameConfig(cfg)
+	_ = d.ensureDefaultVHostAssets()
 	return d.syncHostnameWebConfigs(cfg, sites, true)
 }
 
@@ -230,6 +231,7 @@ func (d *LinuxDriver) IssueHostnameSSL(cfg *store.HostnameConfig, sites []store.
 	}
 
 	d.SetHostnameConfig(*cfg)
+	_ = d.ensureDefaultVHostAssets()
 	if err := d.syncHostnameWebConfigs(*cfg, sites, true); err != nil {
 		return nil, err
 	}
@@ -287,6 +289,7 @@ func (d *LinuxDriver) RemoveHostnameSSL(cfg *store.HostnameConfig, sites []store
 	cfg.SSLIssuer = ""
 	cfg.SSLExpiresAt = ""
 	d.SetHostnameConfig(*cfg)
+	_ = d.ensureDefaultVHostAssets()
 	return d.syncHostnameWebConfigs(*cfg, sites, true)
 }
 
