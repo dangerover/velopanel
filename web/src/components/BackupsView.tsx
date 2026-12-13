@@ -16,10 +16,22 @@ import {
   Server,
   Globe,
   X,
+  CloudUpload,
+  PlugZap,
+  CheckCircle2,
+  KeyRound,
+  Terminal,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
-import type { BackupRecord, BackupScheduleConfig, BackupStorageStats, Site } from '../types'
+import type {
+  BackupRecord,
+  BackupScheduleConfig,
+  BackupStorageStats,
+  RemoteSSHBackupConfig,
+  RemoteSSHTestResult,
+  Site,
+} from '../types'
 
 interface Props {
   isAdmin?: boolean
@@ -40,6 +52,37 @@ function fmtSize(bytes: number) {
   return `${v.toFixed(i === 0 ? 0 : 2)} ${units[i]}`
 }
 
+function defaultWeekdaysForCount(count: number): number[] {
+  switch (count) {
+    case 1:
+      return [0] // Sun
+    case 2:
+      return [1, 4] // Mon, Thu
+    case 3:
+      return [1, 3, 5] // Mon, Wed, Fri
+    case 4:
+      return [0, 1, 3, 5] // Sun, Mon, Wed, Fri
+    case 5:
+      return [1, 2, 3, 4, 5] // Mon-Fri
+    case 6:
+      return [1, 2, 3, 4, 5, 6] // Mon-Sat
+    default:
+      return [0, 1, 2, 3, 4, 5, 6] // Daily
+  }
+}
+
+const DEFAULT_REMOTE_SSH: RemoteSSHBackupConfig = {
+  enabled: false,
+  host: '',
+  port: 22,
+  username: 'root',
+  auth_type: 'password',
+  remote_dir: '/var/backups/velopanel-remote',
+  prune_previous: true,
+  remote_keep: 1,
+  delete_local: false,
+}
+
 export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Props) {
   const { tx } = useI18n()
   const [backups, setBackups] = useState<BackupRecord[]>([])
@@ -55,12 +98,17 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
   const [selectedSite, setSelectedSite] = useState(siteId || '')
   const [incFiles, setIncFiles] = useState(true)
   const [incDB, setIncDB] = useState(true)
+  const [uploadRemoteNow, setUploadRemoteNow] = useState(false)
   const [note, setNote] = useState('')
   const [creating, setCreating] = useState(false)
 
-  // Schedule form
+  // Schedule & Remote SSH state
+  const [remotePassword, setRemotePassword] = useState('')
+  const [remoteKey, setRemoteKey] = useState('')
   const [savingSched, setSavingSched] = useState(false)
   const [runningSched, setRunningSched] = useState(false)
+  const [testingSSH, setTestingSSH] = useState(false)
+  const [sshTestRes, setSshTestRes] = useState<RemoteSSHTestResult | null>(null)
 
   // Restore modal
   const [restoreTarget, setRestoreTarget] = useState<BackupRecord | null>(null)
@@ -69,13 +117,36 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
   const [restoring, setRestoring] = useState(false)
   const [restoreLog, setRestoreLog] = useState('')
 
+  const WEEKDAYS = [
+    { id: 1, label: tx('Pzt', 'Mon') },
+    { id: 2, label: tx('Sal', 'Tue') },
+    { id: 3, label: tx('Çar', 'Wed') },
+    { id: 4, label: tx('Per', 'Thu') },
+    { id: 5, label: tx('Cum', 'Fri') },
+    { id: 6, label: tx('Cmt', 'Sat') },
+    { id: 0, label: tx('Paz', 'Sun') },
+  ]
+
   const load = async (silent = false) => {
     if (!silent) setLoading(true)
     try {
       const res = await api.listBackups(siteId)
       setBackups(res.backups || [])
       setStorage(res.storage || null)
-      if (res.schedule) setSchedule(res.schedule)
+      if (res.schedule) {
+        const s = res.schedule
+        const bpw = s.backups_per_week && s.backups_per_week >= 1 && s.backups_per_week <= 7
+          ? s.backups_per_week
+          : s.frequency === 'weekly'
+            ? 1
+            : 7
+        setSchedule({
+          ...s,
+          backups_per_week: bpw,
+          weekdays: s.weekdays && s.weekdays.length > 0 ? s.weekdays : defaultWeekdaysForCount(bpw),
+          remote_ssh: { ...DEFAULT_REMOTE_SSH, ...(s.remote_ssh || {}) },
+        })
+      }
       setSchedRunning(!!res.scheduler_running)
       setNextRunAt(res.next_run_at || '')
       if (isAdmin) {
@@ -112,13 +183,31 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
         include_files: incFiles,
         include_db: incDB,
         note: note.trim(),
+        upload_remote: isAdmin && uploadRemoteNow && Boolean(schedule?.remote_ssh?.enabled),
       })
-      notify(
-        tx(
-          `Yedek oluşturuldu: ${res.backup.filename} (${fmtSize(res.backup.size_bytes)})`,
-          `Backup created: ${res.backup.filename} (${fmtSize(res.backup.size_bytes)})`,
-        ),
-      )
+      if (res.remote_error) {
+        notify(
+          tx(
+            `Yedek oluşturuldu (${res.backup.filename}), ancak uzak SSH yüklemesi başarısız: ${res.remote_error}`,
+            `Backup created (${res.backup.filename}), but remote SSH upload failed: ${res.remote_error}`,
+          ),
+          'err',
+        )
+      } else if (res.remote_result) {
+        notify(
+          tx(
+            `Yedek oluşturuldu ve uzak SSH sunucusuna aktarıldı (${res.remote_result.message})`,
+            `Backup created & uploaded to remote SSH (${res.remote_result.message})`,
+          ),
+        )
+      } else {
+        notify(
+          tx(
+            `Yedek oluşturuldu: ${res.backup.filename} (${fmtSize(res.backup.size_bytes)})`,
+            `Backup created: ${res.backup.filename} (${fmtSize(res.backup.size_bytes)})`,
+          ),
+        )
+      }
       setNote('')
       load(true)
     } catch (e: any) {
@@ -161,19 +250,93 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
     }
   }
 
+  const updateRemote = (patch: Partial<RemoteSSHBackupConfig>) => {
+    if (!schedule) return
+    setSchedule({
+      ...schedule,
+      remote_ssh: { ...schedule.remote_ssh, ...patch },
+    })
+  }
+
+  const onBackupsPerWeekChange = (count: number) => {
+    if (!schedule) return
+    setSchedule({
+      ...schedule,
+      backups_per_week: count,
+      frequency: count === 7 ? 'daily' : 'weekly',
+      weekdays: defaultWeekdaysForCount(count),
+    })
+  }
+
+  const toggleWeekday = (dayId: number) => {
+    if (!schedule) return
+    const cur = schedule.weekdays || []
+    let next: number[]
+    if (cur.includes(dayId)) {
+      if (cur.length <= 1) return // Keep at least 1 day selected
+      next = cur.filter((d) => d !== dayId)
+    } else {
+      next = [...cur, dayId]
+    }
+    setSchedule({
+      ...schedule,
+      weekdays: next,
+      backups_per_week: next.length,
+      frequency: next.length === 7 ? 'daily' : 'weekly',
+    })
+  }
+
   const saveSchedule = async (e: React.FormEvent) => {
     e.preventDefault()
     if (!schedule) return
     setSavingSched(true)
     try {
-      const res = await api.updateBackupSchedule(schedule)
+      const payload: BackupScheduleConfig = {
+        ...schedule,
+        remote_ssh: {
+          ...schedule.remote_ssh,
+          password: remotePassword || undefined,
+          private_key: remoteKey.trim() || undefined,
+        },
+      }
+      const res = await api.updateBackupSchedule(payload)
       setSchedule(res.schedule)
       setNextRunAt(res.next_run_at || '')
-      notify(tx('Otomatik yedekleme zamanlaması kaydedildi', 'Automated backup schedule saved'))
+      setRemotePassword('')
+      setRemoteKey('')
+      notify(tx('Yedekleme zamanlaması ve uzak SSH ayarları kaydedildi', 'Backup schedule and remote SSH settings saved'))
     } catch (e: any) {
       notify(e.message, 'err')
     } finally {
       setSavingSched(false)
+    }
+  }
+
+  const testRemoteSSH = async () => {
+    if (!schedule) return
+    setTestingSSH(true)
+    setSshTestRes(null)
+    try {
+      const res = await api.testRemoteSSHBackup({
+        host: schedule.remote_ssh.host,
+        port: schedule.remote_ssh.port || 22,
+        username: schedule.remote_ssh.username,
+        auth_type: schedule.remote_ssh.auth_type || 'password',
+        password: remotePassword || undefined,
+        private_key: remoteKey.trim() || undefined,
+        remote_dir: schedule.remote_ssh.remote_dir,
+      })
+      setSshTestRes(res.result)
+      notify(
+        tx(
+          `SSH bağlantısı başarılı! (${res.result.hostname} • Boş disk: ${res.result.disk_free})`,
+          `SSH connection verified! (${res.result.hostname} • Free disk: ${res.result.disk_free})`,
+        ),
+      )
+    } catch (e: any) {
+      notify(e.message, 'err')
+    } finally {
+      setTestingSSH(false)
     }
   }
 
@@ -208,8 +371,8 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
           </h1>
           <p className="text-sm text-slate-400 mt-1">
             {tx(
-              'Site dosyaları, MariaDB veritabanları ve yapılandırmalar için tek tıkla .tar.gz yedekleme, indirme, geri yükleme ve otomatik zamanlama',
-              'One-click .tar.gz backups for site files, MariaDB databases & configs, plus instant download, restore, and retention scheduling',
+              'Site dosyaları, MariaDB veritabanları, haftalık zamanlama ve uzak SSH sunucusuna otomatik yedekleme + eski yedek temizleme',
+              'One-click .tar.gz backups, configurable backups per week, and automated off-site SSH upload with previous-backup pruning',
             )}
           </p>
         </div>
@@ -226,7 +389,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-4">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>{tx('Toplam Yedek Arşivi', 'Total Backup Archives')}</span>
+            <span>{tx('Yerel Yedek Arşivleri', 'Local Backup Archives')}</span>
             <Archive className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="text-2xl font-bold text-white mt-2">{backups.length}</div>
@@ -246,28 +409,33 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
 
         <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-4">
           <div className="flex items-center justify-between text-xs text-slate-400">
-            <span>{tx('Otomatik Zamanlama', 'Automated Schedule')}</span>
+            <span>{tx('Otomatik Zamanlama & Uzak SSH', 'Automated Schedule & Remote SSH')}</span>
             <Clock className="w-4 h-4 text-amber-400" />
           </div>
-          <div className="text-lg font-bold text-white mt-2">
+          <div className="text-lg font-bold text-white mt-2 flex items-center gap-2 flex-wrap">
             {isAdmin && schedule
               ? schedule.enabled
-                ? `${schedule.frequency === 'weekly' ? tx('Haftalık', 'Weekly') : tx('Günlük', 'Daily')} ${String(schedule.hour).padStart(2, '0')}:${String(schedule.minute).padStart(2, '0')}`
+                ? `${schedule.backups_per_week === 7 ? tx('Her Gün (7x/hf)', 'Daily (7x/wk)') : tx(`Haftada ${schedule.backups_per_week}x`, `${schedule.backups_per_week}x / week`)} • ${String(schedule.hour).padStart(2, '0')}:${String(schedule.minute).padStart(2, '0')}`
                 : tx('Devre Dışı', 'Disabled')
               : tx('Yönetici Kontrolünde', 'Managed by Admin')}
+            {isAdmin && schedule?.remote_ssh?.enabled && (
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 font-semibold">
+                SSH ✓
+              </span>
+            )}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
             {nextRunAt
               ? `${tx('Sonraki', 'Next')}: ${nextRunAt}`
               : schedule
-                ? `${tx('Saklama Limiti', 'Retention')}: ${schedule.retention}`
+                ? `${tx('Yerel Saklama', 'Local Keep')}: ${schedule.retention}`
                 : tx('İsteğe bağlı manuel yedek alabilirsiniz', 'Create on-demand backups anytime')}
           </div>
         </div>
       </div>
 
-      {/* Create Backup + Schedule Grid */}
-      <div className={`grid grid-cols-1 ${isAdmin ? 'lg:grid-cols-2' : ''} gap-5`}>
+      {/* Create Manual Backup + Schedule & Remote SSH */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Create Manual Backup */}
         <form onSubmit={createBackup} className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-4">
           <h2 className="text-sm font-bold text-white flex items-center gap-2">
@@ -287,9 +455,9 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                 }`}
               >
                 <div className="text-xs font-semibold flex items-center gap-1.5">
-                  <Globe className="w-3.5 h-3.5" /> {tx('Site Yedeği', 'Single Site Backup')}
+                  <Globe className="w-3.5 h-3.5" /> {tx('Site Yedeği', 'Single Site')}
                 </div>
-                <div className="text-[10px] opacity-75 mt-0.5">{tx('Dosyalar + DB + VHost', 'Files + DB + VHost')}</div>
+                <div className="text-[10px] opacity-75 mt-0.5">{tx('Dosyalar + DB', 'Files + DB')}</div>
               </button>
               <button
                 type="button"
@@ -301,9 +469,9 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                 }`}
               >
                 <div className="text-xs font-semibold flex items-center gap-1.5">
-                  <Server className="w-3.5 h-3.5" /> {tx('Tam Sunucu Yedeği', 'Full Server Backup')}
+                  <Server className="w-3.5 h-3.5" /> {tx('Tam Sunucu', 'Full Server')}
                 </div>
-                <div className="text-[10px] opacity-75 mt-0.5">{tx('Tüm Siteler + DB + DNS + Panel', 'All Sites + DBs + DNS + Panel')}</div>
+                <div className="text-[10px] opacity-75 mt-0.5">{tx('Tüm Siteler + DB', 'All Sites + DBs')}</div>
               </button>
             </div>
           )}
@@ -327,8 +495,8 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
           )}
 
           {scope === 'site' && (
-            <div className="flex flex-wrap gap-4 text-xs text-slate-300">
-              <label className="inline-flex items-center gap-2 cursor-pointer">
+            <div className="space-y-2 text-xs text-slate-300">
+              <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={incFiles}
@@ -337,7 +505,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                 />
                 {tx('Site Dosyalarını Dahil Et', 'Include Site Files')}
               </label>
-              <label className="inline-flex items-center gap-2 cursor-pointer">
+              <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
                   checked={incDB}
@@ -347,6 +515,21 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                 {tx('Bağlı MySQL Veritabanlarını Dahil Et', 'Include Linked MySQL DBs')}
               </label>
             </div>
+          )}
+
+          {isAdmin && schedule?.remote_ssh?.enabled && schedule.remote_ssh.host && (
+            <label className="flex items-center gap-2 text-xs text-cyan-200 cursor-pointer p-2.5 rounded-xl bg-cyan-500/10 border border-cyan-500/25">
+              <input
+                type="checkbox"
+                checked={uploadRemoteNow}
+                onChange={(e) => setUploadRemoteNow(e.target.checked)}
+                className="rounded border-slate-600 bg-[#090d16] text-cyan-500"
+              />
+              {tx(
+                `Uzak SSH sunucusuna da aktar (${schedule.remote_ssh.host})`,
+                `Also upload to Remote SSH (${schedule.remote_ssh.host})`,
+              )}
+            </label>
           )}
 
           <div>
@@ -370,35 +553,44 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
           </button>
         </form>
 
-        {/* Automated Backup Schedule (Admin only) */}
+        {/* Automated Backup Schedule & Remote SSH Off-Site Settings (Admin only) */}
         {isAdmin && schedule && (
-          <form onSubmit={saveSchedule} className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-4">
-            <div className="flex items-center justify-between">
+          <form onSubmit={saveSchedule} className="lg:col-span-2 bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-5">
+            {/* Schedule Header */}
+            <div className="flex items-center justify-between flex-wrap gap-2">
               <h2 className="text-sm font-bold text-white flex items-center gap-2">
                 <Clock className="w-4 h-4 text-amber-400" />
-                {tx('Otomatik Yedekleme & Saklama Politikası', 'Automated Schedule & Retention')}
+                {tx('Otomatik Yedekleme Zamanlaması & Uzak SSH', 'Automated Schedule & Remote SSH Backup')}
               </h2>
-              <label className="inline-flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+              <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-200 cursor-pointer px-3 py-1 rounded-lg bg-[#090d16] border border-[#1e2b45]">
                 <input
                   type="checkbox"
                   checked={schedule.enabled}
                   onChange={(e) => setSchedule({ ...schedule, enabled: e.target.checked })}
                   className="rounded border-slate-600 bg-[#090d16] text-emerald-500"
                 />
-                {schedule.enabled ? tx('Aktif', 'Enabled') : tx('Kapalı', 'Disabled')}
+                {schedule.enabled ? tx('Zamanlayıcı Aktif', 'Scheduler Enabled') : tx('Zamanlayıcı Kapalı', 'Scheduler Disabled')}
               </label>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {/* Weekly Count, Scope, Time, Local Retention */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">{tx('Sıklık', 'Frequency')}</label>
+                <label className="block text-[11px] text-slate-400 mb-1">
+                  {tx('Haftada Kaç Yedek', 'Backups Per Week')}
+                </label>
                 <select
-                  value={schedule.frequency}
-                  onChange={(e) => setSchedule({ ...schedule, frequency: e.target.value as 'daily' | 'weekly' })}
+                  value={schedule.backups_per_week}
+                  onChange={(e) => onBackupsPerWeekChange(Number(e.target.value))}
                   className="w-full px-2.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs text-white"
                 >
-                  <option value="daily">{tx('Günlük', 'Daily')}</option>
-                  <option value="weekly">{tx('Haftalık (Pazar)', 'Weekly (Sun)')}</option>
+                  <option value={1}>{tx('Haftada 1 kez', '1× / week')}</option>
+                  <option value={2}>{tx('Haftada 2 kez', '2× / week')}</option>
+                  <option value={3}>{tx('Haftada 3 kez', '3× / week')}</option>
+                  <option value={4}>{tx('Haftada 4 kez', '4× / week')}</option>
+                  <option value={5}>{tx('Haftada 5 kez', '5× / week')}</option>
+                  <option value={6}>{tx('Haftada 6 kez', '6× / week')}</option>
+                  <option value={7}>{tx('Haftada 7 kez (Her Gün)', '7× / week (Daily)')}</option>
                 </select>
               </div>
               <div>
@@ -434,7 +626,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                 </div>
               </div>
               <div>
-                <label className="block text-[11px] text-slate-400 mb-1">{tx('Saklama (Adet)', 'Retention (Keep)')}</label>
+                <label className="block text-[11px] text-slate-400 mb-1">{tx('Yerel Saklama (Adet)', 'Local Keep')}</label>
                 <input
                   type="number"
                   min={1}
@@ -446,9 +638,249 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
               </div>
             </div>
 
+            {/* Interactive Weekday Pills */}
+            <div className="space-y-1.5">
+              <div className="text-[11px] text-slate-400 flex items-center justify-between">
+                <span>{tx('Yedekleme Günleri (İsteğe bağlı özelleştirin)', 'Backup Days (Click to customize)')}</span>
+                <span className="font-mono text-emerald-300">
+                  {tx(`Haftada ${schedule.weekdays.length} gün`, `${schedule.weekdays.length} day(s) / week`)}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEKDAYS.map((d) => {
+                  const active = schedule.weekdays.includes(d.id)
+                  return (
+                    <button
+                      key={d.id}
+                      type="button"
+                      onClick={() => toggleWeekday(d.id)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition ${
+                        active
+                          ? 'bg-emerald-500/20 border-emerald-500/50 text-emerald-300'
+                          : 'bg-[#090d16] border-[#1e2b45] text-slate-500 hover:text-slate-300'
+                      }`}
+                    >
+                      {d.label}
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+
+            {/* Remote SSH Off-Site Backup Section */}
+            <div className="p-4 rounded-2xl bg-[#090d16] border border-cyan-500/25 space-y-4">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div>
+                  <h3 className="text-xs font-bold text-cyan-300 flex items-center gap-1.5">
+                    <CloudUpload className="w-4 h-4" />
+                    {tx('Uzak Sunucu SSH Yedekleme (Off-Site)', 'Remote Server SSH Backup (Off-Site)')}
+                  </h3>
+                  <p className="text-[11px] text-slate-400 mt-0.5">
+                    {tx(
+                      'Yedek oluşturulduktan sonra uzak sunucuya SSH ile aktarılır ve aktarım doğrulanınca uzak sunucudaki önceki yedek otomatik temizlenir.',
+                      'Uploads each backup over SSH to a remote server and prunes previous remote backup(s) only after verifying the new upload completed.',
+                    )}
+                  </p>
+                </div>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-white cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={schedule.remote_ssh.enabled}
+                    onChange={(e) => updateRemote({ enabled: e.target.checked })}
+                    className="rounded border-slate-600 bg-[#0f1623] text-cyan-500"
+                  />
+                  {schedule.remote_ssh.enabled ? tx('Uzak SSH Aktif', 'Remote SSH On') : tx('Kapalı', 'Off')}
+                </label>
+              </div>
+
+              {schedule.remote_ssh.enabled && (
+                <div className="space-y-3.5 pt-1">
+                  <div className="grid grid-cols-1 sm:grid-cols-4 gap-2.5">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] text-slate-400 mb-1">{tx('Uzak Sunucu IP / Hostname', 'Remote Host / IP')}</label>
+                      <input
+                        type="text"
+                        required
+                        value={schedule.remote_ssh.host}
+                        onChange={(e) => updateRemote({ host: e.target.value })}
+                        placeholder="192.168.1.50 veya backup.domain.com"
+                        className="w-full px-3 py-2 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">SSH Port</label>
+                      <input
+                        type="number"
+                        min={1}
+                        max={65535}
+                        value={schedule.remote_ssh.port}
+                        onChange={(e) => updateRemote({ port: Number(e.target.value) })}
+                        className="w-full px-3 py-2 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">{tx('SSH Kullanıcısı', 'SSH Username')}</label>
+                      <input
+                        type="text"
+                        required
+                        value={schedule.remote_ssh.username}
+                        onChange={(e) => updateRemote({ username: e.target.value })}
+                        placeholder="root"
+                        className="w-full px-3 py-2 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">{tx('Kimlik Doğrulama', 'Authentication')}</label>
+                      <select
+                        value={schedule.remote_ssh.auth_type}
+                        onChange={(e) => updateRemote({ auth_type: e.target.value as 'password' | 'key' })}
+                        className="w-full px-3 py-2 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-xs text-white"
+                      >
+                        <option value="password">{tx('SSH Şifresi', 'SSH Password')}</option>
+                        <option value="key">{tx('SSH Private Key', 'SSH Private Key')}</option>
+                      </select>
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] text-slate-400 mb-1">{tx('Uzak Hedef Dizin', 'Remote Backup Directory')}</label>
+                      <input
+                        type="text"
+                        required
+                        value={schedule.remote_ssh.remote_dir}
+                        onChange={(e) => updateRemote({ remote_dir: e.target.value })}
+                        placeholder="/var/backups/velopanel-remote"
+                        className="w-full px-3 py-2 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                      />
+                    </div>
+                  </div>
+
+                  {schedule.remote_ssh.auth_type === 'password' ? (
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1 flex items-center gap-1.5">
+                        <KeyRound className="w-3 h-3 text-amber-400" />
+                        {tx('SSH Şifresi', 'SSH Password')}
+                        {schedule.remote_ssh.has_password && (
+                          <span className="text-[10px] text-emerald-400 font-medium">
+                            ({tx('Kayıtlı — değiştirmek istemiyorsanız boş bırakın', 'Saved — leave blank to keep')})
+                          </span>
+                        )}
+                      </label>
+                      <input
+                        type="password"
+                        value={remotePassword}
+                        onChange={(e) => setRemotePassword(e.target.value)}
+                        placeholder={schedule.remote_ssh.has_password ? '••••••••••••' : tx('Uzak sunucu SSH şifresi', 'Remote server SSH password')}
+                        className="w-full px-3 py-2 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                      />
+                    </div>
+                  ) : (
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1 flex items-center gap-1.5">
+                        <KeyRound className="w-3 h-3 text-amber-400" />
+                        {tx('SSH Private Key (OpenSSH / PEM)', 'SSH Private Key (OpenSSH / PEM)')}
+                        {schedule.remote_ssh.has_private_key && (
+                          <span className="text-[10px] text-emerald-400 font-medium">
+                            ({tx('Kayıtlı — değiştirmek istemiyorsanız boş bırakın', 'Saved — leave blank to keep')})
+                          </span>
+                        )}
+                      </label>
+                      <textarea
+                        rows={3}
+                        value={remoteKey}
+                        onChange={(e) => setRemoteKey(e.target.value)}
+                        placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;..."
+                        className="w-full px-3 py-2 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-[11px] font-mono text-white"
+                      />
+                    </div>
+                  )}
+
+                  {/* Remote Pruning & Local Cleanup Options */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-center pt-1">
+                    <label className="sm:col-span-2 flex items-start gap-2 text-xs text-slate-200 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={schedule.remote_ssh.prune_previous}
+                        onChange={(e) => updateRemote({ prune_previous: e.target.checked })}
+                        className="mt-0.5 rounded border-slate-600 bg-[#0f1623] text-emerald-500"
+                      />
+                      <span>
+                        {tx(
+                          'Yeni yedek uzak sunucuya başarıyla aktarıldığında önceki yedeği temizle',
+                          'Clean up previous remote backup(s) after new upload succeeds',
+                        )}
+                      </span>
+                    </label>
+                    {schedule.remote_ssh.prune_previous && (
+                      <div>
+                        <label className="block text-[10px] text-slate-400 mb-1">
+                          {tx('Uzakta Tutulacak Adet', 'Remote Keep Count')}
+                        </label>
+                        <input
+                          type="number"
+                          min={1}
+                          max={30}
+                          value={schedule.remote_ssh.remote_keep}
+                          onChange={(e) => updateRemote({ remote_keep: Number(e.target.value) })}
+                          className="w-full px-2.5 py-1.5 bg-[#0f1623] border border-[#1e2b45] rounded-lg text-xs font-mono text-white"
+                        />
+                      </div>
+                    )}
+                  </div>
+
+                  <label className="flex items-center gap-2 text-xs text-slate-300 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={schedule.remote_ssh.delete_local}
+                      onChange={(e) => updateRemote({ delete_local: e.target.checked })}
+                      className="rounded border-slate-600 bg-[#0f1623] text-amber-500"
+                    />
+                    {tx(
+                      'Uzak sunucuya yükleme doğrulandıktan sonra bu sunucudaki yerel kopyayı sil (disk tasarrufu)',
+                      'Delete local archive after verified remote upload (saves local disk)',
+                    )}
+                  </label>
+
+                  {/* Test SSH Connection Button + Result */}
+                  <div className="flex flex-wrap items-center gap-3 pt-1">
+                    <button
+                      type="button"
+                      onClick={testRemoteSSH}
+                      disabled={testingSSH || !schedule.remote_ssh.host}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-xs font-semibold disabled:opacity-50"
+                    >
+                      <PlugZap className={`w-3.5 h-3.5 ${testingSSH ? 'animate-pulse' : ''}`} />
+                      {testingSSH ? tx('Bağlantı Test Ediliyor...', 'Testing SSH...') : tx('SSH Bağlantısını Test Et', 'Test SSH Connection')}
+                    </button>
+                    {sshTestRes && (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-300 font-mono">
+                        <CheckCircle2 className="w-3.5 h-3.5" />
+                        {sshTestRes.hostname} • {sshTestRes.remote_dir} • {tx('Boş', 'Free')}: {sshTestRes.disk_free} ({sshTestRes.existing_files} {tx('arşiv', 'archives')})
+                      </span>
+                    )}
+                  </div>
+
+                  {schedule.remote_ssh.last_sync_at && (
+                    <div className="text-[11px] font-mono text-slate-400 bg-[#0f1623] border border-[#1a253b] rounded-lg px-3 py-2">
+                      {tx('Son Uzak SSH Aktarımı', 'Last Remote Sync')}: {schedule.remote_ssh.last_sync_at} ({schedule.remote_ssh.last_sync_status}) — {schedule.remote_ssh.last_sync_message}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
             {schedule.last_run_at && (
-              <div className="text-[11px] text-slate-400 bg-[#090d16] border border-[#1a253b] rounded-xl px-3 py-2 font-mono">
-                {tx('Son Çalışma', 'Last Run')}: {schedule.last_run_at} ({schedule.last_status})
+              <div className="space-y-1.5">
+                <div className="text-[11px] text-slate-400 flex items-center gap-1.5 font-mono">
+                  <Terminal className="w-3.5 h-3.5 text-emerald-400" />
+                  {tx('Son Çalışma', 'Last Run')}: {schedule.last_run_at} ({schedule.last_status})
+                </div>
+                {schedule.last_log && (
+                  <pre className="text-[11px] font-mono text-slate-300 bg-[#070a12] border border-[#1a253b] rounded-xl p-3 max-h-32 overflow-auto whitespace-pre-wrap">
+                    {schedule.last_log}
+                  </pre>
+                )}
               </div>
             )}
 
@@ -456,16 +888,16 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
               <button
                 type="submit"
                 disabled={savingSched}
-                className="flex-1 py-2 px-3 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5"
+                className="flex-1 py-2.5 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5"
               >
                 <Save className="w-3.5 h-3.5" />
-                {savingSched ? tx('Kaydediliyor...', 'Saving...') : tx('Zamanlamayı Kaydet', 'Save Schedule')}
+                {savingSched ? tx('Kaydediliyor...', 'Saving...') : tx('Ayarları Kaydet', 'Save Backup Settings')}
               </button>
               <button
                 type="button"
                 onClick={triggerScheduledNow}
                 disabled={runningSched || schedRunning}
-                className="py-2 px-3.5 rounded-xl bg-[#131c2e] hover:bg-[#1a253b] text-slate-200 border border-[#1e2b45] text-xs font-medium inline-flex items-center gap-1.5"
+                className="py-2.5 px-4 rounded-xl bg-[#131c2e] hover:bg-[#1a253b] text-slate-200 border border-[#1e2b45] text-xs font-medium inline-flex items-center gap-1.5"
               >
                 <Play className="w-3.5 h-3.5 text-emerald-400" />
                 {schedRunning ? tx('Çalışıyor...', 'Running...') : tx('Şimdi Çalıştır', 'Run Now')}

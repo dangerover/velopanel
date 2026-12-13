@@ -1,0 +1,278 @@
+package driver
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"net"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/ssh"
+
+	"velopanel/internal/store"
+)
+
+var (
+	sshHostRe   = regexp.MustCompile(`^[a-zA-Z0-9._:\-]+$`)
+	sshUserRe   = regexp.MustCompile(`^[a-zA-Z0-9._\-]{1,64}$`)
+	remoteDirRe = regexp.MustCompile(`^[a-zA-Z0-9._/\-]{1,255}$`)
+	prefixRe    = regexp.MustCompile(`^[a-zA-Z0-9._\-]{1,128}$`)
+)
+
+func shellQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
+func validateRemoteSSHConfig(cfg store.RemoteSSHBackupConfig) (host string, port int, user, remoteDir string, err error) {
+	host = strings.TrimSpace(cfg.Host)
+	if host == "" || !sshHostRe.MatchString(host) {
+		return "", 0, "", "", errors.New("invalid remote SSH host")
+	}
+	port = cfg.Port
+	if port <= 0 {
+		port = 22
+	}
+	if port < 1 || port > 65535 {
+		return "", 0, "", "", errors.New("invalid remote SSH port (1-65535)")
+	}
+	user = strings.TrimSpace(cfg.Username)
+	if user == "" || !sshUserRe.MatchString(user) {
+		return "", 0, "", "", errors.New("invalid remote SSH username")
+	}
+	remoteDir = strings.TrimSpace(cfg.RemoteDir)
+	if remoteDir == "" {
+		remoteDir = "/var/backups/velopanel-remote"
+	}
+	remoteDir = path.Clean(strings.ReplaceAll(remoteDir, "\\", "/"))
+	if !remoteDirRe.MatchString(remoteDir) || strings.Contains(remoteDir, "..") || remoteDir == "/" {
+		return "", 0, "", "", errors.New("invalid remote directory path (must be a non-root clean path)")
+	}
+	return host, port, user, remoteDir, nil
+}
+
+func dialRemoteSSH(cfg store.RemoteSSHBackupConfig) (*ssh.Client, string, error) {
+	host, port, user, remoteDir, err := validateRemoteSSHConfig(cfg)
+	if err != nil {
+		return nil, "", err
+	}
+
+	var authMethods []ssh.AuthMethod
+	authType := strings.ToLower(strings.TrimSpace(cfg.AuthType))
+	if authType == "key" || (authType == "" && strings.TrimSpace(cfg.PrivateKey) != "") {
+		keyData := strings.TrimSpace(cfg.PrivateKey)
+		if keyData == "" {
+			return nil, "", errors.New("SSH private key is required for key authentication")
+		}
+		var signer ssh.Signer
+		if strings.TrimSpace(cfg.Password) != "" {
+			signer, err = ssh.ParsePrivateKeyWithPassphrase([]byte(keyData), []byte(cfg.Password))
+		} else {
+			signer, err = ssh.ParsePrivateKey([]byte(keyData))
+		}
+		if err != nil {
+			return nil, "", fmt.Errorf("failed to parse SSH private key: %w", err)
+		}
+		authMethods = append(authMethods, ssh.PublicKeys(signer))
+	} else {
+		pass := cfg.Password
+		if pass == "" {
+			return nil, "", errors.New("SSH password is required for password authentication")
+		}
+		authMethods = append(authMethods,
+			ssh.Password(pass),
+			ssh.KeyboardInteractive(func(u, instruction string, questions []string, echos []bool) ([]string, error) {
+				ans := make([]string, len(questions))
+				for i := range questions {
+					ans[i] = pass
+				}
+				return ans, nil
+			}),
+		)
+	}
+
+	clientCfg := &ssh.ClientConfig{
+		User:            user,
+		Auth:            authMethods,
+		HostKeyCallback: ssh.InsecureIgnoreHostKey(),
+		Timeout:         15 * time.Second,
+	}
+
+	addr := net.JoinHostPort(host, strconv.Itoa(port))
+	client, err := ssh.Dial("tcp", addr, clientCfg)
+	if err != nil {
+		return nil, "", fmt.Errorf("SSH connection failed (%s): %w", addr, err)
+	}
+	return client, remoteDir, nil
+}
+
+func runSSHCommand(client *ssh.Client, cmd string) (string, error) {
+	sess, err := client.NewSession()
+	if err != nil {
+		return "", err
+	}
+	defer sess.Close()
+	var stdout, stderr bytes.Buffer
+	sess.Stdout = &stdout
+	sess.Stderr = &stderr
+	if err := sess.Run(cmd); err != nil {
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = strings.TrimSpace(stdout.String())
+		}
+		if msg != "" {
+			return stdout.String(), fmt.Errorf("%w: %s", err, msg)
+		}
+		return stdout.String(), err
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}
+
+func (d *LinuxDriver) TestRemoteSSHBackup(cfg store.RemoteSSHBackupConfig) (*RemoteSSHTestResult, error) {
+	client, remoteDir, err := dialRemoteSSH(cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+
+	qDir := shellQuote(remoteDir)
+	script := fmt.Sprintf(
+		`mkdir -p %s && chmod 700 %s 2>/dev/null || true; echo "HOST=$(hostname)"; echo "FREE=$(df -h %s | tail -n 1 | awk '{print $4}')"; echo "COUNT=$(ls -1 %s/*.tar.gz 2>/dev/null | wc -l)"`,
+		qDir, qDir, qDir, qDir,
+	)
+	out, err := runSSHCommand(client, script)
+	if err != nil {
+		return nil, fmt.Errorf("remote directory check failed: %w", err)
+	}
+
+	res := &RemoteSSHTestResult{
+		OK:        true,
+		RemoteDir: remoteDir,
+		Message:   "Remote SSH connection and target directory verified",
+	}
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "HOST=") {
+			res.Hostname = strings.TrimPrefix(line, "HOST=")
+		} else if strings.HasPrefix(line, "FREE=") {
+			res.DiskFree = strings.TrimPrefix(line, "FREE=")
+		} else if strings.HasPrefix(line, "COUNT=") {
+			res.ExistingFiles, _ = strconv.Atoi(strings.TrimSpace(strings.TrimPrefix(line, "COUNT=")))
+		}
+	}
+	return res, nil
+}
+
+func (d *LinuxDriver) UploadAndPruneRemoteSSHBackup(cfg store.RemoteSSHBackupConfig, localFilePath, targetPrefix string) (*RemoteSSHUploadResult, error) {
+	safeLocal, err := ResolveSafePath(BackupRootDir, filepath.Base(localFilePath))
+	if err != nil {
+		return nil, err
+	}
+	fi, err := os.Stat(safeLocal)
+	if err != nil {
+		return nil, fmt.Errorf("local backup file missing: %w", err)
+	}
+	filename := filepath.Base(safeLocal)
+	if !prefixRe.MatchString(targetPrefix) {
+		return nil, fmt.Errorf("invalid backup prefix: %q", targetPrefix)
+	}
+
+	client, remoteDir, err := dialRemoteSSH(cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+
+	qDir := shellQuote(remoteDir)
+	if _, err := runSSHCommand(client, fmt.Sprintf("mkdir -p %s && chmod 700 %s 2>/dev/null || true", qDir, qDir)); err != nil {
+		return nil, fmt.Errorf("failed to prepare remote directory: %w", err)
+	}
+
+	remoteFinal := path.Join(remoteDir, filename)
+	remoteTmp := remoteFinal + ".uploading"
+	qFinal := shellQuote(remoteFinal)
+	qTmp := shellQuote(remoteTmp)
+
+	// 1. Stream local backup atomically to remote temp file, then rename on completion
+	f, err := os.Open(safeLocal)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+
+	sess, err := client.NewSession()
+	if err != nil {
+		return nil, err
+	}
+	sess.Stdin = f
+	var stderr bytes.Buffer
+	sess.Stderr = &stderr
+	uploadCmd := fmt.Sprintf("cat > %s && chmod 600 %s && mv -f %s %s", qTmp, qTmp, qTmp, qFinal)
+	uploadErr := sess.Run(uploadCmd)
+	sess.Close()
+	if uploadErr != nil {
+		_, _ = runSSHCommand(client, fmt.Sprintf("rm -f %s", qTmp))
+		return nil, fmt.Errorf("remote SSH upload failed: %v (%s)", uploadErr, strings.TrimSpace(stderr.String()))
+	}
+
+	// 2. Verify exact byte count on remote server before touching any previous backup
+	sizeOut, err := runSSHCommand(client, fmt.Sprintf("stat -c '%%s' %s 2>/dev/null || wc -c < %s", qFinal, qFinal))
+	if err != nil {
+		return nil, fmt.Errorf("failed to verify uploaded remote file: %w", err)
+	}
+	remoteSize, _ := strconv.ParseInt(strings.TrimSpace(sizeOut), 10, 64)
+	if remoteSize != fi.Size() {
+		_, _ = runSSHCommand(client, fmt.Sprintf("rm -f %s", qFinal))
+		return nil, fmt.Errorf("remote upload size mismatch (local=%d bytes, remote=%d bytes); previous remote backups preserved", fi.Size(), remoteSize)
+	}
+
+	// 3. After verified completion, clean up previous backup(s) for this target on remote server
+	var pruned []string
+	if cfg.PrunePrevious {
+		keep := cfg.RemoteKeep
+		if keep < 1 {
+			keep = 1
+		}
+		// List all backups matching <targetPrefix>_*.tar.gz sorted newest-first
+		listCmd := fmt.Sprintf("cd %s && ls -1t -- %s_*.tar.gz 2>/dev/null || true", qDir, shellQuote(targetPrefix))
+		listOut, err := runSSHCommand(client, listCmd)
+		if err == nil && strings.TrimSpace(listOut) != "" {
+			var toDelete []string
+			otherKept := 0
+			maxOthers := keep - 1
+			for _, line := range strings.Split(listOut, "\n") {
+				name := strings.TrimSpace(line)
+				if name == "" || name == filename || strings.Contains(name, "/") || strings.Contains(name, "..") {
+					continue
+				}
+				if otherKept < maxOthers {
+					otherKept++
+					continue
+				}
+				toDelete = append(toDelete, name)
+			}
+			for _, oldName := range toDelete {
+				delPath := path.Join(remoteDir, oldName)
+				if _, err := runSSHCommand(client, fmt.Sprintf("rm -f %s", shellQuote(delPath))); err == nil {
+					pruned = append(pruned, oldName)
+				}
+			}
+		}
+	}
+
+	msg := fmt.Sprintf("Uploaded to %s:%s (%d bytes)", cfg.Host, remoteFinal, remoteSize)
+	if len(pruned) > 0 {
+		msg += fmt.Sprintf("; pruned %d previous remote backup(s): %s", len(pruned), strings.Join(pruned, ", "))
+	}
+	return &RemoteSSHUploadResult{
+		RemotePath:  remoteFinal,
+		SizeBytes:   remoteSize,
+		PrunedFiles: pruned,
+		Message:     msg,
+	}, nil
+}

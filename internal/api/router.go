@@ -162,7 +162,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/security/unban", s.requireAdmin(s.handleSecurityUnbanIP))
 	mux.HandleFunc("POST /api/security/harden", s.requireAdmin(s.handleSecurityHarden))
 
-	// Backup & Restore Manager (Site-scoped for customers, Full + Schedule for Admin)
+	// Backup & Restore Manager (Site-scoped for customers, Full + Schedule + Remote SSH for Admin)
 	mux.HandleFunc("GET /api/backups", s.requireAuth(s.handleListBackups))
 	mux.HandleFunc("POST /api/backups", s.requireAuth(s.handleCreateBackup))
 	mux.HandleFunc("GET /api/backups/{id}/download", s.requireAuth(s.handleDownloadBackup))
@@ -170,6 +170,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/backups/{id}", s.requireAuth(s.handleDeleteBackup))
 	mux.HandleFunc("PUT /api/backups/schedule", s.requireAdmin(s.handleUpdateBackupSchedule))
 	mux.HandleFunc("POST /api/backups/run-scheduled", s.requireAdmin(s.handleRunScheduledBackup))
+	mux.HandleFunc("POST /api/backups/remote/test", s.requireAdmin(s.handleTestRemoteSSHBackup))
 
 	// Serve ACME HTTP-01 challenges for the server hostname directly (works behind any reverse proxy: LSWS, OLS, Nginx)
 	mux.HandleFunc("GET /.well-known/acme-challenge/{token}", s.handleHostnameACMEChallenge)

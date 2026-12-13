@@ -1,10 +1,12 @@
 package driver
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -685,6 +687,29 @@ func (m *MockDriver) GetBackupStorageStats() (*BackupStorageStats, error) {
 		UsedBytes: 1024 * 1024 * 22,
 		FreeBytes: 1024 * 1024 * 1024 * 45,
 		FileCount: 2,
+	}, nil
+}
+
+func (m *MockDriver) TestRemoteSSHBackup(cfg store.RemoteSSHBackupConfig) (*RemoteSSHTestResult, error) {
+	if strings.TrimSpace(cfg.Host) == "" {
+		return nil, errors.New("remote SSH host is required")
+	}
+	return &RemoteSSHTestResult{
+		OK:            true,
+		Hostname:      cfg.Host,
+		RemoteDir:     cfg.RemoteDir,
+		DiskFree:      "120G free",
+		ExistingFiles: 1,
+		Message:       "Mock SSH connection verified",
+	}, nil
+}
+
+func (m *MockDriver) UploadAndPruneRemoteSSHBackup(cfg store.RemoteSSHBackupConfig, localFilePath, targetPrefix string) (*RemoteSSHUploadResult, error) {
+	return &RemoteSSHUploadResult{
+		RemotePath:  filepath.ToSlash(filepath.Join(cfg.RemoteDir, filepath.Base(localFilePath))),
+		SizeBytes:   1024 * 1024 * 4,
+		PrunedFiles: []string{targetPrefix + "_previous.tar.gz"},
+		Message:     "Mock remote upload + previous backup pruned",
 	}, nil
 }
 

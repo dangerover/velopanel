@@ -34,21 +34,49 @@ func (s *Scheduler) IsRunning() bool {
 	return s.running
 }
 
+func effectiveWeekdays(cfg store.BackupScheduleConfig) map[time.Weekday]bool {
+	days := make(map[time.Weekday]bool)
+	src := cfg.Weekdays
+	if len(src) == 0 {
+		count := cfg.BackupsPerWeek
+		if count < 1 || count > 7 {
+			if cfg.Frequency == "weekly" {
+				count = 1
+			} else {
+				count = 7
+			}
+		}
+		src = store.DefaultWeekdaysForCount(count)
+	}
+	for _, d := range src {
+		if d >= 0 && d <= 6 {
+			days[time.Weekday(d)] = true
+		}
+	}
+	if len(days) == 0 {
+		days[time.Sunday] = true
+	}
+	return days
+}
+
 func (s *Scheduler) NextRunAt() string {
 	cfg := s.store.GetBackupSchedule()
 	if !cfg.Enabled {
 		return ""
 	}
 	now := time.Now()
-	next := time.Date(now.Year(), now.Month(), now.Day(), cfg.Hour, cfg.Minute, 0, 0, now.Location())
-	if !next.After(now) {
-		if cfg.Frequency == "weekly" {
-			next = next.AddDate(0, 0, 7)
-		} else {
-			next = next.AddDate(0, 0, 1)
+	allowed := effectiveWeekdays(cfg)
+	for offset := 0; offset <= 7; offset++ {
+		day := now.AddDate(0, 0, offset)
+		if !allowed[day.Weekday()] {
+			continue
+		}
+		cand := time.Date(day.Year(), day.Month(), day.Day(), cfg.Hour, cfg.Minute, 0, 0, now.Location())
+		if cand.After(now) {
+			return cand.Format("2006-01-02 15:04 (Mon)")
 		}
 	}
-	return next.Format("2006-01-02 15:04")
+	return ""
 }
 
 func (s *Scheduler) Start(ctx context.Context) {
@@ -64,7 +92,8 @@ func (s *Scheduler) Start(ctx context.Context) {
 				if !cfg.Enabled {
 					continue
 				}
-				if cfg.Frequency == "weekly" && now.Weekday() != time.Sunday {
+				allowed := effectiveWeekdays(cfg)
+				if !allowed[now.Weekday()] {
 					continue
 				}
 				dayKey := now.Format("2006-01-02")
@@ -104,6 +133,32 @@ func (s *Scheduler) RunNow() {
 	dbs := s.store.ListDatabases()
 	var logLines []string
 	hadErr := false
+	remoteEnabled := cfg.RemoteSSH.Enabled && strings.TrimSpace(cfg.RemoteSSH.Host) != ""
+	remoteOK := 0
+	remoteErr := 0
+	var lastRemoteMsg string
+
+	syncRemote := func(rec *store.BackupRecord, prefix string) {
+		if !remoteEnabled {
+			return
+		}
+		upRes, err := s.driver.UploadAndPruneRemoteSSHBackup(cfg.RemoteSSH, rec.FilePath, prefix)
+		if err != nil {
+			hadErr = true
+			remoteErr++
+			lastRemoteMsg = err.Error()
+			logLines = append(logLines, fmt.Sprintf("  [Remote SSH ERROR] %s: %v", rec.Filename, err))
+			return
+		}
+		remoteOK++
+		lastRemoteMsg = upRes.Message
+		logLines = append(logLines, fmt.Sprintf("  [Remote SSH OK] %s", upRes.Message))
+		if cfg.RemoteSSH.DeleteLocal {
+			_ = s.driver.DeleteBackupFile(rec.FilePath)
+			_ = s.store.DeleteBackup(rec.ID)
+			logLines = append(logLines, fmt.Sprintf("  [Local Cleanup] Removed local copy %s after verified remote upload", rec.Filename))
+		}
+	}
 
 	if cfg.Scope == "full" {
 		res, err := s.driver.CreateFullBackup(sites, dbs, s.dataDir)
@@ -129,6 +184,7 @@ func (s *Scheduler) RunNow() {
 			}
 			_ = s.store.AddBackup(rec)
 			logLines = append(logLines, fmt.Sprintf("Full backup OK: %s (%d bytes)", res.Filename, res.SizeBytes))
+			syncRemote(&rec, "velopanel-full")
 		}
 	} else {
 		for _, st := range sites {
@@ -163,26 +219,42 @@ func (s *Scheduler) RunNow() {
 			}
 			_ = s.store.AddBackup(rec)
 			logLines = append(logLines, fmt.Sprintf("%s OK: %s (%d bytes)", st.Domain, res.Filename, res.SizeBytes))
+			syncRemote(&rec, st.Domain)
 		}
 	}
 
-	// Enforce retention per target (site_id or full-server)
+	// Enforce local retention per target (site_id or full-server)
 	retention := cfg.Retention
 	if retention < 1 {
 		retention = 7
 	}
 	pruned := s.pruneByRetention(retention)
 	if pruned > 0 {
-		logLines = append(logLines, fmt.Sprintf("Retention policy (%d): pruned %d old backup(s)", retention, pruned))
+		logLines = append(logLines, fmt.Sprintf("Local retention policy (%d): pruned %d old backup(s)", retention, pruned))
 	}
 
-	cfg.LastRunAt = time.Now().Format("2006-01-02 15:04:05")
+	nowStr := time.Now().Format("2006-01-02 15:04:05")
+	cfg = s.store.GetBackupSchedule() // reload latest user edits before saving status
+	cfg.LastRunAt = nowStr
 	if hadErr {
 		cfg.LastStatus = "error"
 	} else {
 		cfg.LastStatus = "ok"
 	}
 	cfg.LastLog = strings.Join(logLines, "\n")
+	if remoteEnabled {
+		cfg.RemoteSSH.LastSyncAt = nowStr
+		if remoteErr > 0 {
+			cfg.RemoteSSH.LastSyncStatus = "error"
+		} else {
+			cfg.RemoteSSH.LastSyncStatus = "ok"
+		}
+		if lastRemoteMsg != "" {
+			cfg.RemoteSSH.LastSyncMessage = lastRemoteMsg
+		} else {
+			cfg.RemoteSSH.LastSyncMessage = fmt.Sprintf("Uploaded %d backup(s)", remoteOK)
+		}
+	}
 	_ = s.store.SetBackupSchedule(cfg)
 	s.store.LogActivity("backup_scheduled", cfg.Scope, cfg.LastStatus, cfg.LastLog)
 }

@@ -324,6 +324,8 @@ type Driver interface {
 	RestoreSiteBackup(filePath string, site store.Site, restoreFiles, restoreDB bool) (string, error)
 	DeleteBackupFile(filePath string) error
 	GetBackupStorageStats() (*BackupStorageStats, error)
+	TestRemoteSSHBackup(cfg store.RemoteSSHBackupConfig) (*RemoteSSHTestResult, error)
+	UploadAndPruneRemoteSSHBackup(cfg store.RemoteSSHBackupConfig, localFilePath, targetPrefix string) (*RemoteSSHUploadResult, error)
 
 	// Server Hostname Domain & Panel SSL
 	EnsureDefaultVHost(sites []store.Site) error
@@ -367,6 +369,22 @@ type BackupStorageStats struct {
 	UsedBytes int64  `json:"used_bytes"`
 	FreeBytes int64  `json:"free_bytes"`
 	FileCount int    `json:"file_count"`
+}
+
+type RemoteSSHTestResult struct {
+	OK            bool   `json:"ok"`
+	Hostname      string `json:"hostname"`
+	RemoteDir     string `json:"remote_dir"`
+	DiskFree      string `json:"disk_free"`
+	ExistingFiles int    `json:"existing_files"`
+	Message       string `json:"message"`
+}
+
+type RemoteSSHUploadResult struct {
+	RemotePath  string   `json:"remote_path"`
+	SizeBytes   int64    `json:"size_bytes"`
+	PrunedFiles []string `json:"pruned_files"`
+	Message     string   `json:"message"`
 }
 
 type DNSStatus struct {

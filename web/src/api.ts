@@ -22,6 +22,7 @@ import type {
   PHPIni,
   PHPVersionInfo,
   RateLimitStats,
+  RemoteSSHTestResult,
   SecurityReport,
   Site,
   SitePermissions,
@@ -395,7 +396,13 @@ export const api = {
     include_files: boolean
     include_db: boolean
     note?: string
-  }) => req<{ backup: BackupRecord }>('/api/backups', { method: 'POST', body: JSON.stringify(payload) }),
+    upload_remote?: boolean
+  }) =>
+    req<{
+      backup: BackupRecord
+      remote_error?: string
+      remote_result?: { remote_path: string; size_bytes: number; pruned_files: string[]; message: string }
+    }>('/api/backups', { method: 'POST', body: JSON.stringify(payload) }),
   restoreBackup: (id: string, payload: { restore_files: boolean; restore_db: boolean }) =>
     req<{ ok: boolean; log: string }>(`/api/backups/${encodeURIComponent(id)}/restore`, {
       method: 'POST',
@@ -408,6 +415,19 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   runScheduledBackup: () => req<{ ok: boolean; message: string }>('/api/backups/run-scheduled', { method: 'POST' }),
+  testRemoteSSHBackup: (payload: {
+    host: string
+    port: number
+    username: string
+    auth_type: 'password' | 'key'
+    password?: string
+    private_key?: string
+    remote_dir: string
+  }) =>
+    req<{ result: RemoteSSHTestResult }>('/api/backups/remote/test', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
 
   // Server Hostname & Panel SSL
   getHostname: () => req<{ hostname: HostnameStatus; managed_zones: string[] }>('/api/system/hostname'),

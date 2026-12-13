@@ -12,6 +12,74 @@ import (
 	"velopanel/internal/store"
 )
 
+type remoteSSHPublic struct {
+	Enabled         bool   `json:"enabled"`
+	Host            string `json:"host"`
+	Port            int    `json:"port"`
+	Username        string `json:"username"`
+	AuthType        string `json:"auth_type"`
+	HasPassword     bool   `json:"has_password"`
+	HasPrivateKey   bool   `json:"has_private_key"`
+	RemoteDir       string `json:"remote_dir"`
+	PrunePrevious   bool   `json:"prune_previous"`
+	RemoteKeep      int    `json:"remote_keep"`
+	DeleteLocal     bool   `json:"delete_local"`
+	LastSyncAt      string `json:"last_sync_at,omitempty"`
+	LastSyncStatus  string `json:"last_sync_status,omitempty"`
+	LastSyncMessage string `json:"last_sync_message,omitempty"`
+}
+
+type backupSchedulePublic struct {
+	Enabled        bool            `json:"enabled"`
+	Frequency      string          `json:"frequency"`
+	BackupsPerWeek int             `json:"backups_per_week"`
+	Weekdays       []int           `json:"weekdays"`
+	Hour           int             `json:"hour"`
+	Minute         int             `json:"minute"`
+	Retention      int             `json:"retention"`
+	Scope          string          `json:"scope"`
+	IncludeFiles   bool            `json:"include_files"`
+	IncludeDB      bool            `json:"include_db"`
+	RemoteSSH      remoteSSHPublic `json:"remote_ssh"`
+	LastRunAt      string          `json:"last_run_at,omitempty"`
+	LastStatus     string          `json:"last_status,omitempty"`
+	LastLog        string          `json:"last_log,omitempty"`
+}
+
+func sanitizeSchedule(cfg store.BackupScheduleConfig) backupSchedulePublic {
+	return backupSchedulePublic{
+		Enabled:        cfg.Enabled,
+		Frequency:      cfg.Frequency,
+		BackupsPerWeek: cfg.BackupsPerWeek,
+		Weekdays:       cfg.Weekdays,
+		Hour:           cfg.Hour,
+		Minute:         cfg.Minute,
+		Retention:      cfg.Retention,
+		Scope:          cfg.Scope,
+		IncludeFiles:   cfg.IncludeFiles,
+		IncludeDB:      cfg.IncludeDB,
+		RemoteSSH: remoteSSHPublic{
+			Enabled:         cfg.RemoteSSH.Enabled,
+			Host:            cfg.RemoteSSH.Host,
+			Port:            cfg.RemoteSSH.Port,
+			Username:        cfg.RemoteSSH.Username,
+			AuthType:        cfg.RemoteSSH.AuthType,
+			HasPassword:     strings.TrimSpace(cfg.RemoteSSH.Password) != "",
+			HasPrivateKey:   strings.TrimSpace(cfg.RemoteSSH.PrivateKey) != "",
+			RemoteDir:       cfg.RemoteSSH.RemoteDir,
+			PrunePrevious:   cfg.RemoteSSH.PrunePrevious,
+			RemoteKeep:      cfg.RemoteSSH.RemoteKeep,
+			DeleteLocal:     cfg.RemoteSSH.DeleteLocal,
+			LastSyncAt:      cfg.RemoteSSH.LastSyncAt,
+			LastSyncStatus:  cfg.RemoteSSH.LastSyncStatus,
+			LastSyncMessage: cfg.RemoteSSH.LastSyncMessage,
+		},
+		LastRunAt:  cfg.LastRunAt,
+		LastStatus: cfg.LastStatus,
+		LastLog:    cfg.LastLog,
+	}
+}
+
 func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request) {
 	su := getSession(r)
 	if !su.IsAdmin() && !su.Permissions.Backups {
@@ -32,7 +100,7 @@ func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request) {
 	}
 	if su.IsAdmin() {
 		sched := s.store.GetBackupSchedule()
-		resp["schedule"] = sched
+		resp["schedule"] = sanitizeSchedule(sched)
 		resp["scheduler_running"] = s.backup.IsRunning()
 		resp["next_run_at"] = s.backup.NextRunAt()
 	}
@@ -52,6 +120,7 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 		IncludeFiles *bool  `json:"include_files"`
 		IncludeDB    *bool  `json:"include_db"`
 		Note         string `json:"note"`
+		UploadRemote bool   `json:"upload_remote"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid request format")
@@ -108,8 +177,20 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusInternalServerError, err.Error())
 			return
 		}
+		resp := map[string]any{"backup": rec}
+		if req.UploadRemote {
+			sched := s.store.GetBackupSchedule()
+			if sched.RemoteSSH.Enabled && strings.TrimSpace(sched.RemoteSSH.Host) != "" {
+				upRes, upErr := s.driver.UploadAndPruneRemoteSSHBackup(sched.RemoteSSH, rec.FilePath, "velopanel-full")
+				if upErr != nil {
+					resp["remote_error"] = upErr.Error()
+				} else {
+					resp["remote_result"] = upRes
+				}
+			}
+		}
 		s.store.LogActivity("backup_create", "full-server", "ok", fmt.Sprintf("Created full backup %s", res.Filename))
-		writeJSON(w, http.StatusCreated, map[string]any{"backup": rec})
+		writeJSON(w, http.StatusCreated, resp)
 		return
 	}
 
@@ -161,8 +242,20 @@ func (s *Server) handleCreateBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	resp := map[string]any{"backup": rec}
+	if req.UploadRemote && su.IsAdmin() {
+		sched := s.store.GetBackupSchedule()
+		if sched.RemoteSSH.Enabled && strings.TrimSpace(sched.RemoteSSH.Host) != "" {
+			upRes, upErr := s.driver.UploadAndPruneRemoteSSHBackup(sched.RemoteSSH, rec.FilePath, site.Domain)
+			if upErr != nil {
+				resp["remote_error"] = upErr.Error()
+			} else {
+				resp["remote_result"] = upRes
+			}
+		}
+	}
 	s.store.LogActivity("backup_create", site.Domain, "ok", fmt.Sprintf("Created backup %s (%d DBs)", res.Filename, len(res.DatabaseNames)))
-	writeJSON(w, http.StatusCreated, map[string]any{"backup": rec})
+	writeJSON(w, http.StatusCreated, resp)
 }
 
 func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
@@ -270,14 +363,29 @@ func (s *Server) handleDeleteBackup(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleUpdateBackupSchedule(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Enabled      *bool  `json:"enabled"`
-		Frequency    string `json:"frequency"`
-		Hour         *int   `json:"hour"`
-		Minute       *int   `json:"minute"`
-		Retention    *int   `json:"retention"`
-		Scope        string `json:"scope"`
-		IncludeFiles *bool  `json:"include_files"`
-		IncludeDB    *bool  `json:"include_db"`
+		Enabled        *bool  `json:"enabled"`
+		Frequency      string `json:"frequency"`
+		BackupsPerWeek *int   `json:"backups_per_week"`
+		Weekdays       []int  `json:"weekdays"`
+		Hour           *int   `json:"hour"`
+		Minute         *int   `json:"minute"`
+		Retention      *int   `json:"retention"`
+		Scope          string `json:"scope"`
+		IncludeFiles   *bool  `json:"include_files"`
+		IncludeDB      *bool  `json:"include_db"`
+		RemoteSSH      *struct {
+			Enabled       *bool  `json:"enabled"`
+			Host          string `json:"host"`
+			Port          *int   `json:"port"`
+			Username      string `json:"username"`
+			AuthType      string `json:"auth_type"`
+			Password      string `json:"password"`
+			PrivateKey    string `json:"private_key"`
+			RemoteDir     string `json:"remote_dir"`
+			PrunePrevious *bool  `json:"prune_previous"`
+			RemoteKeep    *int   `json:"remote_keep"`
+			DeleteLocal   *bool  `json:"delete_local"`
+		} `json:"remote_ssh"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid request")
@@ -287,8 +395,37 @@ func (s *Server) handleUpdateBackupSchedule(w http.ResponseWriter, r *http.Reque
 	if req.Enabled != nil {
 		cfg.Enabled = *req.Enabled
 	}
-	if req.Frequency == "daily" || req.Frequency == "weekly" {
+	if req.BackupsPerWeek != nil && *req.BackupsPerWeek >= 1 && *req.BackupsPerWeek <= 7 {
+		cfg.BackupsPerWeek = *req.BackupsPerWeek
+		if len(req.Weekdays) == 0 {
+			cfg.Weekdays = store.DefaultWeekdaysForCount(cfg.BackupsPerWeek)
+		}
+		if cfg.BackupsPerWeek == 7 {
+			cfg.Frequency = "daily"
+		} else {
+			cfg.Frequency = "weekly"
+		}
+	} else if req.Frequency == "daily" || req.Frequency == "weekly" {
 		cfg.Frequency = req.Frequency
+	}
+	if len(req.Weekdays) > 0 {
+		seen := make(map[int]bool)
+		var clean []int
+		for _, d := range req.Weekdays {
+			if d >= 0 && d <= 6 && !seen[d] {
+				seen[d] = true
+				clean = append(clean, d)
+			}
+		}
+		if len(clean) > 0 {
+			cfg.Weekdays = clean
+			cfg.BackupsPerWeek = len(clean)
+			if len(clean) == 7 {
+				cfg.Frequency = "daily"
+			} else {
+				cfg.Frequency = "weekly"
+			}
+		}
 	}
 	if req.Hour != nil && *req.Hour >= 0 && *req.Hour <= 23 {
 		cfg.Hour = *req.Hour
@@ -308,16 +445,104 @@ func (s *Server) handleUpdateBackupSchedule(w http.ResponseWriter, r *http.Reque
 	if req.IncludeDB != nil {
 		cfg.IncludeDB = *req.IncludeDB
 	}
+	if req.RemoteSSH != nil {
+		rs := req.RemoteSSH
+		if rs.Enabled != nil {
+			cfg.RemoteSSH.Enabled = *rs.Enabled
+		}
+		cfg.RemoteSSH.Host = strings.TrimSpace(rs.Host)
+		if rs.Port != nil && *rs.Port >= 1 && *rs.Port <= 65535 {
+			cfg.RemoteSSH.Port = *rs.Port
+		}
+		cfg.RemoteSSH.Username = strings.TrimSpace(rs.Username)
+		if rs.AuthType == "password" || rs.AuthType == "key" {
+			cfg.RemoteSSH.AuthType = rs.AuthType
+		}
+		// Keep existing stored password/key if user left input blank when editing other fields
+		if rs.Password != "" {
+			cfg.RemoteSSH.Password = rs.Password
+		}
+		if strings.TrimSpace(rs.PrivateKey) != "" {
+			cfg.RemoteSSH.PrivateKey = rs.PrivateKey
+		}
+		if strings.TrimSpace(rs.RemoteDir) != "" {
+			cfg.RemoteSSH.RemoteDir = strings.TrimSpace(rs.RemoteDir)
+		}
+		if rs.PrunePrevious != nil {
+			cfg.RemoteSSH.PrunePrevious = *rs.PrunePrevious
+		}
+		if rs.RemoteKeep != nil && *rs.RemoteKeep >= 1 && *rs.RemoteKeep <= 30 {
+			cfg.RemoteSSH.RemoteKeep = *rs.RemoteKeep
+		}
+		if rs.DeleteLocal != nil {
+			cfg.RemoteSSH.DeleteLocal = *rs.DeleteLocal
+		}
+	}
 	if err := s.store.SetBackupSchedule(cfg); err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.store.LogActivity("backup_schedule", cfg.Scope, "ok", fmt.Sprintf("enabled=%v %s %02d:%02d keep=%d", cfg.Enabled, cfg.Frequency, cfg.Hour, cfg.Minute, cfg.Retention))
+	s.store.LogActivity("backup_schedule", cfg.Scope, "ok", fmt.Sprintf("enabled=%v %dx/week %02d:%02d keep=%d remote_ssh=%v", cfg.Enabled, cfg.BackupsPerWeek, cfg.Hour, cfg.Minute, cfg.Retention, cfg.RemoteSSH.Enabled))
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":          true,
-		"schedule":    cfg,
+		"schedule":    sanitizeSchedule(cfg),
 		"next_run_at": s.backup.NextRunAt(),
 	})
+}
+
+func (s *Server) handleTestRemoteSSHBackup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Host       string `json:"host"`
+		Port       int    `json:"port"`
+		Username   string `json:"username"`
+		AuthType   string `json:"auth_type"`
+		Password   string `json:"password"`
+		PrivateKey string `json:"private_key"`
+		RemoteDir  string `json:"remote_dir"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request")
+		return
+	}
+	stored := s.store.GetBackupSchedule().RemoteSSH
+	testCfg := store.RemoteSSHBackupConfig{
+		Enabled:    true,
+		Host:       strings.TrimSpace(req.Host),
+		Port:       req.Port,
+		Username:   strings.TrimSpace(req.Username),
+		AuthType:   strings.TrimSpace(req.AuthType),
+		Password:   req.Password,
+		PrivateKey: req.PrivateKey,
+		RemoteDir:  strings.TrimSpace(req.RemoteDir),
+	}
+	if testCfg.Host == "" {
+		testCfg.Host = stored.Host
+	}
+	if testCfg.Port <= 0 {
+		testCfg.Port = stored.Port
+	}
+	if testCfg.Username == "" {
+		testCfg.Username = stored.Username
+	}
+	if testCfg.AuthType == "" {
+		testCfg.AuthType = stored.AuthType
+	}
+	if testCfg.Password == "" {
+		testCfg.Password = stored.Password
+	}
+	if strings.TrimSpace(testCfg.PrivateKey) == "" {
+		testCfg.PrivateKey = stored.PrivateKey
+	}
+	if testCfg.RemoteDir == "" {
+		testCfg.RemoteDir = stored.RemoteDir
+	}
+
+	res, err := s.driver.TestRemoteSSHBackup(testCfg)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"result": res})
 }
 
 func (s *Server) handleRunScheduledBackup(w http.ResponseWriter, r *http.Request) {

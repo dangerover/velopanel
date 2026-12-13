@@ -176,18 +176,38 @@ type BackupRecord struct {
 	CreatedAt      time.Time `json:"created_at"`
 }
 
+type RemoteSSHBackupConfig struct {
+	Enabled         bool   `json:"enabled"`
+	Host            string `json:"host"`
+	Port            int    `json:"port"`
+	Username        string `json:"username"`
+	AuthType        string `json:"auth_type"` // "password" or "key"
+	Password        string `json:"password,omitempty"`
+	PrivateKey      string `json:"private_key,omitempty"`
+	RemoteDir       string `json:"remote_dir"`
+	PrunePrevious   bool   `json:"prune_previous"`    // Clean previous remote backup(s) after upload succeeds
+	RemoteKeep      int    `json:"remote_keep"`       // Number of backups to keep per target on remote (default 1)
+	DeleteLocal     bool   `json:"delete_local"`      // Optionally delete local archive after remote upload succeeds
+	LastSyncAt      string `json:"last_sync_at,omitempty"`
+	LastSyncStatus  string `json:"last_sync_status,omitempty"`
+	LastSyncMessage string `json:"last_sync_message,omitempty"`
+}
+
 type BackupScheduleConfig struct {
-	Enabled      bool   `json:"enabled"`
-	Frequency    string `json:"frequency"` // "daily" or "weekly"
-	Hour         int    `json:"hour"`
-	Minute       int    `json:"minute"`
-	Retention    int    `json:"retention"`
-	Scope        string `json:"scope"` // "sites" or "full"
-	IncludeFiles bool   `json:"include_files"`
-	IncludeDB    bool   `json:"include_db"`
-	LastRunAt    string `json:"last_run_at,omitempty"`
-	LastStatus   string `json:"last_status,omitempty"`
-	LastLog      string `json:"last_log,omitempty"`
+	Enabled        bool                  `json:"enabled"`
+	Frequency      string                `json:"frequency"` // "daily" or "weekly" (kept for backward compatibility)
+	BackupsPerWeek int                   `json:"backups_per_week"` // 1..7 backups per week
+	Weekdays       []int                 `json:"weekdays"`         // 0=Sun .. 6=Sat
+	Hour           int                   `json:"hour"`
+	Minute         int                   `json:"minute"`
+	Retention      int                   `json:"retention"`
+	Scope          string                `json:"scope"` // "sites" or "full"
+	IncludeFiles   bool                  `json:"include_files"`
+	IncludeDB      bool                  `json:"include_db"`
+	RemoteSSH      RemoteSSHBackupConfig `json:"remote_ssh"`
+	LastRunAt      string                `json:"last_run_at,omitempty"`
+	LastStatus     string                `json:"last_status,omitempty"`
+	LastLog        string                `json:"last_log,omitempty"`
 }
 
 type HostnameConfig struct {
@@ -798,6 +818,25 @@ func (s *Store) DeleteBackup(id string) error {
 	return errors.New("backup not found")
 }
 
+func DefaultWeekdaysForCount(count int) []int {
+	switch count {
+	case 1:
+		return []int{0} // Sun
+	case 2:
+		return []int{1, 4} // Mon, Thu
+	case 3:
+		return []int{1, 3, 5} // Mon, Wed, Fri
+	case 4:
+		return []int{0, 1, 3, 5} // Sun, Mon, Wed, Fri
+	case 5:
+		return []int{1, 2, 3, 4, 5} // Mon-Fri
+	case 6:
+		return []int{1, 2, 3, 4, 5, 6} // Mon-Sat
+	default:
+		return []int{0, 1, 2, 3, 4, 5, 6} // Daily (7/week)
+	}
+}
+
 func (s *Store) GetBackupSchedule() BackupScheduleConfig {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -805,11 +844,33 @@ func (s *Store) GetBackupSchedule() BackupScheduleConfig {
 	if cfg.Frequency == "" {
 		cfg.Frequency = "daily"
 	}
+	if cfg.BackupsPerWeek < 1 || cfg.BackupsPerWeek > 7 {
+		if cfg.Frequency == "weekly" {
+			cfg.BackupsPerWeek = 1
+		} else {
+			cfg.BackupsPerWeek = 7
+		}
+	}
+	if len(cfg.Weekdays) == 0 {
+		cfg.Weekdays = DefaultWeekdaysForCount(cfg.BackupsPerWeek)
+	}
 	if cfg.Retention <= 0 {
 		cfg.Retention = 7
 	}
 	if cfg.Scope == "" {
 		cfg.Scope = "sites"
+	}
+	if cfg.RemoteSSH.Port <= 0 {
+		cfg.RemoteSSH.Port = 22
+	}
+	if cfg.RemoteSSH.AuthType == "" {
+		cfg.RemoteSSH.AuthType = "password"
+	}
+	if cfg.RemoteSSH.RemoteDir == "" {
+		cfg.RemoteSSH.RemoteDir = "/var/backups/velopanel-remote"
+	}
+	if cfg.RemoteSSH.RemoteKeep <= 0 {
+		cfg.RemoteSSH.RemoteKeep = 1
 	}
 	return cfg
 }

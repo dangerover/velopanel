@@ -419,15 +419,46 @@ export interface BackupRecord {
   created_at: string
 }
 
+export interface RemoteSSHBackupConfig {
+  enabled: boolean
+  host: string
+  port: number
+  username: string
+  auth_type: 'password' | 'key'
+  password?: string
+  private_key?: string
+  has_password?: boolean
+  has_private_key?: boolean
+  remote_dir: string
+  prune_previous: boolean
+  remote_keep: number
+  delete_local: boolean
+  last_sync_at?: string
+  last_sync_status?: string
+  last_sync_message?: string
+}
+
+export interface RemoteSSHTestResult {
+  ok: boolean
+  hostname: string
+  remote_dir: string
+  disk_free: string
+  existing_files: number
+  message: string
+}
+
 export interface BackupScheduleConfig {
   enabled: boolean
   frequency: 'daily' | 'weekly'
+  backups_per_week: number
+  weekdays: number[]
   hour: number
   minute: number
   retention: number
   scope: 'sites' | 'full'
   include_files: boolean
   include_db: boolean
+  remote_ssh: RemoteSSHBackupConfig
   last_run_at?: string
   last_status?: string
   last_log?: string
