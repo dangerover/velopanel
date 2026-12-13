@@ -159,17 +159,22 @@ export default function App() {
         }`}
       >
         <div className="h-16 px-5 flex items-center justify-between border-b border-[#1a253b]">
-          <div className="flex items-center gap-2.5">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-500 text-slate-950 flex items-center justify-center shadow-md shadow-emerald-500/20">
+          <button
+            type="button"
+            onClick={() => navigate('dashboard')}
+            title={tx('Anasayfaya Dön', 'Back to Dashboard')}
+            className="flex items-center gap-2.5 text-left group cursor-pointer focus:outline-none"
+          >
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-500 text-slate-950 flex items-center justify-center shadow-md shadow-emerald-500/20 group-hover:scale-105 transition-transform">
               <Zap className="w-4 h-4 stroke-[2.5]" />
             </div>
             <div>
-              <div className="text-sm font-bold text-white leading-none">VeloPanel</div>
+              <div className="text-sm font-bold text-white group-hover:text-emerald-300 transition-colors leading-none">VeloPanel</div>
               <div className="text-[10px] text-emerald-400 font-mono mt-0.5">
                 v{auth.version} • {auth.mode}
               </div>
             </div>
-          </div>
+          </button>
           <button onClick={() => setMobileMenu(false)} className="lg:hidden text-slate-400">
             <X className="w-5 h-5" />
           </button>
@@ -228,7 +233,14 @@ export default function App() {
           <button onClick={() => setMobileMenu(true)} className="p-2 text-slate-300">
             <Menu className="w-5 h-5" />
           </button>
-          <span className="font-bold text-sm text-white">VeloPanel</span>
+          <button
+            type="button"
+            onClick={() => navigate('dashboard')}
+            className="font-bold text-sm text-white hover:text-emerald-300 transition-colors inline-flex items-center gap-1.5"
+          >
+            <Zap className="w-4 h-4 text-emerald-400" />
+            VeloPanel
+          </button>
           <LangSwitch compact />
         </header>
 

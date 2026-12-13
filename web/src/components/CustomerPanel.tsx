@@ -222,15 +222,23 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
         }`}
       >
         <div className="h-16 px-5 flex items-center justify-between border-b border-[#1a253b]">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-500 text-slate-950 flex items-center justify-center shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              setTab(defaultTab)
+              setMobileMenu(false)
+            }}
+            title={tx('Anasayfaya Dön', 'Back to Overview')}
+            className="flex items-center gap-2.5 min-w-0 text-left group cursor-pointer focus:outline-none"
+          >
+            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-cyan-400 to-emerald-500 text-slate-950 flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
               <Zap className="w-4 h-4 stroke-[2.5]" />
             </div>
             <div className="min-w-0">
-              <div className="text-sm font-bold text-white truncate">{site.domain}</div>
+              <div className="text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate">{site.domain}</div>
               <div className="text-[10px] text-cyan-400 font-mono">{tx('Site Paneli', 'Site Panel')}</div>
             </div>
-          </div>
+          </button>
           <button onClick={() => setMobileMenu(false)} className="lg:hidden text-slate-400">
             <X className="w-5 h-5" />
           </button>
