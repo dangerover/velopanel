@@ -26,8 +26,18 @@ type backupManifest struct {
 	IncludesFiles  bool      `json:"includes_files"`
 	IncludesDB     bool      `json:"includes_db"`
 	IncludesConfig bool      `json:"includes_config"`
+	FilesSubdir    string    `json:"files_subdir,omitempty"`
 	Databases      []string  `json:"databases,omitempty"`
 	CreatedAt      time.Time `json:"created_at"`
+}
+
+// fastGzipProgram prefers multi-core pigz -1 when available, falling back to gzip -1.
+// Level 1 is 4-8x faster than default level 6 on large sites containing PDFs/images/archives.
+func fastGzipProgram() string {
+	if _, err := exec.LookPath("pigz"); err == nil {
+		return "pigz -1"
+	}
+	return "gzip -1"
 }
 
 func ensureBackupDir() error {
@@ -108,12 +118,13 @@ func (d *LinuxDriver) CreateSiteBackup(site store.Site, dbNames []string, includ
 		}
 	}
 
+	filesSubdir := ""
+	siteParentDir := ""
 	if includeFiles {
-		if _, err := os.Stat(site.RootDir); err == nil {
-			filesTar := filepath.Join(stageDir, "files.tar.gz")
-			if out, err := runCmd(15*time.Minute, "tar", "-czf", filesTar, "-C", site.RootDir, "."); err != nil {
-				return nil, fmt.Errorf("failed to archive site files: %s", out)
-			}
+		if st, err := os.Stat(site.RootDir); err == nil && st.IsDir() {
+			cleanRoot := filepath.Clean(site.RootDir)
+			siteParentDir = filepath.Dir(cleanRoot)
+			filesSubdir = filepath.Base(cleanRoot)
 		}
 	}
 
@@ -134,23 +145,29 @@ func (d *LinuxDriver) CreateSiteBackup(site store.Site, dbNames []string, includ
 	}
 
 	manifest := backupManifest{
-		Version:        "1.0",
+		Version:        "1.1",
 		Scope:          "site",
 		Domain:         site.Domain,
 		SiteID:         site.ID,
 		PHPVersion:     site.PHPVersion,
 		Preset:         site.Preset,
-		IncludesFiles:  includeFiles,
+		IncludesFiles:  filesSubdir != "",
 		IncludesDB:     len(dumpedDBs) > 0,
 		IncludesConfig: cfgCopied,
+		FilesSubdir:    filesSubdir,
 		Databases:      dumpedDBs,
 		CreatedAt:      time.Now(),
 	}
 	mb, _ := json.MarshalIndent(manifest, "", "  ")
 	_ = os.WriteFile(filepath.Join(stageDir, "manifest.json"), mb, 0600)
 
+	// Build final .tar.gz in a SINGLE pass (no double-gzip and no multi-GB temp copy in /tmp).
 	tmpFinal := finalPath + ".tmp"
-	if out, err := runCmd(20*time.Minute, "tar", "-czf", tmpFinal, "-C", stageDir, "."); err != nil {
+	tarArgs := []string{"-I", fastGzipProgram(), "-cf", tmpFinal, "-C", stageDir, "."}
+	if filesSubdir != "" && siteParentDir != "" {
+		tarArgs = append(tarArgs, "-C", siteParentDir, filesSubdir)
+	}
+	if out, err := runCmd(60*time.Minute, "tar", tarArgs...); err != nil {
 		_ = os.Remove(tmpFinal)
 		return nil, fmt.Errorf("failed to build backup archive: %s", out)
 	}
@@ -207,31 +224,30 @@ func (d *LinuxDriver) CreateFullBackup(sites []store.Site, dbs []store.Database,
 		}
 	}
 
-	// 3. All site files
+	// 3. Collect all site directories for single-pass archiving (no double-gzip)
+	var siteTarArgs []string
 	if len(sites) > 0 {
-		sitesDir := filepath.Join(stageDir, "sites")
-		_ = os.MkdirAll(sitesDir, 0700)
 		for _, st := range sites {
-			if _, err := os.Stat(st.RootDir); err == nil {
-				destTar := filepath.Join(sitesDir, st.Domain+".tar.gz")
-				_, _ = runCmd(15*time.Minute, "tar", "-czf", destTar, "-C", st.RootDir, ".")
+			if info, err := os.Stat(st.RootDir); err == nil && info.IsDir() {
+				cleanRoot := filepath.Clean(st.RootDir)
+				siteTarArgs = append(siteTarArgs, "-C", filepath.Dir(cleanRoot), filepath.Base(cleanRoot))
 			}
 		}
 	}
 
 	// 4. BIND9 zones & web server configs
 	if _, err := os.Stat(bindZonesDir); err == nil {
-		_, _ = runCmd(2*time.Minute, "tar", "-czf", filepath.Join(stageDir, "bind-zones.tar.gz"), "-C", bindZonesDir, ".")
+		_, _ = runCmd(2*time.Minute, "tar", "-cf", filepath.Join(stageDir, "bind-zones.tar"), "-C", bindZonesDir, ".")
 	}
 	if _, err := os.Stat("/etc/nginx/sites-available"); err == nil {
-		_, _ = runCmd(2*time.Minute, "tar", "-czf", filepath.Join(stageDir, "nginx-vhosts.tar.gz"), "-C", "/etc/nginx/sites-available", ".")
+		_, _ = runCmd(2*time.Minute, "tar", "-cf", filepath.Join(stageDir, "nginx-vhosts.tar"), "-C", "/etc/nginx/sites-available", ".")
 	}
 
 	manifest := backupManifest{
-		Version:        "1.0",
+		Version:        "1.1",
 		Scope:          "full",
 		Domain:         "full-server",
-		IncludesFiles:  len(sites) > 0,
+		IncludesFiles:  len(siteTarArgs) > 0,
 		IncludesDB:     len(dumpedDBs) > 0,
 		IncludesConfig: true,
 		Databases:      dumpedDBs,
@@ -241,7 +257,8 @@ func (d *LinuxDriver) CreateFullBackup(sites []store.Site, dbs []store.Database,
 	_ = os.WriteFile(filepath.Join(stageDir, "manifest.json"), mb, 0600)
 
 	tmpFinal := finalPath + ".tmp"
-	if out, err := runCmd(30*time.Minute, "tar", "-czf", tmpFinal, "-C", stageDir, "."); err != nil {
+	fullArgs := append([]string{"-I", fastGzipProgram(), "-cf", tmpFinal, "-C", stageDir, "."}, siteTarArgs...)
+	if out, err := runCmd(120*time.Minute, "tar", fullArgs...); err != nil {
 		_ = os.Remove(tmpFinal)
 		return nil, fmt.Errorf("failed to create full backup archive: %s", out)
 	}
@@ -265,7 +282,7 @@ func (d *LinuxDriver) CreateFullBackup(sites []store.Site, dbs []store.Database,
 }
 
 func validateTarEntriesSafe(archivePath string) error {
-	out, err := runCmd(30*time.Second, "tar", "-tzf", archivePath)
+	out, err := runCmd(5*time.Minute, "tar", "-tzf", archivePath)
 	if err != nil {
 		return fmt.Errorf("invalid archive: %s", out)
 	}
@@ -302,26 +319,46 @@ func (d *LinuxDriver) RestoreSiteBackup(filePath string, site store.Site, restor
 	}
 	defer os.RemoveAll(stageDir)
 
-	if out, err := runCmd(15*time.Minute, "tar", "-xzf", safePath, "--no-same-owner", "-C", stageDir); err != nil {
+	if out, err := runCmd(60*time.Minute, "tar", "-xzf", safePath, "--no-same-owner", "-C", stageDir); err != nil {
 		return "", fmt.Errorf("failed to extract backup archive: %s", out)
+	}
+
+	var manifest backupManifest
+	if mb, err := os.ReadFile(filepath.Join(stageDir, "manifest.json")); err == nil {
+		_ = json.Unmarshal(mb, &manifest)
 	}
 
 	var logBuf strings.Builder
 
 	if restoreFiles {
 		filesTar := filepath.Join(stageDir, "files.tar.gz")
+		subdir := strings.TrimSpace(manifest.FilesSubdir)
+		if subdir == "" {
+			subdir = filepath.Base(filepath.Clean(site.RootDir))
+		}
+		subdirPath := filepath.Join(stageDir, filepath.Base(subdir))
+
 		if _, err := os.Stat(filesTar); err == nil {
+			// Legacy nested files.tar.gz archive format (v1.0)
 			if err := validateTarEntriesSafe(filesTar); err != nil {
 				return "", err
 			}
 			_ = os.MkdirAll(site.RootDir, 0755)
-			if out, err := runCmd(15*time.Minute, "tar", "-xzf", filesTar, "--no-same-owner", "-C", site.RootDir); err != nil {
+			if out, err := runCmd(60*time.Minute, "tar", "-xzf", filesTar, "--no-same-owner", "-C", site.RootDir); err != nil {
 				return "", fmt.Errorf("failed to restore site files: %s", out)
 			}
-			_, _ = runCmd(2*time.Minute, "chown", "-R", "www-data:www-data", site.RootDir)
+			_, _ = runCmd(5*time.Minute, "chown", "-R", "www-data:www-data", site.RootDir)
+			logBuf.WriteString(fmt.Sprintf("Restored site files into %s (www-data:www-data)\n", site.RootDir))
+		} else if info, err := os.Stat(subdirPath); err == nil && info.IsDir() {
+			// Single-pass archive format (v1.1)
+			_ = os.MkdirAll(site.RootDir, 0755)
+			if out, err := runCmd(30*time.Minute, "cp", "-a", subdirPath+"/.", site.RootDir+"/"); err != nil {
+				return "", fmt.Errorf("failed to restore site files: %s", out)
+			}
+			_, _ = runCmd(5*time.Minute, "chown", "-R", "www-data:www-data", site.RootDir)
 			logBuf.WriteString(fmt.Sprintf("Restored site files into %s (www-data:www-data)\n", site.RootDir))
 		} else {
-			logBuf.WriteString("No files.tar.gz found inside archive; skipped files restore.\n")
+			logBuf.WriteString("No site files found inside archive; skipped files restore.\n")
 		}
 	}
 

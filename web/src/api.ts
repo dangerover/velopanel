@@ -4,6 +4,7 @@ import type {
   AutoSSLStatusResponse,
   BackupRecord,
   BackupScheduleConfig,
+  BackupSchedulerProgress,
   BackupStorageStats,
   CronJob,
   DatabaseRecord,
@@ -388,6 +389,7 @@ export const api = {
       storage: BackupStorageStats
       schedule?: BackupScheduleConfig
       scheduler_running?: boolean
+      scheduler_progress?: BackupSchedulerProgress
       next_run_at?: string
     }>(`/api/backups${siteId ? `?site_id=${encodeURIComponent(siteId)}` : ''}`),
   createBackup: (payload: {
@@ -415,6 +417,7 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   runScheduledBackup: () => req<{ ok: boolean; message: string }>('/api/backups/run-scheduled', { method: 'POST' }),
+  stopScheduledBackup: () => req<{ ok: boolean; message: string }>('/api/backups/stop-scheduled', { method: 'POST' }),
   testRemoteSSHBackup: (payload: {
     host: string
     port: number

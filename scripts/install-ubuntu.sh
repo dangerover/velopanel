@@ -17,7 +17,7 @@ PUBLIC_IP="$(hostname -I | awk '{print $1}')"
 
 echo "=== [1/7] Sistem paketleri, Nginx, MariaDB, Certbot, Node.js kuruluyor ==="
 apt-get update -y
-apt-get install -y software-properties-common curl wget git unzip zip gnupg2 ca-certificates lsb-release ufw sqlite3 acl cron openssl
+apt-get install -y software-properties-common curl wget git unzip zip pigz gnupg2 ca-certificates lsb-release ufw sqlite3 acl cron openssl
 LC_ALL=C.UTF-8 add-apt-repository -y ppa:ondrej/php || true
 if ! command -v node >/dev/null 2>&1; then
   curl -fsSL https://deb.nodesource.com/setup_20.x | bash -

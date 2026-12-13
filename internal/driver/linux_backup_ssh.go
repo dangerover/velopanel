@@ -104,10 +104,20 @@ func dialRemoteSSH(cfg store.RemoteSSHBackupConfig) (*ssh.Client, string, error)
 	}
 
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
-	client, err := ssh.Dial("tcp", addr, clientCfg)
+	dialer := &net.Dialer{
+		Timeout:   20 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	rawConn, err := dialer.Dial("tcp", addr)
 	if err != nil {
 		return nil, "", fmt.Errorf("SSH connection failed (%s): %w", addr, err)
 	}
+	c, chans, reqs, err := ssh.NewClientConn(rawConn, addr, clientCfg)
+	if err != nil {
+		_ = rawConn.Close()
+		return nil, "", fmt.Errorf("SSH handshake failed (%s): %w", addr, err)
+	}
+	client := ssh.NewClient(c, chans, reqs)
 	return client, remoteDir, nil
 }
 
@@ -139,6 +149,22 @@ func (d *LinuxDriver) TestRemoteSSHBackup(cfg store.RemoteSSHBackupConfig) (*Rem
 		return nil, err
 	}
 	defer client.Close()
+
+	// Periodic SSH keepalive so multi-GB uploads do not drop through NAT/firewalls
+	stopKA := make(chan struct{})
+	defer close(stopKA)
+	go func() {
+		tk := time.NewTicker(30 * time.Second)
+		defer tk.Stop()
+		for {
+			select {
+			case <-stopKA:
+				return
+			case <-tk.C:
+				_, _, _ = client.SendRequest("keepalive@openssh.com", true, nil)
+			}
+		}
+	}()
 
 	qDir := shellQuote(remoteDir)
 	script := fmt.Sprintf(
@@ -187,6 +213,22 @@ func (d *LinuxDriver) UploadAndPruneRemoteSSHBackup(cfg store.RemoteSSHBackupCon
 		return nil, err
 	}
 	defer client.Close()
+
+	// Periodic SSH keepalive so multi-GB uploads do not drop through NAT/firewalls
+	stopKA := make(chan struct{})
+	defer close(stopKA)
+	go func() {
+		tk := time.NewTicker(30 * time.Second)
+		defer tk.Stop()
+		for {
+			select {
+			case <-stopKA:
+				return
+			case <-tk.C:
+				_, _, _ = client.SendRequest("keepalive@openssh.com", true, nil)
+			}
+		}
+	}()
 
 	qDir := shellQuote(remoteDir)
 	if _, err := runSSHCommand(client, fmt.Sprintf("mkdir -p %s && chmod 700 %s 2>/dev/null || true", qDir, qDir)); err != nil {

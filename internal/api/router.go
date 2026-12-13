@@ -170,6 +170,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("DELETE /api/backups/{id}", s.requireAuth(s.handleDeleteBackup))
 	mux.HandleFunc("PUT /api/backups/schedule", s.requireAdmin(s.handleUpdateBackupSchedule))
 	mux.HandleFunc("POST /api/backups/run-scheduled", s.requireAdmin(s.handleRunScheduledBackup))
+	mux.HandleFunc("POST /api/backups/stop-scheduled", s.requireAdmin(s.handleStopScheduledBackup))
 	mux.HandleFunc("POST /api/backups/remote/test", s.requireAdmin(s.handleTestRemoteSSHBackup))
 
 	// Serve ACME HTTP-01 challenges for the server hostname directly (works behind any reverse proxy: LSWS, OLS, Nginx)

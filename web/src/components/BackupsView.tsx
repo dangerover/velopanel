@@ -10,6 +10,7 @@ import {
   Clock,
   Save,
   Play,
+  Square,
   Database,
   FolderArchive,
   FileCode2,
@@ -27,6 +28,7 @@ import { useI18n } from '../i18n'
 import type {
   BackupRecord,
   BackupScheduleConfig,
+  BackupSchedulerProgress,
   BackupStorageStats,
   RemoteSSHBackupConfig,
   RemoteSSHTestResult,
@@ -90,6 +92,8 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
   const [sites, setSites] = useState<Site[]>([])
   const [schedule, setSchedule] = useState<BackupScheduleConfig | null>(null)
   const [schedRunning, setSchedRunning] = useState(false)
+  const [schedProgress, setSchedProgress] = useState<BackupSchedulerProgress | null>(null)
+  const [stoppingSched, setStoppingSched] = useState(false)
   const [nextRunAt, setNextRunAt] = useState('')
   const [loading, setLoading] = useState(true)
 
@@ -188,6 +192,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
         }
       }
       setSchedRunning(!!res.scheduler_running)
+      setSchedProgress(res.scheduler_progress || null)
       setNextRunAt(res.next_run_at || '')
       if (isAdmin) {
         const sRes = await api.listSites()
@@ -405,11 +410,39 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
       await api.runScheduledBackup()
       notify(tx('Zamanlanmış yedekleme görevi arka planda başlatıldı', 'Scheduled backup run started in background'))
       setSchedRunning(true)
-      setTimeout(() => load(true), 2000)
+      setTimeout(() => load(true), 700)
     } catch (e: any) {
       notify(e.message, 'err')
     } finally {
       setRunningSched(false)
+    }
+  }
+
+  const stopScheduledNow = async () => {
+    setStoppingSched(true)
+    try {
+      await api.stopScheduledBackup()
+      notify(tx('Durdurma isteği gönderildi; mevcut adım tamamlanınca duracak', 'Stop requested; job will stop cleanly after current step'))
+      setTimeout(() => load(true), 800)
+    } catch (e: any) {
+      notify(e.message, 'err')
+    } finally {
+      setStoppingSched(false)
+    }
+  }
+
+  const phaseLabel = (phase?: string) => {
+    switch (phase) {
+      case 'archiving':
+        return tx('Arşivleniyor (Dosyalar + DB)...', 'Archiving (Files + DB)...')
+      case 'uploading':
+        return tx('Uzak SSH sunucusuna yükleniyor...', 'Uploading to Remote SSH...')
+      case 'pruning':
+        return tx('Eski yedekler temizleniyor...', 'Pruning old backups...')
+      case 'stopping':
+        return tx('Durduruluyor...', 'Stopping...')
+      default:
+        return tx('İşleniyor...', 'Processing...')
     }
   }
 
@@ -935,14 +968,47 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
               )}
             </div>
 
-            {schedule.last_run_at && (
+            {schedRunning && (
+              <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="text-xs font-semibold text-emerald-200 flex items-center gap-2">
+                    <RefreshCw className="w-3.5 h-3.5 animate-spin text-emerald-400" />
+                    <span>
+                      {schedProgress?.current_site
+                        ? `${schedProgress.current_site} — ${phaseLabel(schedProgress.phase)}`
+                        : phaseLabel(schedProgress?.phase)}
+                    </span>
+                  </div>
+                  <div className="text-[11px] font-mono text-emerald-300">
+                    {schedProgress && schedProgress.total > 0
+                      ? `${schedProgress.completed} / ${schedProgress.total} ${tx('tamamlandı', 'completed')}`
+                      : tx('Başlatılıyor...', 'Starting...')}
+                  </div>
+                </div>
+                {schedProgress && schedProgress.total > 0 && (
+                  <div className="w-full h-1.5 bg-[#090d16] rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-400 transition-all duration-500"
+                      style={{ width: `${Math.min(100, Math.max(5, Math.round((schedProgress.completed / schedProgress.total) * 100)))}%` }}
+                    />
+                  </div>
+                )}
+                {schedProgress?.live_log && (
+                  <pre className="text-[11px] font-mono text-emerald-100/90 bg-[#070a12] border border-emerald-500/20 rounded-lg p-2.5 max-h-40 overflow-auto whitespace-pre-wrap">
+                    {schedProgress.live_log}
+                  </pre>
+                )}
+              </div>
+            )}
+
+            {!schedRunning && schedule.last_run_at && (
               <div className="space-y-1.5">
                 <div className="text-[11px] text-slate-400 flex items-center gap-1.5 font-mono">
                   <Terminal className="w-3.5 h-3.5 text-emerald-400" />
                   {tx('Son Çalışma', 'Last Run')}: {schedule.last_run_at} ({schedule.last_status})
                 </div>
                 {schedule.last_log && (
-                  <pre className="text-[11px] font-mono text-slate-300 bg-[#070a12] border border-[#1a253b] rounded-xl p-3 max-h-32 overflow-auto whitespace-pre-wrap">
+                  <pre className="text-[11px] font-mono text-slate-300 bg-[#070a12] border border-[#1a253b] rounded-xl p-3 max-h-44 overflow-auto whitespace-pre-wrap">
                     {schedule.last_log}
                   </pre>
                 )}
@@ -966,15 +1032,27 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                     ? tx('Değişiklikleri Kaydet *', 'Save Changes *')
                     : tx('Ayarları Kaydet', 'Save Backup Settings')}
               </button>
-              <button
-                type="button"
-                onClick={triggerScheduledNow}
-                disabled={runningSched || schedRunning}
-                className="py-2.5 px-4 rounded-xl bg-[#131c2e] hover:bg-[#1a253b] text-slate-200 border border-[#1e2b45] text-xs font-medium inline-flex items-center gap-1.5"
-              >
-                <Play className="w-3.5 h-3.5 text-emerald-400" />
-                {schedRunning ? tx('Çalışıyor...', 'Running...') : tx('Şimdi Çalıştır', 'Run Now')}
-              </button>
+              {schedRunning ? (
+                <button
+                  type="button"
+                  onClick={stopScheduledNow}
+                  disabled={stoppingSched || schedProgress?.phase === 'stopping'}
+                  className="py-2.5 px-4 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/40 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <Square className="w-3.5 h-3.5 fill-current" />
+                  {schedProgress?.phase === 'stopping' ? tx('Durduruluyor...', 'Stopping...') : tx('Durdur', 'Stop')}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={triggerScheduledNow}
+                  disabled={runningSched}
+                  className="py-2.5 px-4 rounded-xl bg-[#131c2e] hover:bg-[#1a253b] text-slate-200 border border-[#1e2b45] text-xs font-medium inline-flex items-center gap-1.5"
+                >
+                  <Play className="w-3.5 h-3.5 text-emerald-400" />
+                  {runningSched ? tx('Başlatılıyor...', 'Starting...') : tx('Şimdi Çalıştır', 'Run Now')}
+                </button>
+              )}
             </div>
           </form>
         )}

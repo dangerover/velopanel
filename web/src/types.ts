@@ -464,6 +464,16 @@ export interface BackupScheduleConfig {
   last_log?: string
 }
 
+export interface BackupSchedulerProgress {
+  running: boolean
+  current_site?: string
+  phase?: string
+  completed: number
+  total: number
+  started_at?: string
+  live_log?: string
+}
+
 export interface BackupStorageStats {
   dir: string
   used_bytes: number

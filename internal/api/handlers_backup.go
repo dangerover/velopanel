@@ -102,6 +102,7 @@ func (s *Server) handleListBackups(w http.ResponseWriter, r *http.Request) {
 		sched := s.store.GetBackupSchedule()
 		resp["schedule"] = sanitizeSchedule(sched)
 		resp["scheduler_running"] = s.backup.IsRunning()
+		resp["scheduler_progress"] = s.backup.Progress()
 		resp["next_run_at"] = s.backup.NextRunAt()
 	}
 	writeJSON(w, http.StatusOK, resp)
@@ -554,5 +555,20 @@ func (s *Server) handleRunScheduledBackup(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusAccepted, map[string]any{
 		"ok":      true,
 		"message": "Scheduled backup job started in background",
+	})
+}
+
+func (s *Server) handleStopScheduledBackup(w http.ResponseWriter, r *http.Request) {
+	stopped := s.backup.Stop()
+	if !stopped {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":      true,
+			"message": "No scheduled backup job is currently running",
+		})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok":      true,
+		"message": "Stop requested; backup job will stop cleanly after current step",
 	})
 }
