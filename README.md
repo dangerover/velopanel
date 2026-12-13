@@ -2,6 +2,23 @@
 
 **VeloPanel** is a modern, ultra-fast, single-binary **cPanel / WHM alternative** purpose-built for PHP applications (WordPress, Laravel, CodeIgniter, and custom PHP scripts). Powered by a **Go backend** with an embedded **React + TypeScript** UI, VeloPanel consumes **~2–8 MB RAM** at idle while providing full Linux server automation.
 
+![VeloPanel Dashboard & Server Information](docs/screenshots/01-dashboard.png)
+
+---
+
+## Screenshots
+
+| Overview & Server Hardware Info | Live Resource & Network Traffic Monitor |
+| :---: | :---: |
+| [![Overview & Server Information](docs/screenshots/01-dashboard.png)](docs/screenshots/01-dashboard.png) | [![Live Resource & Network Traffic Monitor](docs/screenshots/02-live-monitor.png)](docs/screenshots/02-live-monitor.png) |
+| **Sites & Domains (Multi-PHP & HTTPS)** | **Triple Web Server Engine (Nginx · OpenLiteSpeed · Enterprise)** |
+| [![Sites & Domains](docs/screenshots/03-sites.png)](docs/screenshots/03-sites.png) | [![Triple Web Server Engine](docs/screenshots/04-webserver-litespeed.png)](docs/screenshots/04-webserver-litespeed.png) |
+| **DNS Manager (Authoritative BIND9)** | **Security Center (UFW · Fail2ban · Hardening Audit)** |
+| [![DNS Manager](docs/screenshots/06-dns-manager.png)](docs/screenshots/06-dns-manager.png) | [![Security Center](docs/screenshots/07-security-center.png)](docs/screenshots/07-security-center.png) |
+
+### Backup & Restore Manager — Weekly Cadence & Remote SSH Off-Site Sync
+[![Backup & Restore Manager with Remote SSH Off-Site Backup](docs/screenshots/05-backups-ssh.png)](docs/screenshots/05-backups-ssh.png)
+
 ---
 
 ## Key Features
@@ -14,7 +31,8 @@
 - **Multi-PHP (7.4, 8.1, 8.2, 8.3, 8.4):** Switch any site's PHP version on the fly and tune per-version `php.ini` limits (`memory_limit`, `upload_max_filesize`, `post_max_size`, `max_execution_time`, `max_input_vars`, `display_errors`).
 - **AutoSSL (Daily Automated Let's Encrypt):** Runs daily on a configurable schedule (`03:15` default) with `certbot.timer` + automatic LiteSpeed/Nginx reload hooks. Automatically renews expiring certificates and issues free HTTPS + Force-HTTPS once a domain's DNS `A` record points to the server.
 - **DNS Manager (BIND9 Authoritative Server):** One-click hardened BIND9 installation (open recursion disabled, response rate-limiting, `allow-transfer { none; }`), full DNS Zone & Record CRUD (`A`, `AAAA`, `CNAME`, `MX`, `TXT`, `NS`, `SRV`, `CAA`), auto-generated default zone templates (SOA, NS1/NS2, A, MX, SPF, DMARC), pre-reload `named-checkzone` / `named-checkconf` validation, and built-in live `dig` lookup (`127.0.0.1`, `1.1.1.1`, `8.8.8.8`).
-- **Backup & Restore Manager (Manual + Scheduled):** One-click `.tar.gz` backups for individual sites (files, linked MariaDB dumps, VHost & DNS configs) or Full Server backups stored securely in `/var/backups/velopanel` (`0700`/`0600`), instant archive download, safe one-click restore (with tar traversal protection and `www-data` ownership repair), plus automated daily/weekly scheduling with configurable retention pruning.
+- **Backup & Restore Manager (Local + Remote SSH Off-Site):** Fast single-pass `.tar.gz` archiving (`pigz -1` / `gzip -1`) for individual sites or Full Server snapshots, safe one-click restore (with tar traversal protection and `www-data` ownership repair), configurable **1×–7× backups per week** with interactive weekday selection, **Remote SSH Off-Site Backup** (password or SSH private key, live connection test, atomic upload + byte-size verification, and automatic post-upload pruning of previous remote backups), plus live per-site progress bar, streaming logs, and Stop control.
+- **Server Information & Hostname SSL:** Real-time CPU model/cores/frequency/cache/load average, RAM & Swap breakdown, kernel/virtualization/filesystem details on the Dashboard, plus dedicated **Panel Hostname Domain** binding with Let's Encrypt HTTPS (`:443` / `:8443`) and branded catch-all landing page on raw server IP.
 - **Security Center & Hardening:** Built-in security audit score (0–100), **UFW Firewall Manager** (add/delete Allow/Deny/Limit rules with SSH `:22` & Panel `:8080` lockout protection), **Fail2ban** intrusion prevention (`sshd` & `pure-ftpd` jails + live IP ban/unban), one-click kernel `sysctl` + `unattended-upgrades` hardening, plus VeloPanel HTTP/Auth hardening (**CSP**, **CSRF Origin guard**, **brute-force 15-min lockout**, constant-time login, and automatic session invalidation on password change).
 - **Bilingual UI (English & Turkish):** Instant `TR | EN` language switcher available on the login screen, admin sidebar, settings, and customer panel (persisted in `localStorage`).
 - **Multi-Tenant Customer Panel (RBAC):** Separate **Root/Admin (WHM)** and **Site Customer (cPanel)** views on the same login URL. Grant 10 granular per-site permissions (`Files`, `Databases`, `FTP`, `DNS`, `Backups`, `Crons (www-data only)`, `SSL`, `PHP`, `Logs`, optional `VHost Config`) enforced server-side on every API route.
