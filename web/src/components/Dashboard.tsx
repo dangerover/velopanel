@@ -13,6 +13,7 @@ import {
   Plus,
   ArrowDownCircle,
   ArrowUpCircle,
+  Info,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
@@ -226,6 +227,165 @@ export function Dashboard({ onNavigate, notify }: Props) {
             </div>
           )
         })}
+      </div>
+
+      {/* Server Information (CPU, RAM, Swap & System Hardware Specs) */}
+      <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Info className="w-4 h-4 text-cyan-400" />
+            {tx('Sunucu Bilgileri (İşlemci, RAM & Donanım)', 'Server Information (CPU, RAM & Hardware)')}
+          </h3>
+          <div className="flex items-center gap-2 text-[11px] font-mono text-slate-400">
+            {m.arch && (
+              <span className="px-2 py-0.5 rounded-md bg-[#090d16] border border-[#1a253b] text-slate-300">
+                {m.arch}
+              </span>
+            )}
+            {m.virtualization && (
+              <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/25 text-cyan-300">
+                {m.virtualization}
+              </span>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+          {/* Processor Specs */}
+          <div className="p-4 rounded-xl bg-[#090d16] border border-[#1a253b] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-cyan-300 flex items-center gap-1.5">
+                <Cpu className="w-4 h-4" /> {tx('İşlemci (CPU)', 'Processor (CPU)')}
+              </span>
+              <span className="font-mono text-[11px] text-slate-400">{m.cpu_cores} vCPU</span>
+            </div>
+            <div className="text-white font-semibold leading-snug break-words" title={m.cpu_model}>
+              {m.cpu_model || `${m.cpu_cores}-Core ${m.arch || 'CPU'}`}
+            </div>
+            <div className="space-y-1.5 pt-2 border-t border-[#162035] text-[11px]">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">{tx('Çekirdek / Mimari', 'Cores / Arch')}</span>
+                <span className="font-mono text-slate-200">
+                  {m.cpu_cores} {tx('Çekirdek', 'Cores')} ({m.arch || 'x86_64'})
+                </span>
+              </div>
+              {m.cpu_mhz ? (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">{tx('Saat Hızı', 'Clock Speed')}</span>
+                  <span className="font-mono text-slate-200">
+                    {(m.cpu_mhz / 1000).toFixed(2)} GHz ({Math.round(m.cpu_mhz)} MHz)
+                  </span>
+                </div>
+              ) : null}
+              {m.cpu_cache && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">{tx('Önbellek (Cache)', 'CPU Cache')}</span>
+                  <span className="font-mono text-slate-200">{m.cpu_cache}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">{tx('Yük Ortalaması', 'Load Average')}</span>
+                <span className="font-mono text-emerald-300">
+                  {m.load_1.toFixed(2)} / {m.load_5.toFixed(2)} / {m.load_15.toFixed(2)}
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Memory & Swap Specs */}
+          <div className="p-4 rounded-xl bg-[#090d16] border border-[#1a253b] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-emerald-300 flex items-center gap-1.5">
+                <MemoryStick className="w-4 h-4" /> {tx('Bellek (RAM & Swap)', 'Memory (RAM & Swap)')}
+              </span>
+              <span className="font-mono text-[11px] text-slate-400">
+                {(m.mem_total_mb / 1024).toFixed(2)} GB
+              </span>
+            </div>
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">{tx('Toplam RAM', 'Total RAM')}</span>
+                <span className="font-mono text-white font-semibold">
+                  {(m.mem_total_mb / 1024).toFixed(2)} GB ({m.mem_total_mb} MB)
+                </span>
+              </div>
+              <div className="flex items-center justify-between">
+                <span className="text-slate-500">{tx('Kullanılan / Boş', 'Used / Available')}</span>
+                <span className="font-mono text-slate-200">
+                  {(m.mem_used_mb / 1024).toFixed(2)} GB / {((m.mem_avail_mb ?? Math.max(0, m.mem_total_mb - m.mem_used_mb)) / 1024).toFixed(2)} GB
+                </span>
+              </div>
+              {m.mem_cached_mb !== undefined && m.mem_cached_mb > 0 && (
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">{tx('Tampon / Önbellek', 'Buffers / Cached')}</span>
+                  <span className="font-mono text-cyan-300">{(m.mem_cached_mb / 1024).toFixed(2)} GB</span>
+                </div>
+              )}
+              <div className="pt-2 mt-1 border-t border-[#162035] space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-slate-500">{tx('Swap Bellek', 'Swap Memory')}</span>
+                  <span className="font-mono text-slate-200">
+                    {m.swap_total_mb && m.swap_total_mb > 0
+                      ? `${m.swap_used_mb ?? 0} MB / ${(m.swap_total_mb / 1024).toFixed(2)} GB (${(m.swap_percent ?? 0).toFixed(1)}%)`
+                      : tx('Tanımlı Değil', 'Not Configured')}
+                  </span>
+                </div>
+                {m.swap_total_mb && m.swap_total_mb > 0 ? (
+                  <div className="w-full h-1.5 bg-[#161f30] rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-indigo-400 rounded-full"
+                      style={{ width: `${Math.min(100, Math.max(2, m.swap_percent ?? 0))}%` }}
+                    />
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          {/* System, OS & Storage Specs */}
+          <div className="p-4 rounded-xl bg-[#090d16] border border-[#1a253b] space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="font-semibold text-indigo-300 flex items-center gap-1.5">
+                <Server className="w-4 h-4" /> {tx('Sistem & Depolama', 'System & Storage')}
+              </span>
+              {m.disk_fs && (
+                <span className="font-mono text-[11px] text-slate-400 uppercase">{m.disk_fs}</span>
+              )}
+            </div>
+            <div className="space-y-1.5 text-[11px]">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 shrink-0">{tx('İşletim Sistemi', 'OS')}</span>
+                <span className="text-white font-medium truncate" title={m.os}>{m.os}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 shrink-0">{tx('Çekirdek (Kernel)', 'Kernel')}</span>
+                <span className="font-mono text-slate-200 truncate" title={m.kernel}>{m.kernel}</span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 shrink-0">IPv4</span>
+                <span className="font-mono text-emerald-300">{m.ip_address || '127.0.0.1'}</span>
+              </div>
+              {m.ipv6_address && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">IPv6</span>
+                  <span className="font-mono text-slate-300 truncate" title={m.ipv6_address}>{m.ipv6_address}</span>
+                </div>
+              )}
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-slate-500 shrink-0">{tx('Disk (Boş / Toplam)', 'Disk (Free / Total)')}</span>
+                <span className="font-mono text-slate-200">
+                  {(m.disk_free_gb ?? Math.max(0, m.disk_total_gb - m.disk_used_gb)).toFixed(1)} GB / {m.disk_total_gb.toFixed(1)} GB
+                </span>
+              </div>
+              {m.timezone && (
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-500 shrink-0">{tx('Saat Dilimi', 'Timezone')}</span>
+                  <span className="font-mono text-slate-300">{m.timezone}</span>
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
       </div>
 
       {/* Live Network Summary Strip */}

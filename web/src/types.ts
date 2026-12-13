@@ -43,19 +43,33 @@ export interface SystemMetrics {
   hostname: string
   os: string
   kernel: string
+  arch?: string
+  virtualization?: string
+  timezone?: string
   ip_address: string
+  ipv6_address?: string
   uptime_seconds: number
+  cpu_model?: string
   cpu_cores: number
+  cpu_mhz?: number
+  cpu_cache?: string
   cpu_percent: number
   load_1: number
   load_5: number
   load_15: number
   mem_total_mb: number
   mem_used_mb: number
+  mem_avail_mb?: number
+  mem_cached_mb?: number
   mem_percent: number
+  swap_total_mb?: number
+  swap_used_mb?: number
+  swap_percent?: number
   disk_total_gb: number
   disk_used_gb: number
+  disk_free_gb?: number
   disk_percent: number
+  disk_fs?: string
   mode: string
   web_engine?: 'nginx' | 'openlitespeed' | 'litespeed'
   services: ServiceInfo[]

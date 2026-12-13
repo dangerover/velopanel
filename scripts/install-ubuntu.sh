@@ -163,6 +163,7 @@ WantedBy=multi-user.target
 EOF
 
 systemctl daemon-reload
+sed -i 's/ssl_prefer_server_ciphers on;/ssl_prefer_server_ciphers off;/' /etc/nginx/nginx.conf || true
 nginx -t && systemctl enable --now nginx
 systemctl enable --now mariadb cron pure-ftpd certbot.timer velopanel
 

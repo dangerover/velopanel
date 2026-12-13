@@ -111,11 +111,68 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 	if out, err := runCmd(3*time.Second, "uname", "-r"); err == nil {
 		m.Kernel = strings.TrimSpace(out)
 	}
-	if out, err := runCmd(3*time.Second, "hostname", "-I"); err == nil {
-		fields := strings.Fields(out)
-		if len(fields) > 0 {
-			m.IPAddress = fields[0]
+	if out, err := runCmd(3*time.Second, "uname", "-m"); err == nil {
+		m.Arch = strings.TrimSpace(out)
+	}
+	if out, err := runCmd(2*time.Second, "systemd-detect-virt"); err == nil {
+		v := strings.TrimSpace(out)
+		if v == "" || v == "none" {
+			m.Virtualization = "Bare Metal"
+		} else {
+			m.Virtualization = strings.ToUpper(v)
 		}
+	} else {
+		m.Virtualization = "Bare Metal"
+	}
+	if b, err := os.ReadFile("/etc/timezone"); err == nil && strings.TrimSpace(string(b)) != "" {
+		m.Timezone = strings.TrimSpace(string(b))
+	} else if out, err := runCmd(2*time.Second, "date", "+%Z (%z)"); err == nil {
+		m.Timezone = strings.TrimSpace(out)
+	}
+	if out, err := runCmd(3*time.Second, "hostname", "-I"); err == nil {
+		for _, f := range strings.Fields(out) {
+			if strings.Contains(f, ":") {
+				if m.IPv6Address == "" && !strings.HasPrefix(strings.ToLower(f), "fe80:") {
+					m.IPv6Address = f
+				}
+			} else if m.IPAddress == "" {
+				m.IPAddress = f
+			}
+		}
+	}
+
+	// CPU hardware specs (/proc/cpuinfo)
+	if b, err := os.ReadFile("/proc/cpuinfo"); err == nil {
+		for _, line := range strings.Split(string(b), "\n") {
+			parts := strings.SplitN(line, ":", 2)
+			if len(parts) != 2 {
+				continue
+			}
+			k := strings.TrimSpace(parts[0])
+			v := strings.TrimSpace(parts[1])
+			switch k {
+			case "model name", "Hardware", "Processor":
+				if m.CPUModel == "" && v != "" {
+					m.CPUModel = v
+				}
+			case "cpu MHz":
+				if m.CPUMHz == 0 {
+					if mhz, err := strconv.ParseFloat(v, 64); err == nil {
+						m.CPUMHz = float64(int(mhz*10)) / 10
+					}
+				}
+			case "cache size":
+				if m.CPUCache == "" && v != "" {
+					m.CPUCache = v
+				}
+			}
+			if m.CPUModel != "" && m.CPUMHz > 0 && m.CPUCache != "" {
+				break
+			}
+		}
+	}
+	if m.CPUModel == "" {
+		m.CPUModel = fmt.Sprintf("%d-Core %s Processor", m.CPUCores, m.Arch)
 	}
 
 	// Uptime
@@ -145,9 +202,9 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 		}
 	}
 
-	// Memory
+	// Memory & Swap (/proc/meminfo)
 	if b, err := os.ReadFile("/proc/meminfo"); err == nil {
-		var totalKB, availKB uint64
+		var totalKB, availKB, buffersKB, cachedKB, swapTotalKB, swapFreeKB uint64
 		for _, line := range strings.Split(string(b), "\n") {
 			fields := strings.Fields(line)
 			if len(fields) < 2 {
@@ -159,28 +216,47 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 				totalKB = val
 			case "MemAvailable:":
 				availKB = val
+			case "Buffers:":
+				buffersKB = val
+			case "Cached:":
+				cachedKB = val
+			case "SwapTotal:":
+				swapTotalKB = val
+			case "SwapFree:":
+				swapFreeKB = val
 			}
 		}
 		if totalKB > 0 {
 			usedKB := totalKB - availKB
 			m.MemTotalMB = totalKB / 1024
 			m.MemUsedMB = usedKB / 1024
+			m.MemAvailMB = availKB / 1024
+			m.MemCachedMB = (buffersKB + cachedKB) / 1024
 			m.MemPercent = float64(int((float64(usedKB)/float64(totalKB))*1000)) / 10
+		}
+		if swapTotalKB > 0 {
+			swapUsedKB := swapTotalKB - swapFreeKB
+			m.SwapTotalMB = swapTotalKB / 1024
+			m.SwapUsedMB = swapUsedKB / 1024
+			m.SwapPercent = float64(int((float64(swapUsedKB)/float64(swapTotalKB))*1000)) / 10
 		}
 	}
 
-	// Disk
-	if out, err := runCmd(3*time.Second, "df", "-B1", "/"); err == nil {
+	// Disk + Filesystem type
+	if out, err := runCmd(3*time.Second, "df", "-T", "-B1", "/"); err == nil {
 		lines := strings.Split(strings.TrimSpace(out), "\n")
 		if len(lines) >= 2 {
 			fields := strings.Fields(lines[1])
-			if len(fields) >= 4 {
-				tot, _ := strconv.ParseFloat(fields[1], 64)
-				used, _ := strconv.ParseFloat(fields[2], 64)
+			if len(fields) >= 5 {
+				m.DiskFS = fields[1]
+				tot, _ := strconv.ParseFloat(fields[2], 64)
+				used, _ := strconv.ParseFloat(fields[3], 64)
+				avail, _ := strconv.ParseFloat(fields[4], 64)
 				if tot > 0 {
 					gb := float64(1024 * 1024 * 1024)
 					m.DiskTotalGB = float64(int((tot/gb)*10)) / 10
 					m.DiskUsedGB = float64(int((used/gb)*10)) / 10
+					m.DiskFreeGB = float64(int((avail/gb)*10)) / 10
 					m.DiskPercent = float64(int((used/tot)*1000)) / 10
 				}
 			}
