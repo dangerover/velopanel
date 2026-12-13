@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import {
   Archive,
   Download,
@@ -105,10 +105,34 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
   // Schedule & Remote SSH state
   const [remotePassword, setRemotePassword] = useState('')
   const [remoteKey, setRemoteKey] = useState('')
+  const [scheduleDirty, setScheduleDirty] = useState(false)
+  const scheduleDirtyRef = useRef(false)
+  const scheduleLoadedRef = useRef(false)
+  const scheduleVersionRef = useRef(0)
   const [savingSched, setSavingSched] = useState(false)
   const [runningSched, setRunningSched] = useState(false)
   const [testingSSH, setTestingSSH] = useState(false)
   const [sshTestRes, setSshTestRes] = useState<RemoteSSHTestResult | null>(null)
+
+  const markDirty = (dirty: boolean) => {
+    scheduleDirtyRef.current = dirty
+    setScheduleDirty(dirty)
+  }
+
+  const normalizeSchedule = (s: BackupScheduleConfig): BackupScheduleConfig => {
+    const bpw =
+      s.backups_per_week && s.backups_per_week >= 1 && s.backups_per_week <= 7
+        ? s.backups_per_week
+        : s.frequency === 'weekly'
+          ? 1
+          : 7
+    return {
+      ...s,
+      backups_per_week: bpw,
+      weekdays: s.weekdays && s.weekdays.length > 0 ? s.weekdays : defaultWeekdaysForCount(bpw),
+      remote_ssh: { ...DEFAULT_REMOTE_SSH, ...(s.remote_ssh || {}) },
+    }
+  }
 
   // Restore modal
   const [restoreTarget, setRestoreTarget] = useState<BackupRecord | null>(null)
@@ -129,23 +153,39 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
 
   const load = async (silent = false) => {
     if (!silent) setLoading(true)
+    const reqVersion = scheduleVersionRef.current
     try {
       const res = await api.listBackups(siteId)
       setBackups(res.backups || [])
       setStorage(res.storage || null)
-      if (res.schedule) {
-        const s = res.schedule
-        const bpw = s.backups_per_week && s.backups_per_week >= 1 && s.backups_per_week <= 7
-          ? s.backups_per_week
-          : s.frequency === 'weekly'
-            ? 1
-            : 7
-        setSchedule({
-          ...s,
-          backups_per_week: bpw,
-          weekdays: s.weekdays && s.weekdays.length > 0 ? s.weekdays : defaultWeekdaysForCount(bpw),
-          remote_ssh: { ...DEFAULT_REMOTE_SSH, ...(s.remote_ssh || {}) },
-        })
+      if (res.schedule && reqVersion === scheduleVersionRef.current) {
+        const normalized = normalizeSchedule(res.schedule)
+        if (!scheduleLoadedRef.current || (!silent && !scheduleDirtyRef.current)) {
+          // Initial load or explicit manual refresh when there are no unsaved edits
+          scheduleLoadedRef.current = true
+          setSchedule(normalized)
+        } else {
+          // Background polling / silent refresh: NEVER overwrite user-edited form fields.
+          // Only merge read-only live execution & remote sync status fields.
+          setSchedule((prev) => {
+            if (!prev) {
+              scheduleLoadedRef.current = true
+              return normalized
+            }
+            return {
+              ...prev,
+              last_run_at: normalized.last_run_at,
+              last_status: normalized.last_status,
+              last_log: normalized.last_log,
+              remote_ssh: {
+                ...prev.remote_ssh,
+                last_sync_at: normalized.remote_ssh.last_sync_at,
+                last_sync_status: normalized.remote_ssh.last_sync_status,
+                last_sync_message: normalized.remote_ssh.last_sync_message,
+              },
+            }
+          })
+        }
       }
       setSchedRunning(!!res.scheduler_running)
       setNextRunAt(res.next_run_at || '')
@@ -250,39 +290,55 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
     }
   }
 
+  const updateSchedule = (patch: Partial<BackupScheduleConfig>) => {
+    markDirty(true)
+    setSchedule((prev) => (prev ? { ...prev, ...patch } : prev))
+  }
+
   const updateRemote = (patch: Partial<RemoteSSHBackupConfig>) => {
-    if (!schedule) return
-    setSchedule({
-      ...schedule,
-      remote_ssh: { ...schedule.remote_ssh, ...patch },
-    })
+    markDirty(true)
+    setSchedule((prev) =>
+      prev
+        ? {
+            ...prev,
+            remote_ssh: { ...prev.remote_ssh, ...patch },
+          }
+        : prev,
+    )
   }
 
   const onBackupsPerWeekChange = (count: number) => {
-    if (!schedule) return
-    setSchedule({
-      ...schedule,
-      backups_per_week: count,
-      frequency: count === 7 ? 'daily' : 'weekly',
-      weekdays: defaultWeekdaysForCount(count),
-    })
+    markDirty(true)
+    setSchedule((prev) =>
+      prev
+        ? {
+            ...prev,
+            backups_per_week: count,
+            frequency: count === 7 ? 'daily' : 'weekly',
+            weekdays: defaultWeekdaysForCount(count),
+          }
+        : prev,
+    )
   }
 
   const toggleWeekday = (dayId: number) => {
-    if (!schedule) return
-    const cur = schedule.weekdays || []
-    let next: number[]
-    if (cur.includes(dayId)) {
-      if (cur.length <= 1) return // Keep at least 1 day selected
-      next = cur.filter((d) => d !== dayId)
-    } else {
-      next = [...cur, dayId]
-    }
-    setSchedule({
-      ...schedule,
-      weekdays: next,
-      backups_per_week: next.length,
-      frequency: next.length === 7 ? 'daily' : 'weekly',
+    markDirty(true)
+    setSchedule((prev) => {
+      if (!prev) return prev
+      const cur = prev.weekdays || []
+      let next: number[]
+      if (cur.includes(dayId)) {
+        if (cur.length <= 1) return prev // Keep at least 1 day selected
+        next = cur.filter((d) => d !== dayId)
+      } else {
+        next = [...cur, dayId]
+      }
+      return {
+        ...prev,
+        weekdays: next,
+        backups_per_week: next.length,
+        frequency: next.length === 7 ? 'daily' : 'weekly',
+      }
     })
   }
 
@@ -300,10 +356,13 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
         },
       }
       const res = await api.updateBackupSchedule(payload)
-      setSchedule(res.schedule)
+      scheduleVersionRef.current += 1
+      scheduleLoadedRef.current = true
+      setSchedule(normalizeSchedule(res.schedule))
       setNextRunAt(res.next_run_at || '')
       setRemotePassword('')
       setRemoteKey('')
+      markDirty(false)
       notify(tx('Yedekleme zamanlaması ve uzak SSH ayarları kaydedildi', 'Backup schedule and remote SSH settings saved'))
     } catch (e: any) {
       notify(e.message, 'err')
@@ -566,7 +625,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                 <input
                   type="checkbox"
                   checked={schedule.enabled}
-                  onChange={(e) => setSchedule({ ...schedule, enabled: e.target.checked })}
+                  onChange={(e) => updateSchedule({ enabled: e.target.checked })}
                   className="rounded border-slate-600 bg-[#090d16] text-emerald-500"
                 />
                 {schedule.enabled ? tx('Zamanlayıcı Aktif', 'Scheduler Enabled') : tx('Zamanlayıcı Kapalı', 'Scheduler Disabled')}
@@ -597,7 +656,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                 <label className="block text-[11px] text-slate-400 mb-1">{tx('Kapsam', 'Scope')}</label>
                 <select
                   value={schedule.scope}
-                  onChange={(e) => setSchedule({ ...schedule, scope: e.target.value as 'sites' | 'full' })}
+                  onChange={(e) => updateSchedule({ scope: e.target.value as 'sites' | 'full' })}
                   className="w-full px-2.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs text-white"
                 >
                   <option value="sites">{tx('Her Site Ayrı', 'Per Site')}</option>
@@ -612,7 +671,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                     min={0}
                     max={23}
                     value={schedule.hour}
-                    onChange={(e) => setSchedule({ ...schedule, hour: Number(e.target.value) })}
+                    onChange={(e) => updateSchedule({ hour: Number(e.target.value) })}
                     className="w-1/2 px-2 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs text-white font-mono text-center"
                   />
                   <input
@@ -620,7 +679,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                     min={0}
                     max={59}
                     value={schedule.minute}
-                    onChange={(e) => setSchedule({ ...schedule, minute: Number(e.target.value) })}
+                    onChange={(e) => updateSchedule({ minute: Number(e.target.value) })}
                     className="w-1/2 px-2 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs text-white font-mono text-center"
                   />
                 </div>
@@ -632,7 +691,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                   min={1}
                   max={60}
                   value={schedule.retention}
-                  onChange={(e) => setSchedule({ ...schedule, retention: Number(e.target.value) })}
+                  onChange={(e) => updateSchedule({ retention: Number(e.target.value) })}
                   className="w-full px-2.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs text-white font-mono"
                 />
               </div>
@@ -770,7 +829,10 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                       <input
                         type="password"
                         value={remotePassword}
-                        onChange={(e) => setRemotePassword(e.target.value)}
+                        onChange={(e) => {
+                          setRemotePassword(e.target.value)
+                          markDirty(true)
+                        }}
                         placeholder={schedule.remote_ssh.has_password ? '••••••••••••' : tx('Uzak sunucu SSH şifresi', 'Remote server SSH password')}
                         className="w-full px-3 py-2 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
                       />
@@ -789,7 +851,10 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                       <textarea
                         rows={3}
                         value={remoteKey}
-                        onChange={(e) => setRemoteKey(e.target.value)}
+                        onChange={(e) => {
+                          setRemoteKey(e.target.value)
+                          markDirty(true)
+                        }}
                         placeholder="-----BEGIN OPENSSH PRIVATE KEY-----&#10;..."
                         className="w-full px-3 py-2 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-[11px] font-mono text-white"
                       />
@@ -888,10 +953,18 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
               <button
                 type="submit"
                 disabled={savingSched}
-                className="flex-1 py-2.5 px-4 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5"
+                className={`flex-1 py-2.5 px-4 rounded-xl text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-1.5 transition ${
+                  scheduleDirty
+                    ? 'bg-amber-400 hover:bg-amber-300 shadow-lg shadow-amber-500/20'
+                    : 'bg-cyan-500 hover:bg-cyan-400'
+                }`}
               >
                 <Save className="w-3.5 h-3.5" />
-                {savingSched ? tx('Kaydediliyor...', 'Saving...') : tx('Ayarları Kaydet', 'Save Backup Settings')}
+                {savingSched
+                  ? tx('Kaydediliyor...', 'Saving...')
+                  : scheduleDirty
+                    ? tx('Değişiklikleri Kaydet *', 'Save Changes *')
+                    : tx('Ayarları Kaydet', 'Save Backup Settings')}
               </button>
               <button
                 type="button"

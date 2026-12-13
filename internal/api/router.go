@@ -212,12 +212,16 @@ func (s *Server) spaHandler() http.Handler {
 		f, err := s.uiFS.Open(cleanPath)
 		if err != nil {
 			// SPA fallback to index.html
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
 			r2 := r.Clone(r.Context())
 			r2.URL.Path = "/"
 			fileServer.ServeHTTP(w, r2)
 			return
 		}
 		f.Close()
+		if cleanPath == "index.html" {
+			w.Header().Set("Cache-Control", "no-cache, must-revalidate")
+		}
 		fileServer.ServeHTTP(w, r)
 	})
 }
