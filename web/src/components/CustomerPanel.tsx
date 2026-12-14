@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
+import { ThemeSwitch } from '../theme'
 import type { AuthMe, Site } from '../types'
 import { FileManager } from './FileManager'
 import { DatabasesView } from './DatabasesView'
@@ -269,6 +270,10 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
         </nav>
 
         <div className="p-3 border-t border-[#1a253b] space-y-2">
+          <div className="flex items-center justify-between px-2">
+            <span className="text-[11px] text-slate-500 font-medium">{tx('Tema', 'Theme')}</span>
+            <ThemeSwitch compact />
+          </div>
           <div className="flex items-center justify-between px-2">
             <span className="text-[11px] text-slate-500 font-medium">{tx('Dil / Language', 'Language')}</span>
             <LangSwitch compact />

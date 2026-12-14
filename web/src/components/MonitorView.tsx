@@ -107,6 +107,7 @@ function TrafficChart({ points }: { points: TrafficPoint[] }) {
               x2={width - padX}
               y1={y}
               y2={y}
+              className="vp-chart-grid"
               stroke="#1a253b"
               strokeDasharray="4 4"
             />
@@ -114,8 +115,8 @@ function TrafficChart({ points }: { points: TrafficPoint[] }) {
         })}
         <path d={rxArea} fill="url(#rxGrad)" />
         <path d={txArea} fill="url(#txGrad)" />
-        <path d={rxLine} fill="none" stroke="#34d399" strokeWidth="2.2" strokeLinejoin="round" />
-        <path d={txLine} fill="none" stroke="#22d3ee" strokeWidth="2.2" strokeLinejoin="round" />
+        <path d={rxLine} fill="none" className="vp-chart-rx" stroke="#34d399" strokeWidth="2.2" strokeLinejoin="round" />
+        <path d={txLine} fill="none" className="vp-chart-tx" stroke="#22d3ee" strokeWidth="2.2" strokeLinejoin="round" />
       </svg>
       <div className="flex items-center justify-between text-[10px] font-mono text-slate-500 mt-1">
         <span>{data[0]?.time}</span>

@@ -1,9 +1,25 @@
 <!doctype html>
-<html lang="en" class="dark">
+<html lang="en" data-theme="dark" data-theme-pref="system" class="dark">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>VeloPanel — Fast PHP Hosting Control Panel</title>
+    <script>
+      (function () {
+        try {
+          var pref = localStorage.getItem('velopanel_theme');
+          if (pref !== 'light' && pref !== 'dark' && pref !== 'system') pref = 'system';
+          var sysDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved = pref === 'system' ? (sysDark ? 'dark' : 'light') : pref;
+          var root = document.documentElement;
+          root.setAttribute('data-theme', resolved);
+          root.setAttribute('data-theme-pref', pref);
+          root.style.colorScheme = resolved;
+          root.classList.remove('dark', 'light');
+          root.classList.add(resolved);
+        } catch (e) {}
+      })();
+    </script>
   </head>
   <body class="bg-[#090d16] text-slate-100 antialiased selection:bg-emerald-500/30 selection:text-emerald-200">
     <div id="root"></div>

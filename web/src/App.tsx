@@ -24,6 +24,7 @@ import {
 } from 'lucide-react'
 import { api } from './api'
 import { useI18n, LangSwitch } from './i18n'
+import { ThemeSwitch } from './theme'
 import type { AuthMe, Site } from './types'
 import { Login } from './components/Login'
 import { Dashboard } from './components/Dashboard'
@@ -208,6 +209,10 @@ export default function App() {
 
         <div className="p-3 border-t border-[#1a253b] space-y-2">
           <div className="flex items-center justify-between px-2">
+            <span className="text-[11px] text-slate-500 font-medium">{tx('Tema', 'Theme')}</span>
+            <ThemeSwitch compact />
+          </div>
+          <div className="flex items-center justify-between px-2">
             <span className="text-[11px] text-slate-500 font-medium">{tx('Dil / Language', 'Language')}</span>
             <LangSwitch compact />
           </div>
@@ -241,7 +246,10 @@ export default function App() {
             <Zap className="w-4 h-4 text-emerald-400" />
             VeloPanel
           </button>
-          <LangSwitch compact />
+          <div className="flex items-center gap-1.5">
+            <ThemeSwitch compact />
+            <LangSwitch compact />
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">

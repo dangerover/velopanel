@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { Zap, Lock, User, ArrowRight, ShieldCheck } from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
+import { ThemeSwitch } from '../theme'
 
 import type { AuthMe } from '../types'
 
@@ -42,8 +43,9 @@ export function Login({ mode, version, onLogin }: Props) {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.12),_transparent_60%),#090d16] relative">
-      <div className="absolute top-5 right-5">
+    <div className="vp-login-shell min-h-screen flex items-center justify-center p-4 bg-[radial-gradient(ellipse_at_top,_rgba(16,185,129,0.12),_transparent_60%),#090d16] relative">
+      <div className="absolute top-5 right-5 flex items-center gap-2">
+        <ThemeSwitch compact />
         <LangSwitch />
       </div>
       <div className="w-full max-w-md">

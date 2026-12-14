@@ -14,9 +14,11 @@ import {
   AlertTriangle,
   Trash2,
   Lock,
+  SunMoon,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
+import { useTheme, ThemeSwitch } from '../theme'
 import type { HostnameStatus } from '../types'
 
 interface Props {
@@ -28,6 +30,7 @@ interface Props {
 
 export function SettingsView({ username, mode, version, notify }: Props) {
   const { tx } = useI18n()
+  const { preference, resolved } = useTheme()
 
   // Hostname & Panel SSL state
   const [hostStatus, setHostStatus] = useState<HostnameStatus | null>(null)
@@ -448,6 +451,28 @@ export function SettingsView({ username, mode, version, notify }: Props) {
             </button>
           </div>
         </form>
+      </div>
+
+      {/* Appearance / Theme Selector */}
+      <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <SunMoon className="w-4 h-4 text-amber-400" />
+            {tx('Görünüm & Tema (Gündüz / Gece)', 'Appearance & Theme (Light / Dark)')}
+          </h3>
+          <p className="text-xs text-slate-400 mt-1">
+            {preference === 'system'
+              ? tx(
+                  `Sistem ayarlarına göre otomatik seçiliyor (Şu an aktif: ${resolved === 'light' ? 'Gündüz Modu' : 'Gece Modu'}).`,
+                  `Automatically follows your OS theme (Currently active: ${resolved === 'light' ? 'Light Mode' : 'Dark Mode'}).`,
+                )
+              : tx(
+                  'Otomatik (Sistem), Gündüz veya Gece modu arasında anında geçiş yapabilirsiniz.',
+                  'Switch instantaneously between Auto (System), Light, and Dark modes.',
+                )}
+          </p>
+        </div>
+        <ThemeSwitch />
       </div>
 
       {/* Language Selector */}

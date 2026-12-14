@@ -5,6 +5,7 @@
 @layer base {
   body {
     font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    transition: background-color 180ms ease, color 180ms ease;
   }
 }
 
@@ -21,4 +22,242 @@
 }
 ::-webkit-scrollbar-thumb:hover {
   background: #33496e;
+}
+
+/* ==========================================================================
+   VeloPanel Light / Day Mode (html[data-theme="light"])
+   Automatically activated via OS prefers-color-scheme or ThemeSwitch.
+   ========================================================================== */
+
+html[data-theme="light"] body {
+  background-color: #f1f5f9 !important;
+  color: #0f172a !important;
+}
+
+html[data-theme="light"] ::-webkit-scrollbar-track {
+  background: #f1f5f9;
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb {
+  background: #cbd5e1;
+}
+html[data-theme="light"] ::-webkit-scrollbar-thumb:hover {
+  background: #94a3b8;
+}
+
+/* Login shell hero backdrop */
+html[data-theme="light"] .vp-login-shell {
+  background: radial-gradient(ellipse at top, rgba(16, 185, 129, 0.14), transparent 58%), #f1f5f9 !important;
+}
+
+/* Core dark surfaces -> crisp light canvas & elevated cards */
+html[data-theme="light"] .bg-\[\#090d16\] {
+  background-color: #f1f5f9 !important;
+}
+html[data-theme="light"] .bg-\[\#090d16\]\/50 {
+  background-color: rgba(241, 245, 249, 0.78) !important;
+}
+html[data-theme="light"] .bg-\[\#0c1220\] {
+  background-color: #ffffff !important;
+}
+html[data-theme="light"] .bg-\[\#0f1623\] {
+  background-color: #ffffff !important;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.06), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+html[data-theme="light"] .bg-\[\#070a12\] {
+  background-color: #f8fafc !important;
+}
+
+/* Nested insets inside white cards get a subtle slate-50 surface */
+html[data-theme="light"] .bg-\[\#0f1623\] .bg-\[\#090d16\] {
+  background-color: #f8fafc !important;
+}
+/* Nested cards inside inset containers stay crisp white */
+html[data-theme="light"] .bg-\[\#090d16\] .bg-\[\#0f1623\] {
+  background-color: #ffffff !important;
+}
+
+/* Form controls stay pure white with crisp borders */
+html[data-theme="light"] input.bg-\[\#090d16\],
+html[data-theme="light"] select.bg-\[\#090d16\],
+html[data-theme="light"] textarea.bg-\[\#090d16\],
+html[data-theme="light"] input.bg-\[\#0f1623\],
+html[data-theme="light"] select.bg-\[\#0f1623\],
+html[data-theme="light"] textarea.bg-\[\#0f1623\] {
+  background-color: #ffffff !important;
+  color: #0f172a !important;
+  border-color: #cbd5e1 !important;
+}
+html[data-theme="light"] input::placeholder,
+html[data-theme="light"] textarea::placeholder {
+  color: #94a3b8 !important;
+}
+
+/* Secondary & interactive surfaces */
+html[data-theme="light"] .bg-\[\#11192b\],
+html[data-theme="light"] .bg-\[\#111a2d\],
+html[data-theme="light"] .bg-\[\#131c2e\] {
+  background-color: #f1f5f9 !important;
+}
+html[data-theme="light"] .bg-\[\#131c2e\]\/50 {
+  background-color: rgba(241, 245, 249, 0.72) !important;
+}
+html[data-theme="light"] .bg-\[\#161f30\] {
+  background-color: #e2e8f0 !important;
+}
+html[data-theme="light"] .bg-\[\#1a253b\],
+html[data-theme="light"] .bg-\[\#1d2940\],
+html[data-theme="light"] .bg-\[\#1f2c44\],
+html[data-theme="light"] .bg-\[\#22304a\] {
+  background-color: #e2e8f0 !important;
+}
+html[data-theme="light"] .bg-slate-800\/80,
+html[data-theme="light"] .bg-slate-800 {
+  background-color: #e2e8f0 !important;
+}
+
+/* Hover backgrounds */
+html[data-theme="light"] .hover\:bg-\[\#11192b\]:hover,
+html[data-theme="light"] .hover\:bg-\[\#111a2d\]:hover,
+html[data-theme="light"] .hover\:bg-\[\#131c2e\]:hover,
+html[data-theme="light"] .hover\:bg-\[\#131c2e\]\/50:hover {
+  background-color: #f1f5f9 !important;
+}
+html[data-theme="light"] .hover\:bg-\[\#1a253b\]:hover,
+html[data-theme="light"] .hover\:bg-\[\#1d2940\]:hover,
+html[data-theme="light"] .hover\:bg-\[\#1f2c44\]:hover,
+html[data-theme="light"] .hover\:bg-\[\#22304a\]:hover {
+  background-color: #cbd5e1 !important;
+}
+
+/* Borders & Dividers */
+html[data-theme="light"] .border-\[\#151e30\],
+html[data-theme="light"] .border-\[\#162035\],
+html[data-theme="light"] .border-\[\#1a253b\] {
+  border-color: #e2e8f0 !important;
+}
+html[data-theme="light"] .border-\[\#1e2b45\],
+html[data-theme="light"] .border-\[\#24334d\] {
+  border-color: #cbd5e1 !important;
+}
+html[data-theme="light"] .divide-\[\#131c2e\] > :not([hidden]) ~ :not([hidden]),
+html[data-theme="light"] .divide-\[\#162035\] > :not([hidden]) ~ :not([hidden]),
+html[data-theme="light"] .divide-\[\#1a253b\] > :not([hidden]) ~ :not([hidden]),
+html[data-theme="light"] .divide-\[\#1a253b\]\/60 > :not([hidden]) ~ :not([hidden]) {
+  border-color: #e2e8f0 !important;
+}
+
+/* Typography (high contrast on light backgrounds) */
+html[data-theme="light"] .text-white {
+  color: #0f172a !important;
+}
+html[data-theme="light"] .text-slate-100 {
+  color: #0f172a !important;
+}
+html[data-theme="light"] .text-slate-200 {
+  color: #1e293b !important;
+}
+html[data-theme="light"] .text-slate-300 {
+  color: #334155 !important;
+}
+html[data-theme="light"] .text-slate-400 {
+  color: #475569 !important;
+}
+html[data-theme="light"] .text-slate-500 {
+  color: #64748b !important;
+}
+html[data-theme="light"] .hover\:text-white:hover,
+html[data-theme="light"] .hover\:text-slate-100:hover,
+html[data-theme="light"] .hover\:text-slate-200:hover {
+  color: #0f172a !important;
+}
+html[data-theme="light"] .hover\:text-slate-300:hover {
+  color: #334155 !important;
+}
+
+/* Preserve pure white text on solid saturated buttons/badges */
+html[data-theme="light"] .bg-indigo-500.text-white,
+html[data-theme="light"] .bg-indigo-600.text-white,
+html[data-theme="light"] .bg-rose-500.text-white,
+html[data-theme="light"] .bg-rose-600.text-white,
+html[data-theme="light"] .bg-red-500.text-white,
+html[data-theme="light"] .bg-red-600.text-white,
+html[data-theme="light"] .bg-emerald-600.text-white,
+html[data-theme="light"] .bg-cyan-600.text-white,
+html[data-theme="light"] .bg-blue-600.text-white,
+html[data-theme="light"] .bg-amber-600.text-white {
+  color: #ffffff !important;
+}
+
+/* Readable accent hues on light backgrounds */
+html[data-theme="light"] .text-emerald-100,
+html[data-theme="light"] .text-emerald-200,
+html[data-theme="light"] .text-emerald-300,
+html[data-theme="light"] .text-emerald-100\/90 {
+  color: #047857 !important;
+}
+html[data-theme="light"] .text-emerald-400 {
+  color: #059669 !important;
+}
+html[data-theme="light"] .hover\:text-emerald-300:hover,
+html[data-theme="light"] .group:hover .group-hover\:text-emerald-300 {
+  color: #047857 !important;
+}
+
+html[data-theme="light"] .text-cyan-200,
+html[data-theme="light"] .text-cyan-300 {
+  color: #0e7490 !important;
+}
+html[data-theme="light"] .text-cyan-400 {
+  color: #0891b2 !important;
+}
+html[data-theme="light"] .hover\:text-cyan-300:hover,
+html[data-theme="light"] .group:hover .group-hover\:text-cyan-300 {
+  color: #0e7490 !important;
+}
+
+html[data-theme="light"] .text-amber-200,
+html[data-theme="light"] .text-amber-300 {
+  color: #b45309 !important;
+}
+html[data-theme="light"] .text-amber-400 {
+  color: #d97706 !important;
+}
+html[data-theme="light"] .hover\:text-amber-300:hover {
+  color: #b45309 !important;
+}
+
+html[data-theme="light"] .text-rose-200,
+html[data-theme="light"] .text-rose-300 {
+  color: #be123c !important;
+}
+html[data-theme="light"] .text-rose-400 {
+  color: #e11d48 !important;
+}
+html[data-theme="light"] .hover\:text-rose-300:hover {
+  color: #be123c !important;
+}
+
+html[data-theme="light"] .text-indigo-200,
+html[data-theme="light"] .text-indigo-300 {
+  color: #4338ca !important;
+}
+html[data-theme="light"] .text-indigo-400 {
+  color: #4f46e5 !important;
+}
+
+/* Modal overlay softer scrim in light mode */
+html[data-theme="light"] .bg-black\/70,
+html[data-theme="light"] .bg-black\/60 {
+  background-color: rgba(15, 23, 42, 0.45) !important;
+}
+
+/* Live Monitor SVG chart light-mode grid & richer strokes */
+html[data-theme="light"] .vp-chart-grid {
+  stroke: #e2e8f0 !important;
+}
+html[data-theme="light"] .vp-chart-rx {
+  stroke: #059669 !important;
+}
+html[data-theme="light"] .vp-chart-tx {
+  stroke: #0891b2 !important;
 }
