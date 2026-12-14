@@ -63,6 +63,11 @@ func RenderNginxConfig(site *store.Site) string {
 		b.WriteString("    ssl_session_timeout 1d;\n")
 	}
 
+	staticFallback := "=404"
+	if site.PHPVersion != "none" && site.Preset != "static" {
+		staticFallback = "/index.php?$query_string"
+	}
+
 	b.WriteString(fmt.Sprintf(`    server_name %s;
     root %s;
     index index.php index.html index.htm;
@@ -92,14 +97,14 @@ func RenderNginxConfig(site *store.Site) string {
     }
 
 %s
-    # Static asset browser caching
+    # Static asset browser caching (falls back to PHP for dynamic image routes like /captcha.png)
     location ~* \.(jpg|jpeg|png|gif|ico|css|js|webp|woff2?|svg|ttf|eot)$ {
         expires 30d;
         add_header Cache-Control "public, no-transform";
-        try_files $uri =404;
+        try_files $uri %s;
     }
 }
-`, serverNameLine, docRoot, accessLog, errorLog, locationBlock))
+`, serverNameLine, docRoot, accessLog, errorLog, locationBlock, staticFallback))
 
 	return b.String()
 }

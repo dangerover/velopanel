@@ -166,6 +166,7 @@ systemctl daemon-reload
 sed -i 's/ssl_prefer_server_ciphers on;/ssl_prefer_server_ciphers off;/' /etc/nginx/nginx.conf || true
 nginx -t && systemctl enable --now nginx
 systemctl enable --now mariadb cron pure-ftpd certbot.timer velopanel
+systemctl restart pure-ftpd || true
 
 ufw allow 21/tcp || true
 ufw allow 22/tcp || true
