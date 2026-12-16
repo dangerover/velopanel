@@ -61,6 +61,10 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		CreatePanelUser  bool     `json:"create_panel_user"`
 		PanelUsername    string   `json:"panel_username"`
 		PanelPassword    string   `json:"panel_password"`
+		NodePort         int      `json:"node_port"`
+		NodeStartCommand string   `json:"node_start_command"`
+		NodeAppDir       string   `json:"node_app_dir"`
+		NodeEnvVars      string   `json:"node_env_vars"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "Gecersiz istek")
@@ -113,12 +117,45 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 	if phpVer == "" {
 		phpVer = "8.3"
 	}
-	if preset == "static" {
+	if preset == "static" || preset == "nodejs" {
 		phpVer = "none"
 	}
 	if err := driver.ValidatePHPVersion(phpVer); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+
+	var nodeCfg *store.NodeConfig
+	if preset == "nodejs" {
+		port := req.NodePort
+		if port <= 0 {
+			port = s.allocateFreeNodePort("")
+		}
+		startCmd := strings.TrimSpace(req.NodeStartCommand)
+		if startCmd == "" {
+			startCmd = "node server.js"
+		}
+		appDir := strings.Trim(strings.TrimSpace(req.NodeAppDir), "/\\")
+		if strings.Contains(appDir, "..") {
+			writeError(w, http.StatusBadRequest, "Invalid Node.js app directory")
+			return
+		}
+		nodeCfg = &store.NodeConfig{
+			Enabled:      true,
+			Port:         port,
+			StartCommand: startCmd,
+			AppDir:       appDir,
+			EnvVars:      req.NodeEnvVars,
+			AutoStart:    true,
+		}
+		if err := driver.ValidateNodeConfig(nodeCfg); err != nil {
+			writeError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if conflictDomain, used := s.isNodePortUsedByOther(nodeCfg.Port, ""); used {
+			writeError(w, http.StatusConflict, fmt.Sprintf("Port %d is already assigned to %s", nodeCfg.Port, conflictDomain))
+			return
+		}
 	}
 
 	pubDir := strings.Trim(strings.TrimSpace(req.PublicSubdir), "/\\")
@@ -150,6 +187,7 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		PublicSubdir: pubDir,
 		PHPVersion:   phpVer,
 		Preset:       preset,
+		Node:         nodeCfg,
 		Status:       "active",
 		CreatedAt:    now,
 		UpdatedAt:    now,
@@ -318,8 +356,28 @@ func (s *Server) handleUpdateSite(w http.ResponseWriter, r *http.Request) {
 		}
 		site.PHPVersion = *req.PHPVersion
 	}
+	prevPreset := site.Preset
 	if req.Preset != nil && *req.Preset != "" {
 		site.Preset = *req.Preset
+	}
+	if site.Preset == "nodejs" {
+		site.PHPVersion = "none"
+		if site.Node == nil {
+			site.Node = &store.NodeConfig{
+				Enabled:      true,
+				Port:         s.allocateFreeNodePort(site.ID),
+				StartCommand: "node server.js",
+				AutoStart:    true,
+			}
+		} else {
+			site.Node.Enabled = true
+		}
+		_ = s.driver.SyncNodeService(&site, prevPreset != "nodejs")
+	} else if prevPreset == "nodejs" && site.Preset != "nodejs" {
+		if site.Node != nil {
+			site.Node.Enabled = false
+		}
+		_ = s.driver.RemoveNodeService(&site)
 	}
 	if req.PublicSubdir != nil {
 		clean := strings.Trim(strings.TrimSpace(*req.PublicSubdir), "/\\")

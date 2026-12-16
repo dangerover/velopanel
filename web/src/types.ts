@@ -112,6 +112,39 @@ export interface MetricsResponse {
   }
 }
 
+export interface NodeConfig {
+  enabled: boolean
+  port: number
+  start_command: string
+  app_dir: string
+  env_vars: string
+  auto_start: boolean
+}
+
+export interface NodeRuntimeInfo {
+  installed: boolean
+  node_version: string
+  npm_version: string
+  node_path: string
+  npm_path: string
+}
+
+export interface NodeAppStatus {
+  runtime: NodeRuntimeInfo
+  service_name: string
+  active: boolean
+  state: string
+  enabled: boolean
+  pid: number
+  memory_mb: number
+  uptime?: string
+  port: number
+  port_open: boolean
+  app_dir: string
+  has_package_json: boolean
+  scripts?: string[]
+}
+
 export interface Site {
   id: string
   domain: string
@@ -119,12 +152,13 @@ export interface Site {
   root_dir: string
   public_subdir: string
   php_version: string
-  preset: 'php' | 'wordpress' | 'laravel' | 'mvc' | 'static'
+  preset: 'php' | 'wordpress' | 'laravel' | 'mvc' | 'static' | 'nodejs'
   ssl_enabled: boolean
   force_https: boolean
   ssl_expires_at?: string
   ssl_issuer?: string
   lscache_enabled?: boolean
+  node?: NodeConfig
   status: string
   created_at: string
   updated_at: string

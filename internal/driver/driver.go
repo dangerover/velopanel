@@ -335,6 +335,38 @@ type Driver interface {
 	IssueHostnameSSL(cfg *store.HostnameConfig, sites []store.Site, email string) (*SSLResult, error)
 	RenewHostnameSSL(cfg *store.HostnameConfig) (*SSLResult, error)
 	RemoveHostnameSSL(cfg *store.HostnameConfig, sites []store.Site) error
+
+	// Node.js Application Manager (systemd + npm + journalctl)
+	GetNodeStatus(site *store.Site) (*NodeAppStatus, error)
+	SyncNodeService(site *store.Site, startNow bool) error
+	RemoveNodeService(site *store.Site) error
+	ControlNodeApp(site *store.Site, action string) error
+	RunNodeCommand(site *store.Site, action string) (string, error)
+	GetNodeLogs(site *store.Site, lines int) (string, error)
+}
+
+type NodeRuntimeInfo struct {
+	Installed   bool   `json:"installed"`
+	NodeVersion string `json:"node_version"`
+	NPMVersion  string `json:"npm_version"`
+	NodePath    string `json:"node_path"`
+	NPMPath     string `json:"npm_path"`
+}
+
+type NodeAppStatus struct {
+	Runtime     NodeRuntimeInfo `json:"runtime"`
+	ServiceName string          `json:"service_name"`
+	Active      bool            `json:"active"`
+	State       string          `json:"state"` // active, inactive, failed, not-configured
+	Enabled     bool            `json:"enabled"`
+	PID         int             `json:"pid"`
+	MemoryMB    float64         `json:"memory_mb"`
+	Uptime      string          `json:"uptime,omitempty"`
+	Port        int             `json:"port"`
+	PortOpen    bool            `json:"port_open"`
+	AppDir      string          `json:"app_dir"`
+	HasPkgJSON  bool            `json:"has_package_json"`
+	Scripts     []string        `json:"scripts,omitempty"`
 }
 
 type HostnameStatus struct {

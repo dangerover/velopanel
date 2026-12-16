@@ -85,6 +85,13 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/sites/{id}/wordpress", s.requireSitePerm("files", s.handleInstallWordPress))
 	mux.HandleFunc("POST /api/sites/{id}/permissions", s.requireSitePerm("files", s.handleFixPermissions))
 
+	// Node.js Application Manager (per-site systemd, npm, logs, env)
+	mux.HandleFunc("GET /api/sites/{id}/node/status", s.requireSitePerm("php", s.handleGetNodeStatus))
+	mux.HandleFunc("PUT /api/sites/{id}/node/config", s.requireSitePerm("php", s.handleUpdateNodeConfig))
+	mux.HandleFunc("POST /api/sites/{id}/node/control", s.requireSitePerm("php", s.handleControlNodeApp))
+	mux.HandleFunc("POST /api/sites/{id}/node/npm", s.requireSitePerm("php", s.handleRunNodeNPM))
+	mux.HandleFunc("GET /api/sites/{id}/node/logs", s.requireSitePerm("php", s.handleGetNodeLogs))
+
 	// Site File Manager (requires files permission)
 	mux.HandleFunc("GET /api/sites/{id}/files", s.requireSitePerm("files", s.handleListFiles))
 	mux.HandleFunc("GET /api/sites/{id}/files/read", s.requireSitePerm("files", s.handleReadFile))

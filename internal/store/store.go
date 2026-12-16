@@ -11,22 +11,32 @@ import (
 	"time"
 )
 
+type NodeConfig struct {
+	Enabled      bool   `json:"enabled"`
+	Port         int    `json:"port"`          // Local loopback port (3000..65000)
+	StartCommand string `json:"start_command"` // e.g. "node server.js", "npm start"
+	AppDir       string `json:"app_dir"`       // Relative subdir inside RootDir ("" = RootDir)
+	EnvVars      string `json:"env_vars"`      // Multiline KEY=VALUE pairs
+	AutoStart    bool   `json:"auto_start"`    // Enable systemd service on boot
+}
+
 type Site struct {
-	ID            string    `json:"id"`
-	Domain        string    `json:"domain"`
-	Aliases       []string  `json:"aliases"`
-	RootDir       string    `json:"root_dir"`
-	PublicSubdir  string    `json:"public_subdir"`
-	PHPVersion    string    `json:"php_version"`
-	Preset        string    `json:"preset"` // php, wordpress, laravel, mvc, static
-	SSLEnabled    bool      `json:"ssl_enabled"`
-	ForceHTTPS    bool      `json:"force_https"`
-	SSLExpiresAt  string    `json:"ssl_expires_at,omitempty"`
-	SSLIssuer      string    `json:"ssl_issuer,omitempty"`
-	LSCacheEnabled bool      `json:"lscache_enabled"`
-	Status         string    `json:"status"` // active, suspended
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	ID             string      `json:"id"`
+	Domain         string      `json:"domain"`
+	Aliases        []string    `json:"aliases"`
+	RootDir        string      `json:"root_dir"`
+	PublicSubdir   string      `json:"public_subdir"`
+	PHPVersion     string      `json:"php_version"`
+	Preset         string      `json:"preset"` // php, wordpress, laravel, mvc, static, nodejs
+	SSLEnabled     bool        `json:"ssl_enabled"`
+	ForceHTTPS     bool        `json:"force_https"`
+	SSLExpiresAt   string      `json:"ssl_expires_at,omitempty"`
+	SSLIssuer      string      `json:"ssl_issuer,omitempty"`
+	LSCacheEnabled bool        `json:"lscache_enabled"`
+	Node           *NodeConfig `json:"node,omitempty"`
+	Status         string      `json:"status"` // active, suspended
+	CreatedAt      time.Time   `json:"created_at"`
+	UpdatedAt      time.Time   `json:"updated_at"`
 }
 
 type Database struct {

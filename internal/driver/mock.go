@@ -777,3 +777,68 @@ func (m *MockDriver) RemoveHostnameSSL(cfg *store.HostnameConfig, sites []store.
 	cfg.SSLExpiresAt = ""
 	return nil
 }
+
+func (m *MockDriver) GetNodeStatus(site *store.Site) (*NodeAppStatus, error) {
+	port := 3000
+	if site.Node != nil && site.Node.Port > 0 {
+		port = site.Node.Port
+	}
+	active := site.Preset == "nodejs" && (site.Node == nil || site.Node.Enabled)
+	state := "inactive"
+	if active {
+		state = "active"
+	}
+	return &NodeAppStatus{
+		Runtime: NodeRuntimeInfo{
+			Installed:   true,
+			NodeVersion: "v20.18.0",
+			NPMVersion:  "10.8.2",
+			NodePath:    "/usr/bin/node",
+			NPMPath:     "/usr/bin/npm",
+		},
+		ServiceName: NodeServiceName(site.Domain),
+		Active:      active,
+		State:       state,
+		Enabled:     active,
+		PID:         4210,
+		MemoryMB:    48.6,
+		Uptime:      time.Now().Add(-3 * time.Hour).Format("Mon 2006-01-02 15:04:05 UTC"),
+		Port:        port,
+		PortOpen:    active,
+		AppDir:      site.RootDir,
+		HasPkgJSON:  true,
+		Scripts:     []string{"build", "dev", "start"},
+	}, nil
+}
+
+func (m *MockDriver) SyncNodeService(site *store.Site, startNow bool) error {
+	if site.Node != nil {
+		return ValidateNodeConfig(site.Node)
+	}
+	return nil
+}
+
+func (m *MockDriver) RemoveNodeService(site *store.Site) error {
+	return nil
+}
+
+func (m *MockDriver) ControlNodeApp(site *store.Site, action string) error {
+	if action != "start" && action != "stop" && action != "restart" {
+		return errors.New("invalid Node.js action")
+	}
+	return nil
+}
+
+func (m *MockDriver) RunNodeCommand(site *store.Site, action string) (string, error) {
+	return fmt.Sprintf("[Mock] npm %s completed successfully in %s (0 vulnerabilities)", action, site.RootDir), nil
+}
+
+func (m *MockDriver) GetNodeLogs(site *store.Site, lines int) (string, error) {
+	port := 3000
+	if site.Node != nil && site.Node.Port > 0 {
+		port = site.Node.Port
+	}
+	return fmt.Sprintf("%s %s [VeloPanel Node.js] Listening on http://127.0.0.1:%d\n%s %s GET / 200 4ms\n",
+		time.Now().Add(-2*time.Minute).Format(time.RFC3339), NodeServiceName(site.Domain), port,
+		time.Now().Add(-15*time.Second).Format(time.RFC3339), NodeServiceName(site.Domain)), nil
+}

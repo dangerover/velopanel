@@ -184,8 +184,25 @@ virtualhost _velopanel-hostname {
 `)
 	}
 
-	// Site virtualhosts
+	// Site virtualhosts (and Node.js reverse proxy external processors)
 	for _, st := range sites {
+		if st.Preset == "nodejs" {
+			port := 3000
+			if st.Node != nil && st.Node.Port > 0 {
+				port = st.Node.Port
+			}
+			b.WriteString(fmt.Sprintf(`extprocessor %s {
+  type                    proxy
+  address                 127.0.0.1:%d
+  maxConns                100
+  pcKeepAliveTimeout      60
+  initTimeout             60
+  retryTimeout            0
+  respBuffer              0
+}
+
+`, NodeOLSProxyName(st.Domain), port))
+		}
 		b.WriteString(fmt.Sprintf(`virtualhost %s {
   vhRoot                  %s
   configFile              /usr/local/ols/conf/vhosts/%s/vhconf.conf
@@ -325,7 +342,20 @@ accessControl  {
 }
 `, site.Domain, site.Preset, site.PHPVersion, docRoot, site.Domain, site.Domain, site.Domain))
 
-	if site.Preset != "static" && site.PHPVersion != "" && site.PHPVersion != "none" {
+	if site.Preset == "nodejs" {
+		b.WriteString(fmt.Sprintf(`
+context /.well-known/acme-challenge/ {
+  location                %s/.well-known/acme-challenge
+  allowBrowse             1
+}
+
+context / {
+  type                    proxy
+  handler                 %s
+  addDefaultCharset       off
+}
+`, docRoot, NodeOLSProxyName(site.Domain)))
+	} else if site.Preset != "static" && site.PHPVersion != "" && site.PHPVersion != "none" {
 		b.WriteString(fmt.Sprintf(`
 scripthandler  {
   add                     lsapi:%s php

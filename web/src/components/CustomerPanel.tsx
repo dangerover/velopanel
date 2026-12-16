@@ -22,6 +22,7 @@ import {
   Lock,
   Globe2,
   Archive,
+  Cpu,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
@@ -33,6 +34,7 @@ import { FTPView } from './FTPView'
 import { CronJobsView } from './CronJobsView'
 import { DNSView } from './DNSView'
 import { BackupsView } from './BackupsView'
+import { NodeAppView } from './NodeAppView'
 
 interface Props {
   auth: AuthMe
@@ -151,6 +153,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
 
   const navItems = [
     ...(perms.php ? [{ id: 'overview', label: tx('Genel & PHP', 'Overview & PHP'), icon: Code2 }] : []),
+    ...(perms.php ? [{ id: 'nodejs', label: 'Node.js App', icon: Cpu }] : []),
     ...(perms.ssl ? [{ id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck }] : []),
     ...(perms.dns ? [{ id: 'dns', label: tx('DNS Kayıtları', 'DNS Records'), icon: Globe2 }] : []),
     ...(perms.backups ? [{ id: 'backups', label: tx('Yedeklemeler', 'Backups'), icon: Archive }] : []),
@@ -302,9 +305,15 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
             </button>
             <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
             <span className="font-bold text-sm text-white truncate">{site.domain}</span>
-            <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-semibold">
-              {site.php_version === 'none' ? tx('Statik', 'Static') : `PHP ${site.php_version}`}
-            </span>
+            {site.preset === 'nodejs' ? (
+              <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold font-mono">
+                Node.js :{site.node?.port || 3000}
+              </span>
+            ) : (
+              <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded bg-indigo-500/15 text-indigo-300 font-semibold">
+                {site.php_version === 'none' ? tx('Statik', 'Static') : `PHP ${site.php_version}`}
+              </span>
+            )}
             {site.ssl_enabled && (
               <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold">
                 HTTPS
@@ -322,6 +331,16 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+          {tab === 'nodejs' && perms.php && (
+            <NodeAppView
+              site={site}
+              onSiteUpdated={(updated) => {
+                setSite(updated)
+                setPreset(updated.preset)
+              }}
+              notify={notify}
+            />
+          )}
           {tab === 'overview' && perms.php && (
             <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-6">
               <div>
@@ -355,6 +374,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
                     <option value="wordpress">WordPress</option>
                     <option value="laravel">Laravel / Symfony</option>
                     <option value="mvc">{tx('CodeIgniter / Özel MVC', 'CodeIgniter / Custom MVC')}</option>
+                    <option value="nodejs">Node.js (Reverse Proxy)</option>
                     <option value="static">{tx('Statik HTML / SPA', 'Static HTML / SPA')}</option>
                   </select>
                 </div>

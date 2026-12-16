@@ -377,6 +377,37 @@ func (d *LinuxDriver) ProvisionSite(site *store.Site) error {
 	if err := os.MkdirAll(docRoot, 0755); err != nil {
 		return err
 	}
+	if site.Preset == "nodejs" {
+		if site.Node == nil {
+			site.Node = &store.NodeConfig{
+				Enabled:      true,
+				Port:         3000,
+				StartCommand: "node server.js",
+				AutoStart:    true,
+			}
+		}
+		appDir, err := resolveNodeAppDir(site)
+		if err != nil {
+			appDir = site.RootDir
+		}
+		if err := os.MkdirAll(appDir, 0755); err != nil {
+			return err
+		}
+		pkgPath := filepath.Join(appDir, "package.json")
+		srvPath := filepath.Join(appDir, "server.js")
+		if _, err := os.Stat(pkgPath); os.IsNotExist(err) {
+			_ = os.WriteFile(pkgPath, []byte(DefaultStarterNodePackageJSON(site.Domain)), 0644)
+		}
+		if _, err := os.Stat(srvPath); os.IsNotExist(err) {
+			_ = os.WriteFile(srvPath, []byte(DefaultStarterNodeServerJS(site.Domain, site.Node.Port)), 0644)
+		}
+		_, _ = runCmd(15*time.Second, "chown", "-R", "www-data:www-data", site.RootDir)
+		if err := d.SyncNodeService(site, true); err != nil {
+			// Continue writing vhost even if app fails initial start (user can inspect logs)
+			_ = err
+		}
+		return d.UpdateSiteConfig(site)
+	}
 	indexPath := filepath.Join(docRoot, "index.php")
 	if _, err := os.Stat(indexPath); os.IsNotExist(err) {
 		if site.Preset == "static" {
@@ -465,6 +496,7 @@ func (d *LinuxDriver) DeleteSite(site *store.Site, deleteFiles bool) error {
 	if err := ValidateDomain(site.Domain); err != nil {
 		return err
 	}
+	_ = d.RemoveNodeService(site)
 	_ = os.Remove(d.nginxEnabledPath(site.Domain))
 	_ = os.Remove(d.nginxAvailPath(site.Domain))
 	_ = os.Remove(d.lswsSitePath(site.Domain))

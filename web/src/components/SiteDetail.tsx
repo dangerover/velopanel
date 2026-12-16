@@ -16,6 +16,7 @@ import {
   HardDriveUpload,
   Users,
   Database,
+  Cpu,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
@@ -25,6 +26,7 @@ import { CronJobsView } from './CronJobsView'
 import { FTPView } from './FTPView'
 import { PanelUsersView } from './PanelUsersView'
 import { DatabasesView } from './DatabasesView'
+import { NodeAppView } from './NodeAppView'
 
 interface Props {
   site: Site
@@ -38,7 +40,9 @@ const PHP_VERSIONS = ['8.4', '8.3', '8.2', '8.1', '7.4']
 export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Props) {
   const { tx } = useI18n()
   const [site, setSite] = useState<Site>(initialSite)
-  const [tab, setTab] = useState<'general' | 'ssl' | 'files' | 'databases' | 'ftp' | 'crons' | 'users' | 'nginx' | 'logs'>('general')
+  const [tab, setTab] = useState<'general' | 'nodejs' | 'ssl' | 'files' | 'databases' | 'ftp' | 'crons' | 'users' | 'nginx' | 'logs'>(
+    initialSite.preset === 'nodejs' ? 'nodejs' : 'general',
+  )
 
   // General form
   const [phpVer, setPhpVer] = useState(site.php_version)
@@ -110,7 +114,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
         .map((s) => s.trim())
         .filter(Boolean)
       const res = await api.updateSite(site.id, {
-        php_version: preset === 'static' ? 'none' : phpVer,
+        php_version: preset === 'static' || preset === 'nodejs' ? 'none' : phpVer,
         preset,
         public_subdir: pubDir,
         aliases: aliasList,
@@ -236,6 +240,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
 
   const tabs = [
     { id: 'general', label: tx('Genel & PHP', 'Overview & PHP'), icon: Code2 },
+    { id: 'nodejs', label: 'Node.js App', icon: Cpu },
     { id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck },
     { id: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), icon: FolderOpen },
     { id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database },
@@ -260,9 +265,15 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-lg font-bold text-white">{site.domain}</h2>
-              <span className="text-xs px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 font-semibold">
-                {site.php_version === 'none' ? tx('Statik', 'Static') : `PHP ${site.php_version}`}
-              </span>
+              {site.preset === 'nodejs' ? (
+                <span className="text-xs px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-semibold font-mono">
+                  Node.js :{site.node?.port || 3000}
+                </span>
+              ) : (
+                <span className="text-xs px-2 py-0.5 rounded-md bg-indigo-500/15 text-indigo-300 font-semibold">
+                  {site.php_version === 'none' ? tx('Statik', 'Static') : `PHP ${site.php_version}`}
+                </span>
+              )}
               {site.ssl_enabled && (
                 <span className="text-xs px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-semibold">
                   {tx('HTTPS Aktif', 'HTTPS Active')}
@@ -306,11 +317,23 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
       </div>
 
       {/* Tab Content */}
+      {tab === 'nodejs' ? (
+        <NodeAppView
+          site={site}
+          onSiteUpdated={(updated) => {
+            setSite(updated)
+            setPreset(updated.preset)
+            setPhpVer(updated.php_version)
+            onUpdated(updated)
+          }}
+          notify={notify}
+        />
+      ) : (
       <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 sm:p-6">
         {tab === 'general' && (
           <div className="space-y-6">
             {/* Instant Multi-PHP Switcher */}
-            {preset !== 'static' && (
+            {preset !== 'static' && preset !== 'nodejs' && (
               <div>
                 <h3 className="text-sm font-semibold text-white mb-2">{tx('Hızlı PHP Sürüm Değiştirici', 'Quick PHP Version Switcher')}</h3>
                 <p className="text-xs text-slate-400 mb-3">
@@ -346,6 +369,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
                   <option value="wordpress">WordPress</option>
                   <option value="laravel">Laravel / Symfony</option>
                   <option value="mvc">{tx('CodeIgniter / Özel MVC', 'CodeIgniter / Custom MVC')}</option>
+                  <option value="nodejs">Node.js (Reverse Proxy)</option>
                   <option value="static">{tx('Statik HTML / SPA', 'Static HTML / SPA')}</option>
                 </select>
               </div>
@@ -586,6 +610,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
           </div>
         )}
       </div>
+      )}
     </div>
   )
 }

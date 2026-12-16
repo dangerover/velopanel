@@ -26,6 +26,8 @@ import type {
   RemoteSSHTestResult,
   SecurityReport,
   Site,
+  NodeConfig,
+  NodeAppStatus,
   SitePermissions,
   UpdatesReport,
 } from './types'
@@ -88,6 +90,10 @@ export const api = {
     create_panel_user?: boolean
     panel_username?: string
     panel_password?: string
+    node_port?: number
+    node_start_command?: string
+    node_app_dir?: string
+    node_env_vars?: string
   }) =>
     req<{
       site: Site
@@ -146,6 +152,32 @@ export const api = {
     req(`/api/sites/${encodeURIComponent(id)}/wordpress`, { method: 'POST' }),
   fixPermissions: (id: string) =>
     req(`/api/sites/${encodeURIComponent(id)}/permissions`, { method: 'POST' }),
+
+  // Node.js Application Manager
+  getNodeStatus: (id: string) =>
+    req<{ status: NodeAppStatus; config: NodeConfig; preset: string }>(
+      `/api/sites/${encodeURIComponent(id)}/node/status`,
+    ),
+  updateNodeConfig: (
+    id: string,
+    payload: Partial<NodeConfig> & { restart_now?: boolean },
+  ) =>
+    req<{ ok: boolean; site: Site; config: NodeConfig; status: NodeAppStatus }>(
+      `/api/sites/${encodeURIComponent(id)}/node/config`,
+      { method: 'PUT', body: JSON.stringify(payload) },
+    ),
+  controlNodeApp: (id: string, action: 'start' | 'stop' | 'restart') =>
+    req<{ ok: boolean; status: NodeAppStatus }>(`/api/sites/${encodeURIComponent(id)}/node/control`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  runNodeNPM: (id: string, action: 'install' | 'ci' | 'build' | 'prune') =>
+    req<{ ok: boolean; output: string; status: NodeAppStatus; error?: string }>(
+      `/api/sites/${encodeURIComponent(id)}/node/npm`,
+      { method: 'POST', body: JSON.stringify({ action }) },
+    ),
+  getNodeLogs: (id: string, lines = 150) =>
+    req<{ logs: string }>(`/api/sites/${encodeURIComponent(id)}/node/logs?lines=${lines}`),
 
   // Files
   listFiles: (id: string, path: string) =>

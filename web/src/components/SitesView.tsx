@@ -14,6 +14,7 @@ import {
   Eye,
   EyeOff,
   Sparkles,
+  Cpu,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
@@ -40,6 +41,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
     { id: 'wordpress', label: 'WordPress', desc: tx('WP kuralları + güvenlik + 1-tık kurulum', 'WP rules + security + 1-click install'), pub: 'public_html' },
     { id: 'laravel', label: 'Laravel / Symfony', desc: tx('Modern MVC yönlendirme (/public)', 'Modern MVC routing (/public)'), pub: 'public' },
     { id: 'mvc', label: tx('CodeIgniter / Özel MVC', 'CodeIgniter / Custom MVC'), desc: 'Front-controller index.php routing', pub: 'public_html' },
+    { id: 'nodejs', label: 'Node.js (Reverse Proxy)', desc: tx('Next.js, Express, NestJS, Nuxt (systemd + WebSocket)', 'Next.js, Express, NestJS, Nuxt (systemd + WebSocket)'), pub: 'public_html' },
     { id: 'static', label: tx('Statik HTML / SPA', 'Static HTML / SPA'), desc: tx('PHP olmadan yüksek hızlı statik yayın', 'Ultra-fast static site without PHP'), pub: 'public_html' },
   ]
   const [sites, setSites] = useState<Site[]>([])
@@ -62,6 +64,9 @@ export function SitesView({ onSelectSite, notify }: Props) {
   const [panelPassword, setPanelPassword] = useState('')
   const [showPanelPass, setShowPanelPass] = useState(true)
   const [installWP, setInstallWP] = useState(false)
+  const [nodePort, setNodePort] = useState('')
+  const [nodeStartCmd, setNodeStartCmd] = useState('node server.js')
+  const [nodeAppDir, setNodeAppDir] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
   const load = async () => {
@@ -94,7 +99,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
       const res = await api.createSite({
         domain: domain.trim().toLowerCase(),
         include_www: includeWWW,
-        php_version: preset === 'static' ? 'none' : phpVer,
+        php_version: preset === 'static' || preset === 'nodejs' ? 'none' : phpVer,
         preset,
         public_subdir: pubDir,
         create_database: createDb,
@@ -103,6 +108,9 @@ export function SitesView({ onSelectSite, notify }: Props) {
         panel_username: createPanelUser && panelUsername.trim() ? panelUsername.trim() : undefined,
         panel_password: createPanelUser && panelPassword.trim() ? panelPassword.trim() : undefined,
         install_wordpress: installWP,
+        node_port: preset === 'nodejs' && nodePort.trim() ? Number(nodePort.trim()) : undefined,
+        node_start_command: preset === 'nodejs' ? nodeStartCmd.trim() || 'node server.js' : undefined,
+        node_app_dir: preset === 'nodejs' ? nodeAppDir.trim() : undefined,
       })
       notify(tx(`${res.site.domain} başarıyla oluşturuldu!`, `${res.site.domain} created successfully!`))
       setShowModal(false)
@@ -110,6 +118,9 @@ export function SitesView({ onSelectSite, notify }: Props) {
       setPanelUsername('')
       setPanelPassword('')
       setDbPassword('')
+      setNodePort('')
+      setNodeStartCmd('node server.js')
+      setNodeAppDir('')
       if (res.database) {
         setCreatedDb(res.database)
       }
@@ -302,10 +313,17 @@ export function SitesView({ onSelectSite, notify }: Props) {
 
               <div className="flex items-center justify-between flex-wrap gap-2 pt-3 border-t border-[#1a253b]">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
-                    <Code2 className="w-3.5 h-3.5" />
-                    {site.php_version === 'none' ? tx('Statik', 'Static') : `PHP ${site.php_version}`}
-                  </span>
+                  {site.preset === 'nodejs' ? (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-emerald-500/15 text-emerald-300 border border-emerald-500/30 font-mono">
+                      <Cpu className="w-3.5 h-3.5" />
+                      Node.js :{site.node?.port || 3000}
+                    </span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg bg-indigo-500/15 text-indigo-300 border border-indigo-500/25">
+                      <Code2 className="w-3.5 h-3.5" />
+                      {site.php_version === 'none' ? tx('Statik', 'Static') : `PHP ${site.php_version}`}
+                    </span>
+                  )}
                   <span className="text-xs px-2.5 py-1 rounded-lg bg-slate-800/80 text-slate-300 capitalize">
                     {site.preset}
                   </span>
@@ -334,7 +352,7 @@ export function SitesView({ onSelectSite, notify }: Props) {
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl w-full max-w-lg shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#1e2b45]">
-              <h3 className="text-base font-bold text-white">{tx('Yeni PHP Sitesi Oluştur', 'Create New PHP Site')}</h3>
+              <h3 className="text-base font-bold text-white">{tx('Yeni Site / Uygulama Oluştur', 'Create New Site / App')}</h3>
               <button onClick={() => setShowModal(false)} className="text-slate-400 hover:text-white">
                 <X className="w-5 h-5" />
               </button>
@@ -382,33 +400,76 @@ export function SitesView({ onSelectSite, notify }: Props) {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('PHP Sürümü', 'PHP Version')}</label>
-                  <select
-                    value={phpVer}
-                    disabled={preset === 'static'}
-                    onChange={(e) => setPhpVer(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500 disabled:opacity-50"
-                  >
-                    {PHP_VERSIONS.map((v) => (
-                      <option key={v} value={v}>
-                        PHP {v} {v === '8.3' ? tx('(Önerilen)', '(Recommended)') : ''}
-                      </option>
-                    ))}
-                  </select>
+              {preset === 'nodejs' ? (
+                <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 space-y-3">
+                  <div className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
+                    <Cpu className="w-3.5 h-3.5" />
+                    {tx('Node.js Uygulama Ayarları (Reverse Proxy + systemd)', 'Node.js App Settings (Reverse Proxy + systemd)')}
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] text-slate-400 mb-1">{tx('Port (boş = otomatik)', 'Port (blank = auto)')}</label>
+                      <input
+                        type="number"
+                        min={1024}
+                        max={65535}
+                        value={nodePort}
+                        onChange={(e) => setNodePort(e.target.value)}
+                        placeholder="3000"
+                        className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                      />
+                    </div>
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] text-slate-400 mb-1">{tx('Başlatma Komutu', 'Start Command')}</label>
+                      <input
+                        type="text"
+                        value={nodeStartCmd}
+                        onChange={(e) => setNodeStartCmd(e.target.value)}
+                        placeholder="node server.js"
+                        className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                      />
+                    </div>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-slate-400 mb-1">{tx('Uygulama Alt Dizini (opsiyonel)', 'App Subdirectory (optional)')}</label>
+                    <input
+                      type="text"
+                      value={nodeAppDir}
+                      onChange={(e) => setNodeAppDir(e.target.value)}
+                      placeholder={tx('Boş bırakırsanız /var/www/<domain> kullanılır', 'Leave blank for /var/www/<domain>')}
+                      className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                    />
+                  </div>
                 </div>
+              ) : (
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('PHP Sürümü', 'PHP Version')}</label>
+                    <select
+                      value={phpVer}
+                      disabled={preset === 'static'}
+                      onChange={(e) => setPhpVer(e.target.value)}
+                      className="w-full px-3 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white focus:outline-none focus:border-emerald-500 disabled:opacity-50"
+                    >
+                      {PHP_VERSIONS.map((v) => (
+                        <option key={v} value={v}>
+                          PHP {v} {v === '8.3' ? tx('(Önerilen)', '(Recommended)') : ''}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
 
-                <div>
-                  <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Document Root Alt Dizini', 'Document Root Subdirectory')}</label>
-                  <input
-                    type="text"
-                    value={pubDir}
-                    onChange={(e) => setPubDir(e.target.value)}
-                    className="w-full px-3 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white font-mono focus:outline-none focus:border-emerald-500"
-                  />
+                  <div>
+                    <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Document Root Alt Dizini', 'Document Root Subdirectory')}</label>
+                    <input
+                      type="text"
+                      value={pubDir}
+                      onChange={(e) => setPubDir(e.target.value)}
+                      className="w-full px-3 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white font-mono focus:outline-none focus:border-emerald-500"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               <div className="space-y-3 pt-2 border-t border-[#1e2b45]">
                 <label className="flex items-center gap-2.5 text-sm text-slate-200 cursor-pointer">

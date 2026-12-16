@@ -104,13 +104,29 @@ func RenderLiteSpeedVHost(site *store.Site) string {
 	}
 
 	phpHandler := ""
-	if site.Preset != "static" && site.PHPVersion != "" && site.PHPVersion != "none" {
+	if site.Preset != "static" && site.Preset != "nodejs" && site.PHPVersion != "" && site.PHPVersion != "none" {
 		shortVer := strings.ReplaceAll(site.PHPVersion, ".", "")
 		phpHandler = fmt.Sprintf("    AddType application/x-httpd-lsphp%s .php\n", shortVer)
 	}
 
+	nodeProxyBlock := ""
+	if site.Preset == "nodejs" {
+		port := 3000
+		if site.Node != nil && site.Node.Port > 0 {
+			port = site.Node.Port
+		}
+		nodeProxyBlock = fmt.Sprintf(`    ProxyPreserveHost On
+    ProxyPass /.well-known/acme-challenge/ !
+    RewriteEngine On
+    RewriteCond %%{HTTP:Upgrade} =websocket [NC]
+    RewriteRule ^/(.*)$ ws://127.0.0.1:%d/$1 [P,L]
+    ProxyPass / http://127.0.0.1:%d/
+    ProxyPassReverse / http://127.0.0.1:%d/
+`, port, port, port)
+	}
+
 	lsCacheDirective := "CacheLookup off"
-	if site.LSCacheEnabled || site.Preset == "wordpress" {
+	if site.Preset != "nodejs" && (site.LSCacheEnabled || site.Preset == "wordpress") {
 		lsCacheDirective = "CacheLookup on"
 	}
 
@@ -146,11 +162,11 @@ func RenderLiteSpeedVHost(site *store.Site) string {
         Require all granted
 %s    </Directory>
 
-%s%s    <IfModule LiteSpeed>
+%s%s%s    <IfModule LiteSpeed>
         %s
     </IfModule>
 </VirtualHost>
-`, site.Domain, aliasesLine, docRoot, errorLog, accessLog, docRoot, rewriteBlock, forceHTTPSBlock, phpHandler, lsCacheDirective))
+`, site.Domain, aliasesLine, docRoot, errorLog, accessLog, docRoot, rewriteBlock, forceHTTPSBlock, nodeProxyBlock, phpHandler, lsCacheDirective))
 
 	if site.SSLEnabled {
 		b.WriteString(fmt.Sprintf(`
@@ -172,12 +188,12 @@ func RenderLiteSpeedVHost(site *store.Site) string {
         Require all granted
 %s    </Directory>
 
-%s    <IfModule LiteSpeed>
+%s%s    <IfModule LiteSpeed>
         %s
         EnableQuic on
     </IfModule>
 </VirtualHost>
-`, site.Domain, aliasesLine, docRoot, site.Domain, site.Domain, errorLog, accessLog, docRoot, rewriteBlock, phpHandler, lsCacheDirective))
+`, site.Domain, aliasesLine, docRoot, site.Domain, site.Domain, errorLog, accessLog, docRoot, rewriteBlock, nodeProxyBlock, phpHandler, lsCacheDirective))
 	}
 
 	return b.String()

@@ -23,10 +23,18 @@ func RenderNginxConfig(site *store.Site) string {
 	errorLog := fmt.Sprintf("/var/log/nginx/%s.error.log", site.Domain)
 	phpSock := fmt.Sprintf("unix:/run/php/php%s-fpm.sock", site.PHPVersion)
 
-	locationBlock := buildLocationBlock(site.Preset, site.PHPVersion, phpSock)
+	locationBlock := buildLocationBlock(site.Preset, site.PHPVersion, phpSock, site.Node)
 
 	var b strings.Builder
-	b.WriteString(fmt.Sprintf("# Managed by VeloPanel — %s (Preset: %s, PHP: %s)\n", site.Domain, site.Preset, site.PHPVersion))
+	if site.Preset == "nodejs" {
+		port := 3000
+		if site.Node != nil && site.Node.Port > 0 {
+			port = site.Node.Port
+		}
+		b.WriteString(fmt.Sprintf("# Managed by VeloPanel — %s (Preset: nodejs, Reverse Proxy -> 127.0.0.1:%d)\n", site.Domain, port))
+	} else {
+		b.WriteString(fmt.Sprintf("# Managed by VeloPanel — %s (Preset: %s, PHP: %s)\n", site.Domain, site.Preset, site.PHPVersion))
+	}
 
 	if site.SSLEnabled && site.ForceHTTPS {
 		b.WriteString(fmt.Sprintf(`server {
@@ -63,9 +71,20 @@ func RenderNginxConfig(site *store.Site) string {
 		b.WriteString("    ssl_session_timeout 1d;\n")
 	}
 
-	staticFallback := "=404"
-	if site.PHPVersion != "none" && site.Preset != "static" {
-		staticFallback = "/index.php?$query_string"
+	staticBlock := ""
+	if site.Preset != "nodejs" {
+		staticFallback := "=404"
+		if site.PHPVersion != "none" && site.Preset != "static" {
+			staticFallback = "/index.php?$query_string"
+		}
+		staticBlock = fmt.Sprintf(`
+    # Static asset browser caching (falls back to PHP for dynamic image routes like /captcha.png)
+    location ~* \.(jpg|jpeg|png|gif|ico|css|js|webp|woff2?|svg|ttf|eot)$ {
+        expires 30d;
+        add_header Cache-Control "public, no-transform";
+        try_files $uri %s;
+    }
+`, staticFallback)
 	}
 
 	b.WriteString(fmt.Sprintf(`    server_name %s;
@@ -96,20 +115,36 @@ func RenderNginxConfig(site *store.Site) string {
         deny all;
     }
 
-%s
-    # Static asset browser caching (falls back to PHP for dynamic image routes like /captcha.png)
-    location ~* \.(jpg|jpeg|png|gif|ico|css|js|webp|woff2?|svg|ttf|eot)$ {
-        expires 30d;
-        add_header Cache-Control "public, no-transform";
-        try_files $uri %s;
-    }
-}
-`, serverNameLine, docRoot, accessLog, errorLog, locationBlock, staticFallback))
+%s%s}
+`, serverNameLine, docRoot, accessLog, errorLog, locationBlock, staticBlock))
 
 	return b.String()
 }
 
-func buildLocationBlock(preset, phpVersion, phpSock string) string {
+func buildLocationBlock(preset, phpVersion, phpSock string, nodeCfg *store.NodeConfig) string {
+	if preset == "nodejs" {
+		port := 3000
+		if nodeCfg != nil && nodeCfg.Port > 0 {
+			port = nodeCfg.Port
+		}
+		return fmt.Sprintf(`    # Node.js Reverse Proxy (HTTP/1.1 + WebSocket)
+    location / {
+        proxy_pass http://127.0.0.1:%d;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header X-Forwarded-Host $host;
+        proxy_cache_bypass $http_upgrade;
+        proxy_read_timeout 300s;
+        proxy_send_timeout 300s;
+        proxy_buffering off;
+    }
+`, port)
+	}
 	phpBlock := ""
 	if preset != "static" && phpVersion != "" && phpVersion != "none" {
 		phpBlock = fmt.Sprintf(`
