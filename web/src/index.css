@@ -9,6 +9,20 @@
   }
 }
 
+/* High-contrast text selection in both Dark and Light modes */
+::selection {
+  background-color: rgba(16, 185, 129, 0.38);
+  color: #ecfdf5;
+}
+html[data-theme="light"] ::selection {
+  background-color: #059669 !important;
+  color: #ffffff !important;
+}
+html[data-theme="light"] ::-moz-selection {
+  background-color: #059669 !important;
+  color: #ffffff !important;
+}
+
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
@@ -188,11 +202,13 @@ html[data-theme="light"] .bg-amber-600.text-white {
   color: #ffffff !important;
 }
 
-/* Readable accent hues on light backgrounds */
+/* Readable accent hues on light backgrounds (including opacity variants like /80, /90) */
 html[data-theme="light"] .text-emerald-100,
+html[data-theme="light"] .text-emerald-100\/90,
 html[data-theme="light"] .text-emerald-200,
+html[data-theme="light"] .text-emerald-200\/90,
 html[data-theme="light"] .text-emerald-300,
-html[data-theme="light"] .text-emerald-100\/90 {
+html[data-theme="light"] .text-emerald-300\/90 {
   color: #047857 !important;
 }
 html[data-theme="light"] .text-emerald-400 {
@@ -203,8 +219,12 @@ html[data-theme="light"] .group:hover .group-hover\:text-emerald-300 {
   color: #047857 !important;
 }
 
+html[data-theme="light"] .text-cyan-100,
 html[data-theme="light"] .text-cyan-200,
-html[data-theme="light"] .text-cyan-300 {
+html[data-theme="light"] .text-cyan-200\/90,
+html[data-theme="light"] .text-cyan-300,
+html[data-theme="light"] .text-cyan-300\/80,
+html[data-theme="light"] .text-cyan-300\/90 {
   color: #0e7490 !important;
 }
 html[data-theme="light"] .text-cyan-400 {
@@ -215,19 +235,29 @@ html[data-theme="light"] .group:hover .group-hover\:text-cyan-300 {
   color: #0e7490 !important;
 }
 
+html[data-theme="light"] .text-amber-100,
 html[data-theme="light"] .text-amber-200,
-html[data-theme="light"] .text-amber-300 {
-  color: #b45309 !important;
+html[data-theme="light"] .text-amber-200\/80,
+html[data-theme="light"] .text-amber-200\/90,
+html[data-theme="light"] .text-amber-300,
+html[data-theme="light"] .text-amber-300\/80,
+html[data-theme="light"] .text-amber-300\/90 {
+  color: #92400e !important;
 }
 html[data-theme="light"] .text-amber-400 {
-  color: #d97706 !important;
-}
-html[data-theme="light"] .hover\:text-amber-300:hover {
   color: #b45309 !important;
 }
+html[data-theme="light"] .hover\:text-amber-300:hover {
+  color: #92400e !important;
+}
 
+html[data-theme="light"] .text-rose-100,
 html[data-theme="light"] .text-rose-200,
-html[data-theme="light"] .text-rose-300 {
+html[data-theme="light"] .text-rose-200\/80,
+html[data-theme="light"] .text-rose-200\/90,
+html[data-theme="light"] .text-rose-300,
+html[data-theme="light"] .text-rose-300\/80,
+html[data-theme="light"] .text-rose-300\/90 {
   color: #be123c !important;
 }
 html[data-theme="light"] .text-rose-400 {
@@ -236,9 +266,15 @@ html[data-theme="light"] .text-rose-400 {
 html[data-theme="light"] .hover\:text-rose-300:hover {
   color: #be123c !important;
 }
+html[data-theme="light"] .bg-rose-950\/60 {
+  background-color: rgba(254, 205, 211, 0.72) !important;
+}
 
+html[data-theme="light"] .text-indigo-100,
 html[data-theme="light"] .text-indigo-200,
-html[data-theme="light"] .text-indigo-300 {
+html[data-theme="light"] .text-indigo-200\/90,
+html[data-theme="light"] .text-indigo-300,
+html[data-theme="light"] .text-indigo-300\/90 {
   color: #4338ca !important;
 }
 html[data-theme="light"] .text-indigo-400 {
