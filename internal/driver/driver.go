@@ -17,7 +17,7 @@ import (
 var (
 	domainRegex = regexp.MustCompile(`^([a-zA-Z0-9]([a-zA-Z0-9\-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,}$`)
 	dbIdentRe   = regexp.MustCompile(`^[a-zA-Z][a-zA-Z0-9_]{1,31}$`)
-	phpVerRe    = regexp.MustCompile(`^(7\.4|8\.[0-5])$`)
+	phpVerRe    = regexp.MustCompile(`^(7\.4|8\.[0-6])$`)
 	lsSerialRe  = regexp.MustCompile(`^(TRIAL|[A-Za-z0-9\-]{8,64})$`)
 	cronFieldRe = regexp.MustCompile(`^[0-9\*\/,\-]+$`)
 	ftpUserRe   = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._@\-]{1,47}$`)
@@ -195,6 +195,12 @@ type PHPVersionInfo struct {
 	Settings   PHPIni   `json:"settings"`
 }
 
+type PHPInstallStatus struct {
+	Running bool   `json:"running"`
+	Version string `json:"version,omitempty"`
+	Log     string `json:"log,omitempty"`
+}
+
 type PHPIni struct {
 	MemoryLimit       string `json:"memory_limit"`
 	UploadMaxFilesize string `json:"upload_max_filesize"`
@@ -250,6 +256,8 @@ type Driver interface {
 
 	// Multi-PHP
 	ListPHPVersions() ([]PHPVersionInfo, error)
+	InstallPHPVersion(version string) error
+	GetPHPInstallStatus() (*PHPInstallStatus, error)
 	UpdatePHPIni(version string, ini PHPIni) error
 	RestartPHPFPM(version string) error
 
@@ -284,10 +292,11 @@ type Driver interface {
 	RunCronJobNow(job store.CronJob) (string, error)
 	GetCronJobLog(jobID string, lines int) (string, error)
 
-	// System & Stack Updates (PHP, MariaDB, phpMyAdmin, LiteSpeed, Nginx)
+	// System & Stack Updates (Linux OS, Kernel, PHP, MariaDB, phpMyAdmin, LiteSpeed, Nginx)
 	GetUpdatesStatus() (*UpdatesReport, error)
 	CheckUpdates() (*UpdatesReport, error)
 	ApplyUpdate(target string) error
+	RebootSystem() error
 
 	// AutoSSL System Integration
 	EnsureAutoSSLSystemHook() error
@@ -533,7 +542,7 @@ type LiveMonitorReport struct {
 }
 
 type ComponentUpdate struct {
-	ID              string   `json:"id"` // php, mariadb, phpmyadmin, litespeed, nginx
+	ID              string   `json:"id"` // linux, kernel, php, mariadb, phpmyadmin, litespeed, nginx
 	Name            string   `json:"name"`
 	Installed       bool     `json:"installed"`
 	CurrentVersion  string   `json:"current_version"`
@@ -544,12 +553,16 @@ type ComponentUpdate struct {
 }
 
 type UpdatesReport struct {
-	CheckedAt       string            `json:"checked_at"`
-	TotalAvailable  int               `json:"total_available"`
-	Updating        bool              `json:"updating"`
-	UpdatingTarget  string            `json:"updating_target,omitempty"`
-	UpdateLog       string            `json:"update_log,omitempty"`
-	Components      []ComponentUpdate `json:"components"`
+	CheckedAt      string            `json:"checked_at"`
+	OSPrettyName   string            `json:"os_pretty_name,omitempty"`
+	RunningKernel  string            `json:"running_kernel,omitempty"`
+	RebootRequired bool              `json:"reboot_required"`
+	RebootPackages []string          `json:"reboot_packages,omitempty"`
+	TotalAvailable int               `json:"total_available"`
+	Updating       bool              `json:"updating"`
+	UpdatingTarget string            `json:"updating_target,omitempty"`
+	UpdateLog      string            `json:"update_log,omitempty"`
+	Components     []ComponentUpdate `json:"components"`
 }
 
 // ResolveSafePath resolves a relative user path inside baseDir and guarantees no path traversal.

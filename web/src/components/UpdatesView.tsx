@@ -5,8 +5,11 @@ import {
   CheckCircle2,
   AlertTriangle,
   Code2,
+  Cpu,
   Database,
   Flame,
+  HardDrive,
+  Power,
   Server,
   Table2,
   Terminal,
@@ -22,6 +25,8 @@ interface Props {
 }
 
 const ICONS: Record<string, React.ComponentType<{ className?: string }>> = {
+  linux: HardDrive,
+  kernel: Cpu,
   php: Code2,
   mariadb: Database,
   phpmyadmin: Table2,
@@ -34,6 +39,7 @@ export function UpdatesView({ notify, onCountChange }: Props) {
   const [report, setReport] = useState<UpdatesReport | null>(null)
   const [checking, setChecking] = useState(false)
   const [startingTarget, setStartingTarget] = useState<string | null>(null)
+  const [rebooting, setRebooting] = useState(false)
 
   const load = async () => {
     try {
@@ -75,11 +81,18 @@ export function UpdatesView({ notify, onCountChange }: Props) {
   }
 
   const apply = async (target: string, label: string) => {
+    const extraWarn =
+      target === 'kernel' || target === 'all'
+        ? tx(
+            '\n\nNot: Yeni Linux çekirdeği (Kernel) kurulduktan sonra devreye girmesi için sunucuyu yeniden başlatmanız gerekebilir.',
+            '\n\nNote: After installing a new Linux kernel, a server reboot may be required to activate it.',
+          )
+        : ''
     if (
       !window.confirm(
         tx(
-          `"${label}" güncellemesi başlatılsın mı?\n\nYapılandırma dosyalarınız ve veritabanlarınız korunur; ilgili servis güncelleme sonunda otomatik yenilenir.`,
-          `Start updating "${label}"?\n\nYour configuration files and databases are preserved; related services will automatically reload upon completion.`,
+          `"${label}" güncellemesi başlatılsın mı?\n\nYapılandırma dosyalarınız ve veritabanlarınız korunur; ilgili servisler güncelleme sonunda otomatik yenilenir.${extraWarn}`,
+          `Start updating "${label}"?\n\nYour configuration files and databases are preserved; related services will automatically reload upon completion.${extraWarn}`,
         ),
       )
     ) {
@@ -94,6 +107,27 @@ export function UpdatesView({ notify, onCountChange }: Props) {
       notify(e.message, 'err')
     } finally {
       setStartingTarget(null)
+    }
+  }
+
+  const rebootServer = async () => {
+    if (
+      !window.confirm(
+        tx(
+          'Sunucu şimdi yeniden başlatılsın mı?\n\nTüm web siteleri ve panel yaklaşık 30-60 saniye boyunca geçici olarak erişilemez olacak, ardından yeni Kernel ile tekrar açılacaktır.',
+          'Reboot the server now?\n\nAll websites and the panel will be briefly unavailable for ~30-60 seconds while the server boots into the new kernel.',
+        ),
+      )
+    ) {
+      return
+    }
+    setRebooting(true)
+    try {
+      const res = await api.rebootSystem()
+      notify(res.message || tx('Sunucu yeniden başlatılıyor...', 'Server reboot initiated...'))
+    } catch (e: any) {
+      notify(e.message, 'err')
+      setRebooting(false)
     }
   }
 
@@ -113,13 +147,28 @@ export function UpdatesView({ notify, onCountChange }: Props) {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
         <div>
           <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            <ArrowUpCircle className="w-5 h-5 text-emerald-400" /> {tx('Sistem & Paket Güncellemeleri', 'System & Stack Updates')}
+            <ArrowUpCircle className="w-5 h-5 text-emerald-400" /> {tx('Sistem, Kernel & Paket Güncellemeleri', 'System, Kernel & Stack Updates')}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            {tx('Multi-PHP, LSPHP, MariaDB, phpMyAdmin, OpenLiteSpeed, LiteSpeed Enterprise ve Nginx sürümlerini takip edin ve tek tıkla güncelleyin.', 'Track and upgrade Multi-PHP, LSPHP, MariaDB, phpMyAdmin, OpenLiteSpeed, LiteSpeed Enterprise, and Nginx with one click.')}
+            {tx(
+              'Linux OS, Linux Kernel, Multi-PHP (7.4–8.6), LSPHP, MariaDB, phpMyAdmin, LiteSpeed ve Nginx güncellemelerini tek tıkla yönetin.',
+              'Track and upgrade Linux OS, Linux Kernel, Multi-PHP (7.4–8.6), LSPHP, MariaDB, phpMyAdmin, LiteSpeed, and Nginx with one click.',
+            )}
           </p>
-          <div className="text-[11px] text-slate-500 mt-1.5 font-mono">
-            {tx('Son denetim', 'Last checked')}: {report.checked_at}
+          <div className="flex flex-wrap items-center gap-2 mt-2 text-[11px] font-mono">
+            <span className="text-slate-500">
+              {tx('Son denetim', 'Last checked')}: {report.checked_at}
+            </span>
+            {report.os_pretty_name && (
+              <span className="px-2 py-0.5 rounded-md bg-[#161f30] border border-[#24334d] text-slate-300">
+                {report.os_pretty_name}
+              </span>
+            )}
+            {report.running_kernel && (
+              <span className="px-2 py-0.5 rounded-md bg-cyan-500/10 border border-cyan-500/30 text-cyan-300">
+                Kernel {report.running_kernel}
+              </span>
+            )}
           </div>
         </div>
 
@@ -135,7 +184,7 @@ export function UpdatesView({ notify, onCountChange }: Props) {
 
           {report.total_available > 0 && (
             <button
-              onClick={() => apply('all', tx('Tüm Bileşenler', 'All Components'))}
+              onClick={() => apply('all', tx('Tüm Sistem ve Bileşenler', 'All System & Stack Components'))}
               disabled={report.updating || startingTarget !== null}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs transition"
             >
@@ -144,6 +193,49 @@ export function UpdatesView({ notify, onCountChange }: Props) {
           )}
         </div>
       </div>
+
+      {/* Reboot Required Banner */}
+      {report.reboot_required && (
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-rose-500/10 border border-rose-500/40 rounded-2xl p-4">
+          <div className="flex items-start gap-3">
+            <div className="w-10 h-10 rounded-xl bg-rose-500/20 text-rose-300 flex items-center justify-center shrink-0">
+              <Power className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-sm font-bold text-rose-200">
+                {tx('Yeniden Başlatma Gerekli (Yeni Kernel / Sistem Güncellemesi)', 'Reboot Required (New Kernel / System Libraries Installed)')}
+              </h3>
+              <p className="text-xs text-rose-200/80 mt-0.5">
+                {tx(
+                  'Yeni Linux çekirdeğinin veya güncellenen çekirdek kütüphanelerinin devreye girmesi için sunucunun yeniden başlatılması gerekiyor.',
+                  'A new Linux kernel or core system library was installed and requires a server reboot to take effect.',
+                )}
+              </p>
+              {report.reboot_packages && report.reboot_packages.length > 0 && (
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {report.reboot_packages.map((p) => (
+                    <span
+                      key={p}
+                      className="px-2 py-0.5 rounded-md bg-rose-950/60 border border-rose-500/30 font-mono text-[10px] text-rose-200"
+                    >
+                      {p}
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
+          <button
+            onClick={rebootServer}
+            disabled={rebooting || report.updating}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-400 disabled:opacity-50 text-white font-semibold text-xs shrink-0 transition"
+          >
+            <Power className="w-3.5 h-3.5" />
+            {rebooting ? tx('Yeniden Başlatılıyor...', 'Rebooting...') : tx('Sunucuyu Yeniden Başlat', 'Reboot Server Now')}
+          </button>
+        </div>
+      )}
 
       {/* Live Update Log */}
       {(report.updating || report.update_log) && (

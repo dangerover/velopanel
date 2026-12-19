@@ -16,7 +16,7 @@ func resolveOLSLSPHP(ver string) string {
 			return "lsphp" + short
 		}
 	}
-	for _, fallback := range []string{"83", "84", "82", "81", "74"} {
+	for _, fallback := range []string{"84", "83", "85", "86", "82", "81", "74"} {
 		if _, err := os.Stat(fmt.Sprintf("/usr/local/lsws/lsphp%s/bin/lsphp", fallback)); err == nil {
 			return "lsphp" + fallback
 		}
@@ -110,7 +110,7 @@ module cache {
 `)
 
 	// Register all installed LSPHP external processors (symlinked into /usr/local/ols/lsphpXX)
-	for _, short := range []string{"74", "81", "82", "83", "84"} {
+	for _, short := range []string{"74", "81", "82", "83", "84", "85", "86"} {
 		bin := fmt.Sprintf("/usr/local/lsws/lsphp%s/bin/lsphp", short)
 		if _, err := os.Stat(bin); err != nil {
 			continue

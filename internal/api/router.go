@@ -104,6 +104,8 @@ func (s *Server) Routes() http.Handler {
 
 	// Global Multi-PHP (Admin only)
 	mux.HandleFunc("GET /api/php", s.requireAdmin(s.handleListPHP))
+	mux.HandleFunc("GET /api/php/install-status", s.requireAdmin(s.handlePHPInstallStatus))
+	mux.HandleFunc("POST /api/php/{version}/install", s.requireAdmin(s.handleInstallPHP))
 	mux.HandleFunc("PUT /api/php/{version}/ini", s.requireAdmin(s.handleUpdatePHPIni))
 	mux.HandleFunc("POST /api/php/{version}/restart", s.requireAdmin(s.handleRestartPHP))
 
@@ -138,6 +140,7 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/updates/status", s.requireAdmin(s.handleUpdatesStatus))
 	mux.HandleFunc("POST /api/updates/check", s.requireAdmin(s.handleUpdatesCheck))
 	mux.HandleFunc("POST /api/updates/apply", s.requireAdmin(s.handleUpdatesApply))
+	mux.HandleFunc("POST /api/updates/reboot", s.requireAdmin(s.handleSystemReboot))
 
 	// AutoSSL Daily Module (Admin only)
 	mux.HandleFunc("GET /api/autossl/status", s.requireAdmin(s.handleAutoSSLStatus))

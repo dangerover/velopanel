@@ -2,7 +2,7 @@
 set -euo pipefail
 
 # VeloPanel Automated Ubuntu 24.04 LTS Installer
-# Installs: Nginx, Multi-PHP (7.4-8.4), MariaDB, Certbot + AutoSSL hook,
+# Installs: Nginx, Multi-PHP (7.4-8.6), MariaDB, Certbot + AutoSSL hook,
 #           phpMyAdmin (:8081), Pure-FTPd (FTP/FTPS :21), Cron, UFW, and VeloPanel (:8080)
 # Usage: sudo bash scripts/install-ubuntu.sh
 
@@ -25,13 +25,18 @@ fi
 apt-get update -y
 apt-get install -y nginx mariadb-server certbot python3-certbot-nginx nodejs pure-ftpd
 
-echo "=== [2/7] Multi-PHP (7.4, 8.1, 8.2, 8.3, 8.4) kuruluyor ==="
-for v in 7.4 8.1 8.2 8.3 8.4; do
-  apt-get install -y \
-    php${v}-fpm php${v}-cli php${v}-common php${v}-mysql \
-    php${v}-zip php${v}-gd php${v}-mbstring php${v}-curl \
-    php${v}-xml php${v}-bcmath php${v}-intl php${v}-sqlite3 \
-    php${v}-opcache || true
+echo "=== [2/7] Multi-PHP (7.4, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6) kuruluyor ==="
+for v in 7.4 8.1 8.2 8.3 8.4 8.5 8.6; do
+  if ! apt-cache show "php${v}-fpm" >/dev/null 2>&1; then
+    echo "Not: php${v}-fpm su an depoda mevcut degil, atlandi."
+    continue
+  fi
+  apt-get install -y "php${v}-fpm" "php${v}-cli" "php${v}-common" || true
+  for ext in mysql zip gd mbstring curl xml bcmath intl sqlite3 opcache; do
+    if apt-cache show "php${v}-${ext}" >/dev/null 2>&1; then
+      apt-get install -y "php${v}-${ext}" || true
+    fi
+  done
   INI="/etc/php/${v}/fpm/php.ini"
   if [ -f "$INI" ]; then
     sed -i 's/^;\?\s*memory_limit\s*=.*/memory_limit = 256M/' "$INI"

@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -33,6 +34,8 @@ func (d *LinuxDriver) GetUpdatesStatus() (*UpdatesReport, error) {
 	cp.Updating = running
 	cp.UpdatingTarget = target
 	cp.UpdateLog = logStr
+	// Always check fresh reboot-required flag
+	cp.RebootRequired, cp.RebootPackages = detectRebootRequired()
 	return &cp, nil
 }
 
@@ -52,15 +55,81 @@ func (d *LinuxDriver) CheckUpdates() (*UpdatesReport, error) {
 	return &cp, nil
 }
 
+func isKernelPackage(pkg string) bool {
+	prefixes := []string{
+		"linux-image",
+		"linux-headers",
+		"linux-modules",
+		"linux-generic",
+		"linux-virtual",
+		"linux-hwe",
+		"linux-cloud-tools",
+		"linux-tools",
+		"linux-base",
+		"linux-firmware",
+		"linux-libc-dev",
+		"initramfs-tools",
+	}
+	for _, p := range prefixes {
+		if pkg == p || strings.HasPrefix(pkg, p+"-") || strings.HasPrefix(pkg, p+".") {
+			return true
+		}
+	}
+	return false
+}
+
+func detectOSPrettyName() string {
+	b, err := os.ReadFile("/etc/os-release")
+	if err != nil {
+		return "Linux"
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "PRETTY_NAME=") {
+			return strings.Trim(strings.TrimPrefix(line, "PRETTY_NAME="), "\"' \r\n")
+		}
+	}
+	return "Linux"
+}
+
+func detectRunningKernel() string {
+	out, err := runCmd(3*time.Second, "uname", "-r")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+func detectRebootRequired() (bool, []string) {
+	if _, err := os.Stat("/var/run/reboot-required"); err != nil {
+		return false, nil
+	}
+	var pkgs []string
+	if b, err := os.ReadFile("/var/run/reboot-required.pkgs"); err == nil {
+		seen := map[string]bool{}
+		for _, line := range strings.Split(string(b), "\n") {
+			line = strings.TrimSpace(line)
+			if line != "" && !seen[line] {
+				seen[line] = true
+				pkgs = append(pkgs, line)
+			}
+		}
+	}
+	return true, pkgs
+}
+
 func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 	if refreshApt {
 		_, _ = runCmd(90*time.Second, "apt-get", "update", "-qq")
 	}
 
+	osPretty := detectOSPrettyName()
+	runningKernel := detectRunningKernel()
+	rebootReq, rebootPkgs := detectRebootRequired()
+
 	// Parse apt upgradable packages once
-	upgradableOut, _ := runCmd(20*time.Second, "apt", "list", "--upgradable")
-	var phpPkgs, mariaPkgs, nginxPkgs []string
-	var mariaLatest, nginxLatest string
+	upgradableOut, _ := runCmd(25*time.Second, "apt", "list", "--upgradable")
+	var linuxPkgs, kernelPkgs, phpPkgs, mariaPkgs, nginxPkgs []string
+	var kernelLatest, mariaLatest, nginxLatest string
 
 	for _, line := range strings.Split(upgradableOut, "\n") {
 		line = strings.TrimSpace(line)
@@ -76,6 +145,13 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 		entry := fmt.Sprintf("%s → %s", pkg, newVer)
 
 		switch {
+		case isKernelPackage(pkg):
+			kernelPkgs = append(kernelPkgs, entry)
+			if strings.HasPrefix(pkg, "linux-image-") || strings.HasPrefix(pkg, "linux-generic") || strings.HasPrefix(pkg, "linux-virtual") {
+				kernelLatest = cleanAptVer(newVer)
+			} else if kernelLatest == "" {
+				kernelLatest = fmt.Sprintf("%d kernel pkg(s)", len(kernelPkgs))
+			}
 		case strings.HasPrefix(pkg, "php") || strings.HasPrefix(pkg, "lsphp"):
 			phpPkgs = append(phpPkgs, entry)
 		case strings.HasPrefix(pkg, "mariadb") || strings.HasPrefix(pkg, "libmariadb"):
@@ -88,7 +164,48 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 			if pkg == "nginx" || nginxLatest == "" {
 				nginxLatest = cleanAptVer(newVer)
 			}
+		default:
+			linuxPkgs = append(linuxPkgs, entry)
 		}
+	}
+
+	// 0a. Linux OS & System Packages
+	linuxLatest := "Up to date"
+	if len(linuxPkgs) > 0 {
+		linuxLatest = fmt.Sprintf("%d package update(s)", len(linuxPkgs))
+	}
+	linuxComp := ComponentUpdate{
+		ID:              "linux",
+		Name:            "Linux OS & System Packages",
+		Installed:       true,
+		CurrentVersion:  osPretty,
+		LatestVersion:   linuxLatest,
+		UpdateAvailable: len(linuxPkgs) > 0,
+		Packages:        linuxPkgs,
+		Detail:          "APT security patches, libraries, OpenSSL, systemd & core OS packages",
+	}
+
+	// 0b. Linux Kernel
+	if kernelLatest == "" {
+		if len(kernelPkgs) > 0 {
+			kernelLatest = fmt.Sprintf("%d kernel package(s)", len(kernelPkgs))
+		} else {
+			kernelLatest = runningKernel
+		}
+	}
+	kernelDetail := "Linux kernel image, modules, headers & initramfs (reboot activates new kernel)"
+	if rebootReq {
+		kernelDetail = "Reboot required to activate newly installed kernel / system libraries"
+	}
+	kernelComp := ComponentUpdate{
+		ID:              "kernel",
+		Name:            "Linux Kernel",
+		Installed:       runningKernel != "",
+		CurrentVersion:  runningKernel,
+		LatestVersion:   kernelLatest,
+		UpdateAvailable: len(kernelPkgs) > 0,
+		Packages:        kernelPkgs,
+		Detail:          kernelDetail,
 	}
 
 	// 1. Multi-PHP & LSPHP
@@ -116,7 +233,7 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 		LatestVersion:   phpLatest,
 		UpdateAvailable: len(phpPkgs) > 0,
 		Packages:        phpPkgs,
-		Detail:          "Ondrej PHP-FPM (7.4–8.4) & LiteSpeed LSPHP packages",
+		Detail:          "Ondrej/Sury PHP-FPM (7.4–8.6) & LiteSpeed LSPHP packages",
 	}
 
 	// 2. MariaDB
@@ -197,7 +314,7 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 		Detail:          "Nginx HTTP/HTTPS server packages",
 	}
 
-	comps := []ComponentUpdate{phpComp, mariaComp, pmaComp, lsComp, nginxComp}
+	comps := []ComponentUpdate{linuxComp, kernelComp, phpComp, mariaComp, pmaComp, lsComp, nginxComp}
 	total := 0
 	for _, c := range comps {
 		if c.UpdateAvailable {
@@ -207,6 +324,10 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 
 	return &UpdatesReport{
 		CheckedAt:      time.Now().Format("2006-01-02 15:04:05"),
+		OSPrettyName:   osPretty,
+		RunningKernel:  runningKernel,
+		RebootRequired: rebootReq,
+		RebootPackages: rebootPkgs,
 		TotalAvailable: total,
 		Components:     comps,
 	}
@@ -291,7 +412,7 @@ func (d *LinuxDriver) appendUpdLog(line string) {
 
 func (d *LinuxDriver) ApplyUpdate(target string) error {
 	switch target {
-	case "php", "mariadb", "phpmyadmin", "litespeed", "nginx", "all":
+	case "linux", "kernel", "php", "mariadb", "phpmyadmin", "litespeed", "nginx", "all":
 	default:
 		return fmt.Errorf("gecersiz guncelleme hedefi: %s", target)
 	}
@@ -318,6 +439,52 @@ func (d *LinuxDriver) ApplyUpdate(target string) error {
 
 		runTarget := func(t string) {
 			switch t {
+			case "linux":
+				d.appendUpdLog("=== [Linux OS] Sistem ve guvenlik paket guncellemeleri uygulanıyor ===")
+				script := `export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+PKGS=$(apt list --upgradable 2>/dev/null | awk -F/ 'NR>1 && $1 !~ /^(linux-image|linux-headers|linux-modules|linux-generic|linux-virtual|linux-hwe|linux-cloud-tools|linux-tools|linux-base|linux-firmware|linux-libc-dev|initramfs-tools|php|lsphp|mariadb|libmariadb|nginx)/ {print $1}')
+if [ -z "$PKGS" ]; then
+  echo "Tum Linux sistem paketleri zaten guncel."
+else
+  echo "Guncellenen Linux paketleri:"
+  echo "$PKGS"
+  apt-get install -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" --only-upgrade $PKGS
+fi
+if [ -f /var/run/reboot-required ]; then
+  echo "UYARI: Yeni sistem kutuphaneleri icin sunucunun yeniden baslatilmasi onerilir (/var/run/reboot-required)."
+fi`
+				out, err := runBashWithLog(15*time.Minute, script)
+				d.appendUpdLog(tailString(out, 3500))
+				if err != nil {
+					d.appendUpdLog("HATA (Linux OS): " + err.Error())
+				}
+
+			case "kernel":
+				d.appendUpdLog("=== [Linux Kernel] Cekirdek (Kernel) guncellemeleri uygulanıyor ===")
+				script := `export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+PKGS=$(apt list --upgradable 2>/dev/null | awk -F/ 'NR>1 && $1 ~ /^(linux-image|linux-headers|linux-modules|linux-generic|linux-virtual|linux-hwe|linux-cloud-tools|linux-tools|linux-base|linux-firmware|linux-libc-dev|initramfs-tools)/ {print $1}')
+if [ -z "$PKGS" ]; then
+  echo "Linux cekirdegi (Kernel) zaten en guncel surumde."
+else
+  echo "Guncellenen Kernel paketleri:"
+  echo "$PKGS"
+  apt-get install -y --with-new-pkgs -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" $PKGS
+  if command -v update-grub >/dev/null 2>&1; then
+    update-grub || true
+  fi
+fi
+echo "Aktif Kernel: $(uname -r)"
+if [ -f /var/run/reboot-required ]; then
+  echo "UYARI: Yeni Kernel surumunun devreye girmesi icin sunucuyu yeniden baslatmaniz gerekiyor."
+fi`
+				out, err := runBashWithLog(15*time.Minute, script)
+				d.appendUpdLog(tailString(out, 3500))
+				if err != nil {
+					d.appendUpdLog("HATA (Linux Kernel): " + err.Error())
+				}
+
 			case "php":
 				d.appendUpdLog("=== [PHP & LSPHP] Paket guncellemeleri uygulanıyor ===")
 				script := `export DEBIAN_FRONTEND=noninteractive
@@ -327,12 +494,15 @@ if [ -z "$PKGS" ]; then
   echo "Tum PHP ve LSPHP paketleri zaten guncel."
 else
   echo "Guncellenen paketler: $PKGS"
-  apt-get install -y -o Dpkg::Options::="--force-confold" --only-upgrade $PKGS
-  for v in 7.4 8.1 8.2 8.3 8.4; do
+  apt-get install -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" --only-upgrade $PKGS
+  for v in 7.4 8.1 8.2 8.3 8.4 8.5 8.6; do
     systemctl is-active --quiet php${v}-fpm && systemctl restart php${v}-fpm || true
   done
   if [ -x /usr/local/lsws/bin/lswsctrl ]; then
     /usr/local/lsws/bin/lswsctrl status >/dev/null 2>&1 && /usr/local/lsws/bin/lswsctrl reload || true
+  fi
+  if [ -x /usr/local/ols/bin/lswsctrl ]; then
+    /usr/local/ols/bin/lswsctrl status >/dev/null 2>&1 && /usr/local/ols/bin/lswsctrl reload || true
   fi
 fi`
 				out, err := runBashWithLog(10*time.Minute, script)
@@ -350,7 +520,7 @@ if [ -z "$PKGS" ]; then
   echo "MariaDB zaten guncel."
 else
   echo "Guncellenen paketler: $PKGS"
-  apt-get install -y -o Dpkg::Options::="--force-confold" --only-upgrade $PKGS
+  apt-get install -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" --only-upgrade $PKGS
   systemctl is-active --quiet mariadb && systemctl restart mariadb || true
 fi`
 				out, err := runBashWithLog(10*time.Minute, script)
@@ -367,7 +537,7 @@ PKGS=$(apt list --upgradable 2>/dev/null | awk -F/ '/^nginx/ {print $1}')
 if [ -z "$PKGS" ]; then
   echo "Nginx zaten guncel."
 else
-  apt-get install -y -o Dpkg::Options::="--force-confold" --only-upgrade $PKGS
+  apt-get install -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" --only-upgrade $PKGS
   systemctl is-active --quiet nginx && nginx -t && systemctl reload nginx || true
 fi`
 				out, err := runBashWithLog(5*time.Minute, script)
@@ -430,7 +600,34 @@ chown lsadm:lsadm /usr/local/lsws/admin/conf/enable_webadmin || true
 		}
 
 		if target == "all" {
-			for _, t := range []string{"php", "mariadb", "phpmyadmin", "litespeed", "nginx"} {
+			// Single coherent apt dist-upgrade covers Linux OS + Kernel + PHP + MariaDB + Nginx without partial dependency conflicts
+			d.appendUpdLog("=== [APT Full Upgrade] Linux OS, Kernel, PHP, MariaDB ve Nginx guncellemeleri uygulanıyor ===")
+			fullAptScript := `export DEBIAN_FRONTEND=noninteractive
+apt-get update -qq
+apt-get dist-upgrade -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold"
+if command -v update-grub >/dev/null 2>&1; then
+  update-grub || true
+fi
+for v in 7.4 8.1 8.2 8.3 8.4 8.5 8.6; do
+  systemctl is-active --quiet php${v}-fpm && systemctl restart php${v}-fpm || true
+done
+systemctl is-active --quiet mariadb && systemctl reload-or-restart mariadb || true
+systemctl is-active --quiet nginx && nginx -t && systemctl reload nginx || true
+if [ -x /usr/local/lsws/bin/lswsctrl ]; then
+  /usr/local/lsws/bin/lswsctrl status >/dev/null 2>&1 && /usr/local/lsws/bin/lswsctrl reload || true
+fi
+if [ -x /usr/local/ols/bin/lswsctrl ]; then
+  /usr/local/ols/bin/lswsctrl status >/dev/null 2>&1 && /usr/local/ols/bin/lswsctrl reload || true
+fi
+if [ -f /var/run/reboot-required ]; then
+  echo "UYARI: Kernel/sistem guncellemesi icin sunucuyu yeniden baslatmaniz gerekiyor."
+fi`
+			out, err := runBashWithLog(20*time.Minute, fullAptScript)
+			d.appendUpdLog(tailString(out, 4000))
+			if err != nil {
+				d.appendUpdLog("HATA (APT Full Upgrade): " + err.Error())
+			}
+			for _, t := range []string{"phpmyadmin", "litespeed"} {
 				runTarget(t)
 			}
 		} else {
@@ -440,4 +637,15 @@ chown lsadm:lsadm /usr/local/lsws/admin/conf/enable_webadmin || true
 	}()
 
 	return nil
+}
+
+func (d *LinuxDriver) RebootSystem() error {
+	d.mu.RLock()
+	running := d.updRunning
+	d.mu.RUnlock()
+	if running {
+		return errors.New("guncelleme devam ederken sunucu yeniden baslatilamaz")
+	}
+	cmd := exec.Command("bash", "-c", "nohup sh -c 'sleep 2 && systemctl reboot' >/dev/null 2>&1 &")
+	return cmd.Start()
 }

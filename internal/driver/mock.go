@@ -246,6 +246,29 @@ func (m *MockDriver) UpdatePHPIni(version string, ini PHPIni) error {
 
 func (m *MockDriver) RestartPHPFPM(version string) error { return nil }
 
+func (m *MockDriver) InstallPHPVersion(version string) error {
+	if err := ValidatePHPVersion(version); err != nil || version == "" || version == "none" {
+		return fmt.Errorf("gecersiz PHP surumu: %q", version)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.phpInis[version]; !ok {
+		m.phpInis[version] = PHPIni{
+			MemoryLimit:       "256M",
+			UploadMaxFilesize: "64M",
+			PostMaxSize:       "64M",
+			MaxExecutionTime:  "120",
+			MaxInputVars:      "3000",
+			DisplayErrors:     "Off",
+		}
+	}
+	return nil
+}
+
+func (m *MockDriver) GetPHPInstallStatus() (*PHPInstallStatus, error) {
+	return &PHPInstallStatus{Running: false}, nil
+}
+
 func (m *MockDriver) CreateDatabase(dbName, username, password string) error {
 	if err := ValidateDBIdent(dbName); err != nil {
 		return err
@@ -480,18 +503,27 @@ func (m *MockDriver) GetUpdatesStatus() (*UpdatesReport, error) {
 func (m *MockDriver) CheckUpdates() (*UpdatesReport, error) {
 	return &UpdatesReport{
 		CheckedAt:      time.Now().Format("2006-01-02 15:04:05"),
-		TotalAvailable: 1,
+		OSPrettyName:   "Ubuntu 24.04.3 LTS",
+		RunningKernel:  "6.8.0-51-generic",
+		RebootRequired: false,
+		TotalAvailable: 3,
 		Components: []ComponentUpdate{
-			{ID: "php", Name: "Multi-PHP & LSPHP", Installed: true, CurrentVersion: "7.4.33, 8.1.32, 8.2.28, 8.3.37, 8.4.28", LatestVersion: "1 paket guncellemesi", UpdateAvailable: true, Packages: []string{"php8.3-fpm → 8.3.38"}},
-			{ID: "mariadb", Name: "MariaDB Veritabani", Installed: true, CurrentVersion: "10.11.14", LatestVersion: "10.11.14", UpdateAvailable: false},
+			{ID: "linux", Name: "Linux OS & System Packages", Installed: true, CurrentVersion: "Ubuntu 24.04.3 LTS", LatestVersion: "2 package update(s)", UpdateAvailable: true, Packages: []string{"openssl → 3.0.13-0ubuntu3.5", "ca-certificates → 20240203"}, Detail: "APT security patches, libraries, OpenSSL, systemd & core OS packages"},
+			{ID: "kernel", Name: "Linux Kernel", Installed: true, CurrentVersion: "6.8.0-51-generic", LatestVersion: "6.8.0-55-generic", UpdateAvailable: true, Packages: []string{"linux-image-6.8.0-55-generic → 6.8.0-55.57", "linux-headers-6.8.0-55-generic → 6.8.0-55.57"}, Detail: "Linux kernel image, modules, headers & initramfs (reboot activates new kernel)"},
+			{ID: "php", Name: "Multi-PHP & LSPHP", Installed: true, CurrentVersion: "7.4.33, 8.1.32, 8.2.28, 8.3.37, 8.4.28, 8.5.14, 8.6.1", LatestVersion: "1 package update(s)", UpdateAvailable: true, Packages: []string{"php8.5-fpm → 8.5.14-1+ubuntu24.04.1"}, Detail: "Ondrej/Sury PHP-FPM (7.4–8.6) & LiteSpeed LSPHP packages"},
+			{ID: "mariadb", Name: "MariaDB Database", Installed: true, CurrentVersion: "10.11.14", LatestVersion: "10.11.14", UpdateAvailable: false},
 			{ID: "phpmyadmin", Name: "phpMyAdmin", Installed: true, CurrentVersion: "5.2.2", LatestVersion: "5.2.2", UpdateAvailable: false},
 			{ID: "litespeed", Name: "LiteSpeed Enterprise (LSWS)", Installed: m.lsInstalled, CurrentVersion: "6.3.8", LatestVersion: "6.3.8", UpdateAvailable: false},
-			{ID: "nginx", Name: "Nginx Web Sunucusu", Installed: true, CurrentVersion: "1.24.0", LatestVersion: "1.24.0", UpdateAvailable: false},
+			{ID: "nginx", Name: "Nginx Web Server", Installed: true, CurrentVersion: "1.24.0", LatestVersion: "1.24.0", UpdateAvailable: false},
 		},
 	}, nil
 }
 
 func (m *MockDriver) ApplyUpdate(target string) error {
+	return nil
+}
+
+func (m *MockDriver) RebootSystem() error {
 	return nil
 }
 

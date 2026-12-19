@@ -281,7 +281,7 @@ func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string
         <p data-tr="Nginx, OpenLiteSpeed (Ücretsiz) ve LiteSpeed Enterprise arasında tek tıkla geçiş; HTTP/3 QUIC ve LSCache hızlandırma." data-en="Switch seamlessly between Nginx, OpenLiteSpeed (Free), and LiteSpeed Enterprise with HTTP/3 QUIC and LSCache.">Switch seamlessly between Nginx, OpenLiteSpeed (Free), and LiteSpeed Enterprise with HTTP/3 QUIC and LSCache.</p>
       </div>
       <div class="feat">
-        <h3>🐘 <span data-tr="Multi-PHP 7.4 – 8.4 & WordPress" data-en="Multi-PHP 7.4 – 8.4 & WordPress">Multi-PHP 7.4 – 8.4 &amp; WordPress</span></h3>
+        <h3>🐘 <span data-tr="Multi-PHP 7.4 – 8.6 & WordPress" data-en="Multi-PHP 7.4 – 8.6 & WordPress">Multi-PHP 7.4 – 8.6 &amp; WordPress</span></h3>
         <p data-tr="Her site için bağımsız PHP sürümü, php.ini ayarı, 1-tık WordPress kurulumu ve yerleşik kod editörlü Dosya Yöneticisi." data-en="Per-site PHP version switching, php.ini tuning, 1-click WordPress installer, and built-in File Manager with code editor.">Per-site PHP version switching, php.ini tuning, 1-click WordPress installer, and built-in File Manager with code editor.</p>
       </div>
       <div class="feat">

@@ -21,7 +21,7 @@ import (
 	"velopanel/internal/store"
 )
 
-var supportedPHPVersions = []string{"7.4", "8.1", "8.2", "8.3", "8.4"}
+var supportedPHPVersions = []string{"7.4", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"}
 
 type LinuxDriver struct {
 	wwwRoot          string
@@ -36,10 +36,13 @@ type LinuxDriver struct {
 	dnsInstallLog     strings.Builder
 	secHardenRunning  bool
 	secHardenLog      strings.Builder
-	updCache         *UpdatesReport
-	updRunning       bool
-	updTarget        string
-	updLog           strings.Builder
+	updCache          *UpdatesReport
+	updRunning        bool
+	updTarget         string
+	updLog            strings.Builder
+	phpInstallRunning bool
+	phpInstallVersion string
+	phpInstallLog     strings.Builder
 	monMu            sync.RWMutex
 	monStarted       bool
 	monHistory       []TrafficPoint
@@ -862,6 +865,134 @@ func (d *LinuxDriver) RestartPHPFPM(version string) error {
 	}
 	_, err := runCmd(15*time.Second, "systemctl", "restart", fmt.Sprintf("php%s-fpm", version))
 	return err
+}
+
+func (d *LinuxDriver) appendPHPInstallLog(line string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.phpInstallLog.WriteString(line)
+	if !strings.HasSuffix(line, "\n") {
+		d.phpInstallLog.WriteByte('\n')
+	}
+}
+
+func (d *LinuxDriver) GetPHPInstallStatus() (*PHPInstallStatus, error) {
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return &PHPInstallStatus{
+		Running: d.phpInstallRunning,
+		Version: d.phpInstallVersion,
+		Log:     d.phpInstallLog.String(),
+	}, nil
+}
+
+func (d *LinuxDriver) InstallPHPVersion(version string) error {
+	if err := ValidatePHPVersion(version); err != nil || version == "" || version == "none" {
+		return fmt.Errorf("gecersiz PHP surumu: %q", version)
+	}
+	d.mu.Lock()
+	if d.phpInstallRunning {
+		cur := d.phpInstallVersion
+		d.mu.Unlock()
+		return fmt.Errorf("PHP %s kurulumu zaten devam ediyor", cur)
+	}
+	d.phpInstallRunning = true
+	d.phpInstallVersion = version
+	d.phpInstallLog.Reset()
+	d.mu.Unlock()
+
+	shortVer := strings.ReplaceAll(version, ".", "")
+	installLSPHP := d.isLiteSpeedInstalled() || d.isOpenLiteSpeedInstalled()
+
+	go func() {
+		defer func() {
+			d.mu.Lock()
+			d.phpInstallRunning = false
+			d.mu.Unlock()
+		}()
+
+		d.appendPHPInstallLog(fmt.Sprintf("=== PHP %s (FPM + CLI + Eklentiler) kurulumu baslatiliyor ===", version))
+		script := fmt.Sprintf(`set -u
+export DEBIAN_FRONTEND=noninteractive
+VER=%q
+SHORT=%q
+INSTALL_LSPHP=%t
+
+apt-get update -qq || true
+
+# Ensure Ondrej PHP PPA or Sury repository is available if php${VER}-fpm is missing
+if ! apt-cache show "php${VER}-fpm" >/dev/null 2>&1; then
+  echo "php${VER}-fpm paketi araniyor — ppa:ondrej/php yenileniyor..."
+  apt-get install -y software-properties-common ca-certificates curl gnupg2 lsb-release || true
+  LC_ALL=C.UTF-8 add-apt-repository -y ppa:ondrej/php || true
+  apt-get update -qq || true
+fi
+
+if ! apt-cache show "php${VER}-fpm" >/dev/null 2>&1; then
+  echo "Ondrej PPA uzerinde bulunamadi, packages.sury.org/php kontrol ediliyor..."
+  if [ ! -f /etc/apt/sources.list.d/sury-php.list ]; then
+    mkdir -p /etc/apt/keyrings
+    curl -fsSL https://packages.sury.org/php/apt.gpg -o /etc/apt/keyrings/sury-php.gpg || true
+    CODENAME=$(lsb_release -sc 2>/dev/null || echo noble)
+    echo "deb [signed-by=/etc/apt/keyrings/sury-php.gpg] https://packages.sury.org/php/ ${CODENAME} main" > /etc/apt/sources.list.d/sury-php.list
+    apt-get update -qq || true
+  fi
+fi
+
+if ! apt-cache show "php${VER}-fpm" >/dev/null 2>&1; then
+  echo "HATA: php${VER}-fpm paketi bu isletim sistemi deposunda henuz yayinlanmamis."
+  exit 1
+fi
+
+echo "=== Core paketler kuruluyor: php${VER}-fpm php${VER}-cli php${VER}-common ==="
+apt-get install -y "php${VER}-fpm" "php${VER}-cli" "php${VER}-common"
+
+echo "=== Yaygin PHP ${VER} eklentileri kuruluyor ==="
+for ext in mysql zip gd mbstring curl xml bcmath intl sqlite3 opcache; do
+  if apt-cache show "php${VER}-${ext}" >/dev/null 2>&1; then
+    apt-get install -y "php${VER}-${ext}" || true
+  fi
+done
+
+INI="/etc/php/${VER}/fpm/php.ini"
+if [ -f "$INI" ]; then
+  sed -i 's/^;\?\s*memory_limit\s*=.*/memory_limit = 256M/' "$INI"
+  sed -i 's/^;\?\s*upload_max_filesize\s*=.*/upload_max_filesize = 64M/' "$INI"
+  sed -i 's/^;\?\s*post_max_size\s*=.*/post_max_size = 64M/' "$INI"
+  sed -i 's/^;\?\s*max_execution_time\s*=.*/max_execution_time = 120/' "$INI"
+  sed -i 's/^;\?\s*max_input_vars\s*=.*/max_input_vars = 3000/' "$INI"
+fi
+
+systemctl enable --now "php${VER}-fpm"
+php${VER} -v
+
+if [ "$INSTALL_LSPHP" = "true" ]; then
+  echo "=== LiteSpeed/OpenLiteSpeed LSPHP ${SHORT} kontrol ediliyor ==="
+  if [ ! -f /etc/apt/sources.list.d/lst_debian_repo.list ]; then
+    wget -qO - https://rpms.litespeedtech.com/debian/enable_lst_debian_repo.sh | bash || true
+    apt-get update -qq || true
+  fi
+  if apt-cache show "lsphp${SHORT}" >/dev/null 2>&1; then
+    apt-get install -y "lsphp${SHORT}" "lsphp${SHORT}-common" "lsphp${SHORT}-mysql" "lsphp${SHORT}-curl" "lsphp${SHORT}-intl" || true
+    apt-get install -y "lsphp${SHORT}-opcache" "lsphp${SHORT}-imagick" || true
+    if [ -d "/usr/local/ols" ] && [ -d "/usr/local/lsws/lsphp${SHORT}" ]; then
+      ln -sfn "/usr/local/lsws/lsphp${SHORT}" "/usr/local/ols/lsphp${SHORT}"
+    fi
+  else
+    echo "Not: lsphp${SHORT} paketi LiteSpeed deposunda henuz mevcut degil, atlandi."
+  fi
+fi
+echo "=== PHP ${VER} basariyla kuruldu ve aktif edildi! ==="
+`, version, shortVer, installLSPHP)
+
+		out, err := runBashWithLog(10*time.Minute, script)
+		d.appendPHPInstallLog(tailString(out, 3500))
+		if err != nil {
+			d.appendPHPInstallLog("HATA: " + err.Error())
+		}
+	}()
+
+	return nil
 }
 
 // MariaDB

@@ -176,12 +176,15 @@ func (d *LinuxDriver) InstallLiteSpeed(serial, adminPass string, installLSPHP bo
 
 		// Install LiteSpeed Debian/Ubuntu repository + LSPHP packages
 		if installLSPHP {
-			d.appendLSLog("=== [2/4] LiteSpeed reposu ve LSPHP (7.4, 8.1, 8.2, 8.3, 8.4) kuruluyor ===")
+			d.appendLSLog("=== [2/4] LiteSpeed reposu ve LSPHP (7.4, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6) kuruluyor ===")
 			repoScript := `export DEBIAN_FRONTEND=noninteractive
 wget -qO - https://rpms.litespeedtech.com/debian/enable_lst_debian_repo.sh | bash
 apt-get update -y
-for v in 74 81 82 83 84; do
-  apt-get install -y lsphp${v} lsphp${v}-common lsphp${v}-mysql lsphp${v}-curl lsphp${v}-intl lsphp${v}-opcache lsphp${v}-imagick || true
+for v in 74 81 82 83 84 85 86; do
+  if apt-cache show lsphp${v} >/dev/null 2>&1; then
+    apt-get install -y lsphp${v} lsphp${v}-common lsphp${v}-mysql lsphp${v}-curl lsphp${v}-intl || true
+    apt-get install -y lsphp${v}-opcache lsphp${v}-imagick || true
+  fi
 done`
 			if out, err := runBashWithLog(10*time.Minute, repoScript); err != nil {
 				d.appendLSLog("LSPHP repo uyarisi: " + err.Error())

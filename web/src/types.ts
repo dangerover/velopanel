@@ -228,8 +228,14 @@ export interface CronJob {
   updated_at: string
 }
 
+export interface PHPInstallStatus {
+  running: boolean
+  version?: string
+  log?: string
+}
+
 export interface ComponentUpdate {
-  id: 'php' | 'mariadb' | 'phpmyadmin' | 'litespeed' | 'nginx'
+  id: 'linux' | 'kernel' | 'php' | 'mariadb' | 'phpmyadmin' | 'litespeed' | 'nginx'
   name: string
   installed: boolean
   current_version: string
@@ -241,6 +247,10 @@ export interface ComponentUpdate {
 
 export interface UpdatesReport {
   checked_at: string
+  os_pretty_name?: string
+  running_kernel?: string
+  reboot_required?: boolean
+  reboot_packages?: string[]
   total_available: number
   updating: boolean
   updating_target?: string

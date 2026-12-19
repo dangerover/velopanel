@@ -25,7 +25,7 @@ interface Props {
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-const PHP_VERSIONS = ['8.4', '8.3', '8.2', '8.1', '7.4']
+const PHP_VERSIONS = ['8.6', '8.5', '8.4', '8.3', '8.2', '8.1', '7.4']
 
 function generateStrongPassword(len = 14) {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%'

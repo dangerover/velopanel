@@ -46,3 +46,15 @@ func (s *Server) handleUpdatesApply(w http.ResponseWriter, r *http.Request) {
 		"message": "Guncelleme arka planda baslatildi",
 	})
 }
+
+func (s *Server) handleSystemReboot(w http.ResponseWriter, r *http.Request) {
+	if err := s.driver.RebootSystem(); err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.store.LogActivity("system_reboot", "Sistem", "ok", "Sunucu yeniden baslatma komutu verildi")
+	writeJSON(w, http.StatusAccepted, map[string]any{
+		"ok":      true,
+		"message": "Sunucu yeniden baslatiliyor (yaklasik 30-60 sn icinde tekrar erisilebilir olacaktir)",
+	})
+}

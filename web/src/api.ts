@@ -219,6 +219,9 @@ export const api = {
 
   // PHP
   listPHP: () => req<{ versions: PHPVersionInfo[] }>('/api/php'),
+  phpInstallStatus: () => req<{ status: { running: boolean; version?: string; log?: string } }>('/api/php/install-status'),
+  installPHP: (version: string) =>
+    req<{ ok: boolean; message: string }>(`/api/php/${encodeURIComponent(version)}/install`, { method: 'POST' }),
   updatePHPIni: (version: string, ini: PHPIni) =>
     req(`/api/php/${encodeURIComponent(version)}/ini`, {
       method: 'PUT',
@@ -320,6 +323,10 @@ export const api = {
     req<{ ok: boolean; message: string }>('/api/updates/apply', {
       method: 'POST',
       body: JSON.stringify({ target }),
+    }),
+  rebootSystem: () =>
+    req<{ ok: boolean; message: string }>('/api/updates/reboot', {
+      method: 'POST',
     }),
 
   // AutoSSL

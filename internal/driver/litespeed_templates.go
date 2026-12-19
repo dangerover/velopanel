@@ -47,13 +47,15 @@ DirectoryIndex index.php index.html index.htm
     Require all granted
 </Directory>
 
-# Multi-PHP LSPHP Handlers (7.4, 8.1, 8.2, 8.3, 8.4)
+# Multi-PHP LSPHP Handlers (7.4, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6)
 <IfModule LiteSpeed>
     AddHandler application/x-httpd-lsphp74 .php74
     AddHandler application/x-httpd-lsphp81 .php81
     AddHandler application/x-httpd-lsphp82 .php82
     AddHandler application/x-httpd-lsphp83 .php83
     AddHandler application/x-httpd-lsphp84 .php84
+    AddHandler application/x-httpd-lsphp85 .php85
+    AddHandler application/x-httpd-lsphp86 .php86
 </IfModule>
 
 # Default catch-all VirtualHosts for raw IP / unconfigured domains (must appear before site includes)

@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react'
-import { Code2, RefreshCw, Save, CheckCircle2, XCircle, Cpu } from 'lucide-react'
+import { Code2, RefreshCw, Save, CheckCircle2, XCircle, Cpu, Download, Terminal } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
-import type { PHPIni, PHPVersionInfo } from '../types'
+import type { PHPIni, PHPInstallStatus, PHPVersionInfo } from '../types'
 
 interface Props {
   notify: (msg: string, type?: 'ok' | 'err') => void
@@ -15,13 +15,16 @@ export function PhpManager({ notify }: Props) {
   const [ini, setIni] = useState<PHPIni | null>(null)
   const [saving, setSaving] = useState(false)
   const [restarting, setRestarting] = useState(false)
+  const [installStatus, setInstallStatus] = useState<PHPInstallStatus | null>(null)
+  const [installingVer, setInstallingVer] = useState<string | null>(null)
 
   const load = async () => {
     try {
-      const res = await api.listPHP()
+      const [res, instRes] = await Promise.all([api.listPHP(), api.phpInstallStatus()])
       const list = res.versions || []
       setVersions(list)
-      const cur = list.find((v) => v.version === selected) || list.find((v) => v.installed)
+      setInstallStatus(instRes.status)
+      const cur = list.find((v) => v.version === selected && v.installed) || list.find((v) => v.installed)
       if (cur) {
         setSelected(cur.version)
         setIni(cur.settings)
@@ -35,9 +38,50 @@ export function PhpManager({ notify }: Props) {
     load()
   }, [])
 
+  // Auto-poll while a PHP version is being installed
+  useEffect(() => {
+    if (!installStatus?.running) return
+    const id = setInterval(async () => {
+      try {
+        const res = await api.phpInstallStatus()
+        setInstallStatus(res.status)
+        if (!res.status.running) {
+          await load()
+        }
+      } catch {
+        // ignore transient poll error
+      }
+    }, 2500)
+    return () => clearInterval(id)
+  }, [installStatus?.running])
+
   const selectVersion = (v: PHPVersionInfo) => {
     setSelected(v.version)
     setIni({ ...v.settings })
+  }
+
+  const installVersion = async (ver: string) => {
+    if (
+      !window.confirm(
+        tx(
+          `PHP ${ver} (FPM + CLI + yaygın eklentiler ve varsa LSPHP) sunucuya kurulsun mu?`,
+          `Install PHP ${ver} (FPM + CLI + common extensions and LSPHP if applicable) on this server?`,
+        ),
+      )
+    ) {
+      return
+    }
+    setInstallingVer(ver)
+    try {
+      await api.installPHP(ver)
+      notify(tx(`PHP ${ver} kurulumu başlatıldı!`, `PHP ${ver} installation started!`))
+      const st = await api.phpInstallStatus()
+      setInstallStatus(st.status)
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setInstallingVer(null)
+    }
   }
 
   const saveIni = async (e: React.FormEvent) => {
@@ -73,43 +117,102 @@ export function PhpManager({ notify }: Props) {
   return (
     <div className="space-y-6">
       <div>
-        <h2 className="text-xl font-bold text-white">{tx('Multi-PHP Yönetimi', 'Multi-PHP Manager')}</h2>
+        <h2 className="text-xl font-bold text-white">{tx('Multi-PHP Yönetimi (7.4 – 8.6)', 'Multi-PHP Manager (7.4 – 8.6)')}</h2>
         <p className="text-xs text-slate-400 mt-1">
-          {tx('Her PHP sürümünün FPM havuzunu, bellek ve yükleme limitlerini bağımsız yönetin', 'Independently configure FPM pools, memory limits, and upload limits for each PHP version')}
+          {tx(
+            'Her PHP sürümünü tek tıkla kurun, FPM havuzunu, bellek ve yükleme limitlerini bağımsız yönetin',
+            'Install any PHP version with one click and independently configure FPM pools, memory limits, and upload limits',
+          )}
         </p>
       </div>
 
+      {/* Live PHP Installation Log */}
+      {installStatus && (installStatus.running || installStatus.log) && (
+        <div className="bg-[#0f1623] border border-emerald-500/35 rounded-2xl p-5 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="inline-flex items-center gap-2 font-semibold text-emerald-300">
+              <Terminal className="w-4 h-4" />
+              {installStatus.running
+                ? tx(`PHP ${installStatus.version} kuruluyor...`, `Installing PHP ${installStatus.version}...`)
+                : tx(`PHP ${installStatus.version || ''} Kurulum Günlüğü`, `PHP ${installStatus.version || ''} Install Log`)}
+            </span>
+            {installStatus.running && <RefreshCw className="w-3.5 h-3.5 text-emerald-400 animate-spin" />}
+          </div>
+          <pre className="p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] leading-relaxed max-h-56 overflow-auto whitespace-pre-wrap">
+            {installStatus.log || tx('Başlatılıyor...', 'Starting...')}
+          </pre>
+        </div>
+      )}
+
       {/* Version Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-        {versions.map((v) => (
-          <button
-            key={v.version}
-            disabled={!v.installed}
-            onClick={() => selectVersion(v)}
-            className={`text-left p-4 rounded-2xl border transition ${
-              selected === v.version
-                ? 'bg-indigo-500/15 border-indigo-400 shadow-lg shadow-indigo-500/15'
-                : 'bg-[#0f1623] border-[#1e2b45] hover:border-slate-600'
-            } ${!v.installed ? 'opacity-45 cursor-not-allowed' : ''}`}
-          >
-            <div className="flex items-center justify-between">
-              <span className="text-base font-bold text-white">PHP {v.version}</span>
-              {v.active ? (
-                <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-              ) : (
-                <XCircle className="w-4 h-4 text-rose-400" />
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+        {versions.map((v) => {
+          const isNew = v.version === '8.5' || v.version === '8.6'
+          const isInstallingThis = installStatus?.running && installStatus.version === v.version
+          return (
+            <div
+              key={v.version}
+              onClick={() => v.installed && selectVersion(v)}
+              className={`text-left p-4 rounded-2xl border transition flex flex-col justify-between gap-2 ${
+                selected === v.version && v.installed
+                  ? 'bg-indigo-500/15 border-indigo-400 shadow-lg shadow-indigo-500/15'
+                  : v.installed
+                    ? 'bg-[#0f1623] border-[#1e2b45] hover:border-slate-600 cursor-pointer'
+                    : 'bg-[#0f1623]/70 border-[#1e2b45]/80'
+              }`}
+            >
+              <div>
+                <div className="flex items-center justify-between gap-1">
+                  <span className="text-base font-bold text-white flex items-center gap-1.5">
+                    PHP {v.version}
+                    {isNew && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold uppercase">
+                        {tx('Yeni', 'New')}
+                      </span>
+                    )}
+                  </span>
+                  {v.installed ? (
+                    v.active ? (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+                    ) : (
+                      <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    )
+                  ) : null}
+                </div>
+                <div className="text-[11px] text-slate-400 mt-1.5">
+                  {!v.installed ? tx('Kurulu değil', 'Not installed') : v.active ? tx('FPM Aktif', 'FPM Active') : tx('Durduruldu', 'Stopped')}
+                </div>
+                {v.installed && (
+                  <div className="text-[10px] font-mono text-slate-500 mt-1">
+                    {v.extensions?.length || 0} {tx('eklenti', 'extensions')}
+                  </div>
+                )}
+              </div>
+
+              {!v.installed && (
+                <button
+                  type="button"
+                  disabled={installStatus?.running || installingVer !== null}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    installVersion(v.version)
+                  }}
+                  className="mt-1 inline-flex items-center justify-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-[11px] font-semibold disabled:opacity-50 transition"
+                >
+                  {isInstallingThis ? (
+                    <>
+                      <RefreshCw className="w-3 h-3 animate-spin" /> {tx('Kuruluyor...', 'Installing...')}
+                    </>
+                  ) : (
+                    <>
+                      <Download className="w-3 h-3" /> {tx('Kur', 'Install')}
+                    </>
+                  )}
+                </button>
               )}
             </div>
-            <div className="text-[11px] text-slate-400 mt-1.5">
-              {!v.installed ? tx('Kurulu değil', 'Not installed') : v.active ? tx('FPM Aktif', 'FPM Active') : tx('Durduruldu', 'Stopped')}
-            </div>
-            {v.installed && (
-              <div className="text-[10px] font-mono text-slate-500 mt-1">
-                {v.extensions?.length || 0} {tx('eklenti', 'extensions')}
-              </div>
-            )}
-          </button>
-        ))}
+          )
+        })}
       </div>
 
       {activeInfo && activeInfo.installed && ini && (

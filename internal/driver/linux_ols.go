@@ -114,8 +114,11 @@ if [ ! -f /etc/apt/sources.list.d/lst_debian_repo.list ]; then
   wget -qO - https://rpms.litespeedtech.com/debian/enable_lst_debian_repo.sh | bash
 fi
 apt-get update -y
-for v in 81 82 83 84; do
-  apt-get install -y lsphp${v} lsphp${v}-common lsphp${v}-mysql lsphp${v}-curl lsphp${v}-intl lsphp${v}-opcache lsphp${v}-imagick || true
+for v in 81 82 83 84 85 86; do
+  if apt-cache show lsphp${v} >/dev/null 2>&1; then
+    apt-get install -y lsphp${v} lsphp${v}-common lsphp${v}-mysql lsphp${v}-curl lsphp${v}-intl || true
+    apt-get install -y lsphp${v}-opcache lsphp${v}-imagick || true
+  fi
 done`
 			if out, err := runBashWithLog(8*time.Minute, repoScript); err != nil {
 				d.appendOLSLog("LSPHP uyarisi: " + err.Error())
@@ -247,7 +250,7 @@ func (d *LinuxDriver) SyncOpenLiteSpeedSites(sites []store.Site, reload bool) er
 	_ = os.MkdirAll("/usr/local/ols/admin/cgid/secret", 0700)
 	_ = os.WriteFile("/usr/local/ols/admin/conf/enable_webadmin", []byte(""), 0644)
 	// Symlink installed LSPHP directories into /usr/local/ols so relative path lsphpXX/bin/lsphp & WebAdmin admin_php work
-	for _, short := range []string{"74", "81", "82", "83", "84"} {
+	for _, short := range []string{"74", "81", "82", "83", "84", "85", "86"} {
 		src := fmt.Sprintf("/usr/local/lsws/lsphp%s", short)
 		dst := fmt.Sprintf("/usr/local/ols/lsphp%s", short)
 		if _, err := os.Stat(src); err == nil {

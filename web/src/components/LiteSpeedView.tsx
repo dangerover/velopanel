@@ -261,7 +261,7 @@ export function LiteSpeedView({ notify }: Props) {
             </div>
             <ul className="mt-4 space-y-1.5 text-xs text-slate-300">
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> {tx('PHP 7.4–8.4 FPM desteği', 'PHP 7.4–8.4 FPM support')}
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> {tx('PHP 7.4–8.6 FPM desteği', 'PHP 7.4–8.6 FPM support')}
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" /> {tx('Ücretsiz, minimum RAM', 'Free, minimal RAM footprint')}
@@ -316,7 +316,7 @@ export function LiteSpeedView({ notify }: Props) {
                 <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" /> {tx('Ücretsiz', 'Free')} <b>LSCache</b> + <b>HTTP/3 QUIC</b>
               </li>
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" /> {tx('Yüksek hızlı', 'High-speed')} <b>LSAPI / LSPHP</b> (8.1–8.4)
+                <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" /> {tx('Yüksek hızlı', 'High-speed')} <b>LSAPI / LSPHP</b> (8.1–8.6)
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-cyan-400 shrink-0" /> Rewrite <code className="text-cyan-300">.htaccess</code> + WebAdmin :7081
