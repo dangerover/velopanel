@@ -183,8 +183,20 @@ export function PhpManager({ notify }: Props) {
                   {!v.installed ? tx('Kurulu değil', 'Not installed') : v.active ? tx('FPM Aktif', 'FPM Active') : tx('Durduruldu', 'Stopped')}
                 </div>
                 {v.installed && (
-                  <div className="text-[10px] font-mono text-slate-500 mt-1">
-                    {v.extensions?.length || 0} {tx('eklenti', 'extensions')}
+                  <div className="mt-1 space-y-0.5">
+                    {v.full_version && (
+                      <div className="text-[11px] font-mono text-emerald-300 font-semibold">
+                        v{v.full_version}
+                      </div>
+                    )}
+                    {v.lsphp_version && (
+                      <div className="text-[10px] font-mono text-cyan-300">
+                        LSPHP {v.lsphp_version}
+                      </div>
+                    )}
+                    <div className="text-[10px] font-mono text-slate-500">
+                      {v.extensions?.length || 0} {tx('eklenti', 'extensions')}
+                    </div>
                   </div>
                 )}
               </div>
@@ -224,19 +236,35 @@ export function PhpManager({ notify }: Props) {
           >
             <div className="flex items-center justify-between flex-wrap gap-2">
               <div>
-                <h3 className="text-base font-bold text-white flex items-center gap-2">
-                  <Code2 className="w-4 h-4 text-indigo-400" /> PHP {activeInfo.version} — {tx('php.ini Ayarları', 'php.ini Settings')}
+                <h3 className="text-base font-bold text-white flex items-center gap-2 flex-wrap">
+                  <Code2 className="w-4 h-4 text-indigo-400" /> PHP {activeInfo.full_version || activeInfo.version}
+                  {activeInfo.lsphp_version && (
+                    <span className="px-2 py-0.5 rounded-md bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-[11px] font-mono">
+                      LSPHP {activeInfo.lsphp_version}
+                    </span>
+                  )}
+                  — {tx('php.ini Ayarları', 'php.ini Settings')}
                 </h3>
                 <p className="text-[11px] font-mono text-slate-500 mt-0.5">{activeInfo.ini_path}</p>
               </div>
-              <button
-                type="button"
-                onClick={() => restartFpm(activeInfo.version)}
-                disabled={restarting}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-slate-200"
-              >
-                <RefreshCw className={`w-3.5 h-3.5 ${restarting ? 'animate-spin' : ''}`} /> {tx('FPM Yeniden Başlat', 'Restart FPM')}
-              </button>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => installVersion(activeInfo.version)}
+                  disabled={installStatus?.running || installingVer !== null}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-xs font-medium text-emerald-300 disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" /> {tx('Güncelle / Yenile', 'Update / Reinstall')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => restartFpm(activeInfo.version)}
+                  disabled={restarting}
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-slate-200"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${restarting ? 'animate-spin' : ''}`} /> {tx('FPM Yeniden Başlat', 'Restart FPM')}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">

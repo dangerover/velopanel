@@ -328,6 +328,16 @@ export const api = {
     req<{ ok: boolean; message: string }>('/api/updates/reboot', {
       method: 'POST',
     }),
+  systemPower: (action: 'reboot' | 'shutdown') =>
+    req<{ ok: boolean; action: string; message: string }>('/api/system/power', {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  changeRootPassword: (current_panel_password: string, new_root_password: string) =>
+    req<{ ok: boolean; message: string }>('/api/system/root-password', {
+      method: 'POST',
+      body: JSON.stringify({ current_panel_password, new_root_password }),
+    }),
 
   // AutoSSL
   autoSSLStatus: () => req<AutoSSLStatusResponse>('/api/autossl/status'),

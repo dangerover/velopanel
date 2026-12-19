@@ -15,6 +15,12 @@ import {
   Trash2,
   Lock,
   SunMoon,
+  Power,
+  Terminal,
+  Copy,
+  Eye,
+  EyeOff,
+  Sparkles,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
@@ -49,6 +55,16 @@ export function SettingsView({ username, mode, version, notify }: Props) {
   const [newPass, setNewPass] = useState('')
   const [confirmPass, setConfirmPass] = useState('')
   const [saving, setSaving] = useState(false)
+
+  // Linux root password state
+  const [rootPanelPass, setRootPanelPass] = useState('')
+  const [rootNewPass, setRootNewPass] = useState('')
+  const [rootConfirmPass, setRootConfirmPass] = useState('')
+  const [showRootPass, setShowRootPass] = useState(false)
+  const [savingRoot, setSavingRoot] = useState(false)
+
+  // Server power state
+  const [powerBusy, setPowerBusy] = useState<'reboot' | 'shutdown' | null>(null)
 
   const loadHostname = async () => {
     setHostLoading(true)
@@ -202,6 +218,68 @@ export function SettingsView({ username, mode, version, notify }: Props) {
       notify(err.message, 'err')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const generateRootPassword = () => {
+    const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%^&*_-'
+    const arr = new Uint32Array(18)
+    window.crypto.getRandomValues(arr)
+    const gen = Array.from(arr, (n) => chars[n % chars.length]).join('')
+    setRootNewPass(gen)
+    setRootConfirmPass(gen)
+    setShowRootPass(true)
+  }
+
+  const submitRootPassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (rootNewPass !== rootConfirmPass) {
+      notify(tx('Yeni root şifreleri eşleşmiyor', 'New root passwords do not match'), 'err')
+      return
+    }
+    if (
+      !window.confirm(
+        tx(
+          'Linux sunucu "root" (SSH) şifresi değiştirilsin mi?\n\nYeni şifreyi güvenli bir yere kaydettiğinizden emin olun.',
+          'Change the Linux server "root" (SSH) password?\n\nMake sure you have saved the new password securely.',
+        ),
+      )
+    ) {
+      return
+    }
+    setSavingRoot(true)
+    try {
+      const res = await api.changeRootPassword(rootPanelPass, rootNewPass)
+      notify(res.message || tx('Linux sunucu root şifresi güncellendi!', 'Linux server root password updated!'))
+      setRootPanelPass('')
+      setRootNewPass('')
+      setRootConfirmPass('')
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setSavingRoot(false)
+    }
+  }
+
+  const triggerPower = async (action: 'reboot' | 'shutdown') => {
+    const msg =
+      action === 'reboot'
+        ? tx(
+            'Sunucu şimdi YENİDEN BAŞLATILSIN mı?\n\nTüm siteler ve panel yaklaşık 30-60 saniye erişilemez olacaktır.',
+            'REBOOT the server now?\n\nAll websites and the panel will be briefly unavailable for ~30-60 seconds.',
+          )
+        : tx(
+            'DİKKAT: Sunucu tamamen KAPATILSIN mı?\n\nSunucu kapandığında panel ve SSH erişimi kesilir; tekrar açmak için VPS sağlayıcı panelini kullanmanız gerekir.',
+            'WARNING: Power off (SHUTDOWN) the server completely?\n\nPanel and SSH access will terminate until you turn it back on from your VPS provider console.',
+          )
+    if (!window.confirm(msg)) return
+    setPowerBusy(action)
+    try {
+      const res = await api.systemPower(action)
+      notify(res.message)
+    } catch (err: any) {
+      notify(err.message, 'err')
+      setPowerBusy(null)
     }
   }
 
@@ -489,52 +567,191 @@ export function SettingsView({ username, mode, version, notify }: Props) {
         <LangSwitch />
       </div>
 
-      {/* Admin Password */}
-      <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-4">
-        <h3 className="text-sm font-bold text-white flex items-center gap-2">
-          <KeyRound className="w-4 h-4 text-emerald-400" /> {tx('Yönetici Şifresi Değiştir', 'Change Admin Password')} ({username})
-        </h3>
-        <form onSubmit={submitPassword} className="space-y-4 max-w-md">
+      {/* Passwords Grid: Panel Admin + Linux Server Root */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Panel Admin Password */}
+        <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Mevcut Şifre', 'Current Password')}</label>
-            <input
-              type="password"
-              required
-              value={curPass}
-              onChange={(e) => setCurPass(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
-            />
+            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+              <KeyRound className="w-4 h-4 text-emerald-400" /> {tx('Panel Yönetici Şifresi Değiştir', 'Change Panel Admin Password')} ({username})
+            </h3>
+            <p className="text-xs text-slate-400 mt-1">
+              {tx('Yalnızca VeloPanel web giriş şifresini günceller.', 'Updates the VeloPanel web login password only.')}
+            </p>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Yeni Şifre (en az 8 karakter)', 'New Password (min 8 chars)')}</label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={newPass}
-              onChange={(e) => setNewPass(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
-            />
+          <form onSubmit={submitPassword} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Mevcut Panel Şifresi', 'Current Panel Password')}</label>
+              <input
+                type="password"
+                required
+                value={curPass}
+                onChange={(e) => setCurPass(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Yeni Şifre (en az 8 karakter)', 'New Password (min 8 chars)')}</label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={newPass}
+                onChange={(e) => setNewPass(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Yeni Şifre (Tekrar)', 'Confirm New Password')}</label>
+              <input
+                type="password"
+                required
+                minLength={8}
+                value={confirmPass}
+                onChange={(e) => setConfirmPass(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition"
+            >
+              <Save className="w-4 h-4" /> {saving ? tx('Güncelleniyor...', 'Updating...') : tx('Panel Şifresini Güncelle', 'Update Panel Password')}
+            </button>
+          </form>
+        </div>
+
+        {/* Linux OS Root (SSH) Password */}
+        <div className="bg-[#0f1623] border border-amber-500/30 rounded-2xl p-6 space-y-4">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <Terminal className="w-4 h-4 text-amber-400" /> {tx('Sunucu Linux "root" Şifresi Değiştir', 'Change Linux Server "root" Password')}
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                {tx('Sunucunun gerçek Linux / SSH root kullanıcı şifresini (chpasswd) değiştirir.', 'Changes the actual Linux OS / SSH root user password on this server.')}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={generateRootPassword}
+              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-cyan-300 border border-[#24334d] shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5" /> {tx('Şifre Üret', 'Generate')}
+            </button>
           </div>
-          <div>
-            <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Yeni Şifre (Tekrar)', 'Confirm New Password')}</label>
-            <input
-              type="password"
-              required
-              minLength={8}
-              value={confirmPass}
-              onChange={(e) => setConfirmPass(e.target.value)}
-              className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
-            />
-          </div>
+          <form onSubmit={submitRootPassword} className="space-y-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                {tx('Doğrulama: Mevcut VeloPanel Şifreniz', 'Verify: Current VeloPanel Password')}
+              </label>
+              <input
+                type="password"
+                required
+                value={rootPanelPass}
+                onChange={(e) => setRootPanelPass(e.target.value)}
+                placeholder={tx('Güvenlik doğrulaması için panel şifreniz', 'Your panel admin password for confirmation')}
+                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                {tx('Yeni Linux root Şifresi (en az 8 karakter)', 'New Linux root Password (min 8 chars)')}
+              </label>
+              <div className="relative flex items-center gap-1.5">
+                <input
+                  type={showRootPass ? 'text' : 'password'}
+                  required
+                  minLength={8}
+                  maxLength={128}
+                  value={rootNewPass}
+                  onChange={(e) => setRootNewPass(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white pr-20"
+                />
+                <div className="absolute right-2 flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => setShowRootPass((v) => !v)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-white"
+                    title={showRootPass ? tx('Gizle', 'Hide') : tx('Göster', 'Show')}
+                  >
+                    {showRootPass ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                  {rootNewPass && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard?.writeText(rootNewPass)
+                        notify(tx('Yeni root şifresi panoya kopyalandı', 'New root password copied to clipboard'))
+                      }}
+                      className="p-1.5 rounded-lg text-slate-400 hover:text-emerald-300"
+                      title={tx('Kopyala', 'Copy')}
+                    >
+                      <Copy className="w-4 h-4" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-400 mb-1.5">
+                {tx('Yeni Linux root Şifresi (Tekrar)', 'Confirm New Linux root Password')}
+              </label>
+              <input
+                type={showRootPass ? 'text' : 'password'}
+                required
+                minLength={8}
+                maxLength={128}
+                value={rootConfirmPass}
+                onChange={(e) => setRootConfirmPass(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+              />
+            </div>
+            <button
+              type="submit"
+              disabled={savingRoot}
+              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition"
+            >
+              <KeyRound className="w-4 h-4" /> {savingRoot ? tx('Değiştiriliyor...', 'Updating...') : tx('Linux root Şifresini Değiştir', 'Change Linux root Password')}
+            </button>
+          </form>
+        </div>
+      </div>
+
+      {/* Server Power Controls (Reboot & Shutdown) */}
+      <div className="bg-[#0f1623] border border-rose-500/30 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <Power className="w-4 h-4 text-rose-400" /> {tx('Sunucu Güç Yönetimi (Yeniden Başlat / Kapat)', 'Server Power Controls (Reboot / Shutdown)')}
+          </h3>
+          <p className="text-xs text-slate-400 mt-1">
+            {tx(
+              'Çekirdek (Kernel) güncellemeleri sonrası sunucuyu güvenle yeniden başlatabilir veya sunucuyu tamamen kapatabilirsiniz.',
+              'Safely reboot the server after kernel updates or power off the server completely.',
+            )}
+          </p>
+        </div>
+        <div className="flex items-center gap-2.5 flex-wrap shrink-0">
           <button
-            type="submit"
-            disabled={saving}
-            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition"
+            type="button"
+            disabled={powerBusy !== null}
+            onClick={() => triggerPower('reboot')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs sm:text-sm transition"
           >
-            <Save className="w-4 h-4" /> {saving ? tx('Güncelleniyor...', 'Updating...') : tx('Şifreyi Güncelle', 'Update Password')}
+            <RefreshCw className={`w-4 h-4 ${powerBusy === 'reboot' ? 'animate-spin' : ''}`} />
+            {powerBusy === 'reboot' ? tx('Yeniden Başlatılıyor...', 'Rebooting...') : tx('Sunucuyu Yeniden Başlat', 'Reboot Server')}
           </button>
-        </form>
+          <button
+            type="button"
+            disabled={powerBusy !== null}
+            onClick={() => triggerPower('shutdown')}
+            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white font-semibold text-xs sm:text-sm transition"
+          >
+            <Power className="w-4 h-4" />
+            {powerBusy === 'shutdown' ? tx('Kapatılıyor...', 'Shutting Down...') : tx('Sunucuyu Kapat', 'Shutdown Server')}
+          </button>
+        </div>
       </div>
 
       {/* System Info */}

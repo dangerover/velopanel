@@ -186,13 +186,15 @@ type ServiceInfo struct {
 }
 
 type PHPVersionInfo struct {
-	Version    string   `json:"version"`
-	Installed  bool     `json:"installed"`
-	Active     bool     `json:"active"`
-	SocketPath string   `json:"socket_path"`
-	IniPath    string   `json:"ini_path"`
-	Extensions []string `json:"extensions"`
-	Settings   PHPIni   `json:"settings"`
+	Version      string   `json:"version"`
+	FullVersion  string   `json:"full_version,omitempty"`
+	LSPHPVersion string   `json:"lsphp_version,omitempty"`
+	Installed    bool     `json:"installed"`
+	Active       bool     `json:"active"`
+	SocketPath   string   `json:"socket_path"`
+	IniPath      string   `json:"ini_path"`
+	Extensions   []string `json:"extensions"`
+	Settings     PHPIni   `json:"settings"`
 }
 
 type PHPInstallStatus struct {
@@ -297,6 +299,8 @@ type Driver interface {
 	CheckUpdates() (*UpdatesReport, error)
 	ApplyUpdate(target string) error
 	RebootSystem() error
+	ShutdownSystem() error
+	ChangeSystemRootPassword(newPassword string) error
 
 	// AutoSSL System Integration
 	EnsureAutoSSLSystemHook() error

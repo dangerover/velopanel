@@ -56,6 +56,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/system/metrics", s.requireAdmin(s.handleMetrics))
 	mux.HandleFunc("GET /api/system/monitor", s.requireAdmin(s.handleLiveMonitor))
 	mux.HandleFunc("POST /api/system/services/{name}/restart", s.requireAdmin(s.handleRestartService))
+	mux.HandleFunc("POST /api/system/power", s.requireAdmin(s.handleSystemPower))
+	mux.HandleFunc("POST /api/system/root-password", s.requireAdmin(s.handleChangeRootPassword))
 	mux.HandleFunc("GET /api/system/activities", s.requireAdmin(s.handleActivities))
 	mux.HandleFunc("GET /api/system/hostname", s.requireAdmin(s.handleGetHostname))
 	mux.HandleFunc("PUT /api/system/hostname", s.requireAdmin(s.handleUpdateHostname))

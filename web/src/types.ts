@@ -175,6 +175,8 @@ export interface PHPIni {
 
 export interface PHPVersionInfo {
   version: string
+  full_version?: string
+  lsphp_version?: string
   installed: boolean
   active: boolean
   socket_path: string

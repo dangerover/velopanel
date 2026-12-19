@@ -747,6 +747,24 @@ func (d *LinuxDriver) CheckSSLInfo(domain string) (*SSLResult, error) {
 	}, nil
 }
 
+var lsphpVerRe = regexp.MustCompile(`^PHP\s+([0-9]+\.[0-9]+\.[0-9]+)`)
+
+func detectLSPHPFullVersion(shortVer string) string {
+	lsBin := fmt.Sprintf("/usr/local/lsws/lsphp%s/bin/lsphp", shortVer)
+	if _, err := os.Stat(lsBin); err != nil {
+		return ""
+	}
+	out, err := runCmd(3*time.Second, lsBin, "-v")
+	if err != nil {
+		return ""
+	}
+	firstLine := strings.TrimSpace(strings.Split(out, "\n")[0])
+	if m := lsphpVerRe.FindStringSubmatch(firstLine); len(m) > 1 {
+		return m[1]
+	}
+	return ""
+}
+
 // Multi-PHP
 func (d *LinuxDriver) ListPHPVersions() ([]PHPVersionInfo, error) {
 	var list []PHPVersionInfo
@@ -763,6 +781,9 @@ func (d *LinuxDriver) ListPHPVersions() ([]PHPVersionInfo, error) {
 			st, _ := runCmd(3*time.Second, "systemctl", "is-active", fmt.Sprintf("php%s-fpm", v))
 			info.Active = strings.TrimSpace(st) == "active"
 			info.Settings = parsePHPIni(iniPath)
+			if vOut, err := runCmd(3*time.Second, fmt.Sprintf("php%s", v), "-r", "echo PHP_VERSION;"); err == nil {
+				info.FullVersion = strings.TrimSpace(vOut)
+			}
 			if out, err := runCmd(4*time.Second, fmt.Sprintf("php%s", v), "-m"); err == nil {
 				for _, line := range strings.Split(out, "\n") {
 					line = strings.TrimSpace(line)
@@ -772,6 +793,8 @@ func (d *LinuxDriver) ListPHPVersions() ([]PHPVersionInfo, error) {
 				}
 			}
 		}
+		shortVer := strings.ReplaceAll(v, ".", "")
+		info.LSPHPVersion = detectLSPHPFullVersion(shortVer)
 		list = append(list, info)
 	}
 	return list, nil
@@ -908,6 +931,7 @@ func (d *LinuxDriver) InstallPHPVersion(version string) error {
 		defer func() {
 			d.mu.Lock()
 			d.phpInstallRunning = false
+			d.updCache = nil // Force Updates snapshot to refresh PHP versions
 			d.mu.Unlock()
 		}()
 
@@ -992,6 +1016,24 @@ echo "=== PHP ${VER} basariyla kuruldu ve aktif edildi! ==="
 		}
 	}()
 
+	return nil
+}
+
+func (d *LinuxDriver) ChangeSystemRootPassword(newPassword string) error {
+	if len(newPassword) < 8 || len(newPassword) > 128 {
+		return errors.New("yeni root sifresi 8 ile 128 karakter arasinda olmalidir")
+	}
+	if strings.ContainsAny(newPassword, "\r\n\x00") {
+		return errors.New("sifre gecersiz kontrol karakteri iceriyor")
+	}
+	cmd := exec.Command("chpasswd")
+	cmd.Stdin = strings.NewReader("root:" + newPassword + "\n")
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("linux root sifresi degistirilemedi: %s (%w)", strings.TrimSpace(out.String()), err)
+	}
 	return nil
 }
 

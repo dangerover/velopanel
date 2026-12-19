@@ -211,10 +211,22 @@ func (d *LinuxDriver) buildUpdatesSnapshot(refreshApt bool) *UpdatesReport {
 	// 1. Multi-PHP & LSPHP
 	var installedPHPs []string
 	for _, v := range supportedPHPVersions {
+		var fpmVer, lsVer string
 		if _, err := os.Stat(fmt.Sprintf("/usr/bin/php%s", v)); err == nil {
 			if out, err := runCmd(3*time.Second, fmt.Sprintf("php%s", v), "-r", "echo PHP_VERSION;"); err == nil {
-				installedPHPs = append(installedPHPs, strings.TrimSpace(out))
+				fpmVer = strings.TrimSpace(out)
 			}
+		}
+		shortVer := strings.ReplaceAll(v, ".", "")
+		lsVer = detectLSPHPFullVersion(shortVer)
+		if lsVer != "" && lsVer != fpmVer {
+			if fpmVer != "" {
+				installedPHPs = append(installedPHPs, fmt.Sprintf("%s (LSPHP %s)", fpmVer, lsVer))
+			} else {
+				installedPHPs = append(installedPHPs, fmt.Sprintf("%s (LSPHP)", lsVer))
+			}
+		} else if fpmVer != "" {
+			installedPHPs = append(installedPHPs, fpmVer)
 		}
 	}
 	phpCurrent := strings.Join(installedPHPs, ", ")
@@ -647,5 +659,16 @@ func (d *LinuxDriver) RebootSystem() error {
 		return errors.New("guncelleme devam ederken sunucu yeniden baslatilamaz")
 	}
 	cmd := exec.Command("bash", "-c", "nohup sh -c 'sleep 2 && systemctl reboot' >/dev/null 2>&1 &")
+	return cmd.Start()
+}
+
+func (d *LinuxDriver) ShutdownSystem() error {
+	d.mu.RLock()
+	running := d.updRunning
+	d.mu.RUnlock()
+	if running {
+		return errors.New("guncelleme devam ederken sunucu kapatilamaz")
+	}
+	cmd := exec.Command("bash", "-c", "nohup sh -c 'sleep 2 && systemctl poweroff' >/dev/null 2>&1 &")
 	return cmd.Start()
 }

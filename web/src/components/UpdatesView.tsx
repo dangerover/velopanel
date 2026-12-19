@@ -40,6 +40,7 @@ export function UpdatesView({ notify, onCountChange }: Props) {
   const [checking, setChecking] = useState(false)
   const [startingTarget, setStartingTarget] = useState<string | null>(null)
   const [rebooting, setRebooting] = useState(false)
+  const [shuttingDown, setShuttingDown] = useState(false)
 
   const load = async () => {
     try {
@@ -123,11 +124,32 @@ export function UpdatesView({ notify, onCountChange }: Props) {
     }
     setRebooting(true)
     try {
-      const res = await api.rebootSystem()
+      const res = await api.systemPower('reboot')
       notify(res.message || tx('Sunucu yeniden başlatılıyor...', 'Server reboot initiated...'))
     } catch (e: any) {
       notify(e.message, 'err')
       setRebooting(false)
+    }
+  }
+
+  const shutdownServer = async () => {
+    if (
+      !window.confirm(
+        tx(
+          'DİKKAT: Sunucu tamamen KAPATILSIN mı?\n\nSunucu kapandığında panel ve SSH erişimi kesilir; tekrar açmak için VPS / sunucu sağlayıcı panelinizi kullanmanız gerekir.',
+          'WARNING: Power off (SHUTDOWN) the server now?\n\nPanel and SSH access will stop until you power the server back on from your VPS provider console.',
+        ),
+      )
+    ) {
+      return
+    }
+    setShuttingDown(true)
+    try {
+      const res = await api.systemPower('shutdown')
+      notify(res.message || tx('Sunucu kapatılıyor...', 'Server shutdown initiated...'))
+    } catch (e: any) {
+      notify(e.message, 'err')
+      setShuttingDown(false)
     }
   }
 
@@ -191,6 +213,24 @@ export function UpdatesView({ notify, onCountChange }: Props) {
               <Download className="w-3.5 h-3.5" /> {tx('Tümünü Güncelle', 'Update All')} ({report.total_available})
             </button>
           )}
+
+          <button
+            onClick={rebootServer}
+            disabled={rebooting || shuttingDown || report.updating}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 disabled:opacity-50 text-xs font-semibold text-amber-300 border border-amber-500/35 transition"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${rebooting ? 'animate-spin' : ''}`} />
+            {rebooting ? tx('Yeniden Başlatılıyor...', 'Rebooting...') : tx('Yeniden Başlat', 'Reboot')}
+          </button>
+
+          <button
+            onClick={shutdownServer}
+            disabled={rebooting || shuttingDown || report.updating}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-50 text-xs font-semibold text-rose-300 border border-rose-500/35 transition"
+          >
+            <Power className="w-3.5 h-3.5" />
+            {shuttingDown ? tx('Kapatılıyor...', 'Shutting down...') : tx('Kapat', 'Shutdown')}
+          </button>
         </div>
       </div>
 

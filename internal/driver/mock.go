@@ -222,16 +222,26 @@ func (m *MockDriver) ListPHPVersions() ([]PHPVersionInfo, error) {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	exts := []string{"bcmath", "curl", "gd", "intl", "mbstring", "mysqli", "opcache", "pdo_mysql", "sqlite3", "xml", "zip"}
+	fullMap := map[string]string{
+		"7.4": "7.4.33", "8.1": "8.1.34", "8.2": "8.2.36",
+		"8.3": "8.3.37", "8.4": "8.4.28", "8.5": "8.5.14", "8.6": "8.6.1",
+	}
 	var list []PHPVersionInfo
 	for _, v := range supportedPHPVersions {
+		fv := fullMap[v]
+		if fv == "" {
+			fv = v + ".0"
+		}
 		list = append(list, PHPVersionInfo{
-			Version:    v,
-			Installed:  true,
-			Active:     true,
-			SocketPath: fmt.Sprintf("/run/php/php%s-fpm.sock", v),
-			IniPath:    fmt.Sprintf("/etc/php/%s/fpm/php.ini", v),
-			Extensions: exts,
-			Settings:   m.phpInis[v],
+			Version:      v,
+			FullVersion:  fv,
+			LSPHPVersion: fv,
+			Installed:    true,
+			Active:       true,
+			SocketPath:   fmt.Sprintf("/run/php/php%s-fpm.sock", v),
+			IniPath:      fmt.Sprintf("/etc/php/%s/fpm/php.ini", v),
+			Extensions:   exts,
+			Settings:     m.phpInis[v],
 		})
 	}
 	return list, nil
@@ -524,6 +534,17 @@ func (m *MockDriver) ApplyUpdate(target string) error {
 }
 
 func (m *MockDriver) RebootSystem() error {
+	return nil
+}
+
+func (m *MockDriver) ShutdownSystem() error {
+	return nil
+}
+
+func (m *MockDriver) ChangeSystemRootPassword(newPassword string) error {
+	if len(newPassword) < 8 {
+		return errors.New("yeni root sifresi en az 8 karakter olmalidir")
+	}
 	return nil
 }
 
