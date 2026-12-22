@@ -288,7 +288,17 @@ func (s *Server) handleDownloadBackup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	safeName := filepath.Base(rec.Filename)
-	w.Header().Set("Content-Type", "application/gzip")
+	ct := "application/octet-stream"
+	lowerName := strings.ToLower(safeName)
+	switch {
+	case strings.HasSuffix(lowerName, ".gz") || strings.HasSuffix(lowerName, ".tgz"):
+		ct = "application/gzip"
+	case strings.HasSuffix(lowerName, ".zip"):
+		ct = "application/zip"
+	case strings.HasSuffix(lowerName, ".sql"):
+		ct = "application/sql; charset=utf-8"
+	}
+	w.Header().Set("Content-Type", ct)
 	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="%s"`, safeName))
 	http.ServeFile(w, r, targetPath)
 }
@@ -303,8 +313,9 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		RestoreFiles *bool `json:"restore_files"`
-		RestoreDB    *bool `json:"restore_db"`
+		RestoreFiles *bool  `json:"restore_files"`
+		RestoreDB    *bool  `json:"restore_db"`
+		DBName       string `json:"db_name"`
 	}
 	_ = decodeJSON(r, &req)
 	rf := true
@@ -343,7 +354,28 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	out, err := s.driver.RestoreSiteBackup(rec.FilePath, site, rf, rdb)
+	lowerFn := strings.ToLower(rec.Filename)
+	var (
+		out string
+		err error
+	)
+	if strings.HasSuffix(lowerFn, ".zip") || strings.HasSuffix(lowerFn, ".sql") || strings.HasSuffix(lowerFn, ".sql.gz") {
+		dbName := strings.TrimSpace(req.DBName)
+		if dbName == "" && len(rec.DatabaseNames) > 0 {
+			dbName = rec.DatabaseNames[0]
+		}
+		if dbName == "" && (strings.HasSuffix(lowerFn, ".sql") || strings.HasSuffix(lowerFn, ".sql.gz")) {
+			for _, db := range s.store.ListDatabases() {
+				if db.SiteID == site.ID {
+					dbName = db.Name
+					break
+				}
+			}
+		}
+		out, err = s.driver.RestoreUploadedFile(rec.FilePath, rec.Filename, site, dbName, rf, rdb)
+	} else {
+		out, err = s.driver.RestoreSiteBackup(rec.FilePath, site, rf, rdb)
+	}
 	if err != nil {
 		s.store.LogActivity("backup_restore", site.Domain, "error", err.Error())
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -633,7 +665,8 @@ func (s *Server) handleUploadAndRestoreBackup(w http.ResponseWriter, r *http.Req
 
 	rf := strings.ToLower(strings.TrimSpace(r.FormValue("restore_files"))) != "false"
 	rdb := strings.ToLower(strings.TrimSpace(r.FormValue("restore_db"))) != "false"
-	keepArchive := strings.ToLower(strings.TrimSpace(r.FormValue("keep_archive"))) == "true"
+	uploadOnly := strings.ToLower(strings.TrimSpace(r.FormValue("upload_only"))) == "true"
+	keepArchive := uploadOnly || strings.ToLower(strings.TrimSpace(r.FormValue("keep_archive"))) == "true"
 	dbName := strings.TrimSpace(r.FormValue("db_name"))
 
 	var targetSite store.Site
@@ -702,9 +735,56 @@ func (s *Server) handleUploadAndRestoreBackup(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	isTarGz := strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz")
-	if !keepArchive || !isTarGz {
+	isSQL := strings.HasSuffix(lower, ".sql") || strings.HasSuffix(lower, ".sql.gz")
+	isZip := strings.HasSuffix(lower, ".zip")
+	if !keepArchive {
 		defer os.Remove(savedPath)
+	}
+
+	makeRecord := func() store.BackupRecord {
+		rec := store.BackupRecord{
+			ID:             fmt.Sprintf("bak-%d", time.Now().UnixNano()),
+			Scope:          scope,
+			SiteID:         targetSite.ID,
+			SiteDomain:     targetSite.Domain,
+			Filename:       storedName,
+			FilePath:       savedPath,
+			SizeBytes:      written,
+			IncludesFiles:  !isSQL && (isZip || rf),
+			IncludesDB:     isSQL || (!isZip && rdb),
+			IncludesConfig: false,
+			Trigger:        "manual",
+			Status:         "ok",
+			Note:           "Uploaded: " + origName,
+			CreatedAt:      time.Now(),
+		}
+		if dbName != "" {
+			rec.DatabaseNames = []string{dbName}
+		}
+		if scope == "full" {
+			rec.SiteDomain = "full-server"
+		}
+		return rec
+	}
+
+	if uploadOnly {
+		rec := makeRecord()
+		if err := s.store.AddBackup(rec); err != nil {
+			_ = os.Remove(savedPath)
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		targetLabel := targetSite.Domain
+		if scope == "full" {
+			targetLabel = "full-server"
+		}
+		s.store.LogActivity("backup_upload", targetLabel, "ok", fmt.Sprintf("Uploaded backup archive %s (%d bytes)", origName, written))
+		writeJSON(w, http.StatusCreated, map[string]any{
+			"ok":     true,
+			"backup": rec,
+			"log":    fmt.Sprintf("Uploaded %s (%d bytes) to backup archives for %s.", origName, written, targetLabel),
+		})
+		return
 	}
 
 	var restoreLog string
@@ -723,27 +803,8 @@ func (s *Server) handleUploadAndRestoreBackup(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	if keepArchive && isTarGz {
-		rec := store.BackupRecord{
-			ID:             fmt.Sprintf("bak-%d", time.Now().UnixNano()),
-			Scope:          scope,
-			SiteID:         targetSite.ID,
-			SiteDomain:     targetSite.Domain,
-			Filename:       storedName,
-			FilePath:       savedPath,
-			SizeBytes:      written,
-			IncludesFiles:  rf,
-			IncludesDB:     rdb,
-			IncludesConfig: false,
-			Trigger:        "manual",
-			Status:         "ok",
-			Note:           "Uploaded: " + origName,
-			CreatedAt:      time.Now(),
-		}
-		if scope == "full" {
-			rec.SiteDomain = "full-server"
-		}
-		_ = s.store.AddBackup(rec)
+	if keepArchive {
+		_ = s.store.AddBackup(makeRecord())
 	}
 
 	targetLabel := targetSite.Domain

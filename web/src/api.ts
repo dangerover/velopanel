@@ -461,23 +461,38 @@ export const api = {
       remote_error?: string
       remote_result?: { remote_path: string; size_bytes: number; pruned_files: string[]; message: string }
     }>('/api/backups', { method: 'POST', body: JSON.stringify(payload) }),
-  restoreBackup: (id: string, payload: { restore_files: boolean; restore_db: boolean }) =>
+  restoreBackup: (id: string, payload: { restore_files: boolean; restore_db: boolean; db_name?: string }) =>
     req<{ ok: boolean; log: string }>(`/api/backups/${encodeURIComponent(id)}/restore`, {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
-  uploadAndRestoreBackup: async (formData: FormData): Promise<{ ok: boolean; log: string }> => {
-    const res = await fetch('/api/backups/upload-restore', {
-      method: 'POST',
-      credentials: 'same-origin',
-      body: formData,
-    })
-    const data = await res.json().catch(() => ({}))
-    if (!res.ok) {
-      throw new Error(data.error || `HTTP ${res.status}`)
-    }
-    return data
-  },
+  uploadAndRestoreBackup: (
+    formData: FormData,
+    onProgress?: (pct: number, loaded: number, total: number) => void,
+  ): Promise<{ ok: boolean; backup?: BackupRecord; log: string }> =>
+    new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest()
+      xhr.open('POST', '/api/backups/upload-restore', true)
+      xhr.withCredentials = true
+      xhr.upload.onprogress = (ev) => {
+        if (onProgress && ev.lengthComputable && ev.total > 0) {
+          onProgress(Math.min(100, Math.round((ev.loaded / ev.total) * 100)), ev.loaded, ev.total)
+        }
+      }
+      xhr.onload = () => {
+        let data: any = {}
+        try {
+          data = JSON.parse(xhr.responseText || '{}')
+        } catch {}
+        if (xhr.status >= 200 && xhr.status < 300) {
+          resolve(data)
+        } else {
+          reject(new Error(data.error || `HTTP ${xhr.status}`))
+        }
+      }
+      xhr.onerror = () => reject(new Error('Network error while uploading backup'))
+      xhr.send(formData)
+    }),
   listRemoteSSHBackups: () =>
     req<{ files: { filename: string; size_bytes: number; modified_at: string }[]; host: string; remote_dir: string }>(
       '/api/backups/remote/list',

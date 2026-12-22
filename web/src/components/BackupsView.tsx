@@ -152,6 +152,10 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
   const [uploadRestoreDB, setUploadRestoreDB] = useState(true)
   const [uploadKeepArchive, setUploadKeepArchive] = useState(false)
   const [uploadingRestore, setUploadingRestore] = useState(false)
+  const [uploadActionType, setUploadActionType] = useState<'upload' | 'restore'>('restore')
+  const [uploadProgress, setUploadProgress] = useState<{ pct: number; loaded: number; total: number } | null>(null)
+  const [dragOver, setDragOver] = useState(false)
+  const fileInputRef = useRef<HTMLInputElement | null>(null)
   const [databases, setDatabases] = useState<DatabaseRecord[]>([])
 
   // Remote SSH Browse & Restore state
@@ -171,6 +175,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
   const [restoreTarget, setRestoreTarget] = useState<BackupRecord | null>(null)
   const [restoreFiles, setRestoreFiles] = useState(true)
   const [restoreDB, setRestoreDB] = useState(true)
+  const [restoreDBName, setRestoreDBName] = useState('')
   const [restoring, setRestoring] = useState(false)
   const [restoreLog, setRestoreLog] = useState('')
 
@@ -323,6 +328,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
       const res = await api.restoreBackup(restoreTarget.id, {
         restore_files: restoreFiles,
         restore_db: restoreDB,
+        db_name: restoreDBName || undefined,
       })
       setRestoreLog(res.log || '')
       notify(tx(`${restoreTarget.site_domain} yedeği başarıyla geri yüklendi!`, `Backup restored for ${restoreTarget.site_domain}!`))
@@ -334,8 +340,7 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
     }
   }
 
-  const runUploadRestore = async (e: React.FormEvent) => {
-    e.preventDefault()
+  const submitBackupUpload = async (uploadOnly: boolean) => {
     if (!uploadFile) {
       notify(tx('Lütfen bir yedek dosyası seçin (.tar.gz, .zip veya .sql)', 'Please select a backup file (.tar.gz, .zip, or .sql)'), 'err')
       return
@@ -348,15 +353,19 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
       notify(tx('Lütfen hedef siteyi seçin', 'Please select a target site'), 'err')
       return
     }
-    const ok = window.confirm(
-      tx(
-        `"${uploadFile.name}" yedeği geri yüklensin mi?\n\nMevcut dosya veya veritabanı içeriklerinin üzerine yazılacaktır.`,
-        `Restore "${uploadFile.name}"?\n\nExisting files or database tables will be overwritten.`,
-      ),
-    )
-    if (!ok) return
+    if (!uploadOnly) {
+      const ok = window.confirm(
+        tx(
+          `"${uploadFile.name}" yedeği geri yüklensin mi?\n\nMevcut dosya veya veritabanı içeriklerinin üzerine yazılacaktır.`,
+          `Restore "${uploadFile.name}"?\n\nExisting files or database tables will be overwritten.`,
+        ),
+      )
+      if (!ok) return
+    }
 
+    setUploadActionType(uploadOnly ? 'upload' : 'restore')
     setUploadingRestore(true)
+    setUploadProgress({ pct: 0, loaded: 0, total: uploadFile.size })
     setRestoreLog('')
     try {
       const fd = new FormData()
@@ -366,17 +375,31 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
       if (isSQL && uploadDbName) fd.append('db_name', uploadDbName)
       fd.append('restore_files', String(uploadRestoreFiles))
       fd.append('restore_db', String(uploadRestoreDB))
-      fd.append('keep_archive', String(uploadKeepArchive))
-      const res = await api.uploadAndRestoreBackup(fd)
-      setRestoreLog(res.log || tx('Geri yükleme tamamlandı.', 'Restore completed.'))
-      notify(tx('Yüklenen yedek başarıyla geri yüklendi!', 'Uploaded backup restored successfully!'))
+      fd.append('upload_only', String(uploadOnly))
+      fd.append('keep_archive', String(uploadOnly || uploadKeepArchive))
+      const res = await api.uploadAndRestoreBackup(fd, (pct, loaded, total) => {
+        setUploadProgress({ pct, loaded, total })
+      })
+      setRestoreLog(res.log || tx('İşlem tamamlandı.', 'Operation completed.'))
+      notify(
+        uploadOnly
+          ? tx(`"${uploadFile.name}" yerel yedek arşivlerine yüklendi!`, `"${uploadFile.name}" uploaded to backup archives!`)
+          : tx('Yüklenen yedek başarıyla geri yüklendi!', 'Uploaded backup restored successfully!'),
+      )
       setUploadFile(null)
+      if (fileInputRef.current) fileInputRef.current.value = ''
       await load(true)
     } catch (err: any) {
       notify(err.message, 'err')
     } finally {
       setUploadingRestore(false)
+      setUploadProgress(null)
     }
+  }
+
+  const runUploadRestore = async (e: React.FormEvent) => {
+    e.preventDefault()
+    await submitBackupUpload(false)
   }
 
   const fetchRemoteBackups = async () => {
@@ -652,8 +675,8 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                 : 'bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20'
             }`}
           >
-            <RotateCcw className="w-3.5 h-3.5" />
-            {tx('Yedek Geri Yükle', 'Restore Backup')}
+            <Upload className="w-3.5 h-3.5" />
+            {tx('Yedek Yükle & Geri Yükle', 'Upload & Restore')}
           </button>
           <button
             onClick={() => load()}
@@ -782,20 +805,54 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
             )}
 
             <div>
-              <label className="block text-[11px] text-slate-400 mb-1">
+              <label className="block text-[11px] text-slate-400 mb-1.5">
                 {tx('Yedek Dosyası (.tar.gz, .tgz, .zip, .sql, .sql.gz)', 'Backup File (.tar.gz, .tgz, .zip, .sql, .sql.gz)')}
               </label>
-              <input
-                type="file"
-                accept=".tar.gz,.tgz,.gz,.zip,.sql"
-                onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
-                className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs text-slate-200 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-amber-500/20 file:text-amber-300 hover:file:bg-amber-500/30"
-              />
-              {uploadFile && (
-                <div className="text-[11px] font-mono text-emerald-300 mt-1">
-                  {uploadFile.name} ({fmtSize(uploadFile.size)})
-                </div>
-              )}
+              <div
+                onDragOver={(e) => {
+                  e.preventDefault()
+                  setDragOver(true)
+                }}
+                onDragLeave={() => setDragOver(false)}
+                onDrop={(e) => {
+                  e.preventDefault()
+                  setDragOver(false)
+                  const f = e.dataTransfer.files?.[0]
+                  if (f) setUploadFile(f)
+                }}
+                onClick={() => fileInputRef.current?.click()}
+                className={`cursor-pointer rounded-xl border-2 border-dashed p-5 text-center transition ${
+                  dragOver
+                    ? 'border-amber-400 bg-amber-500/15'
+                    : uploadFile
+                      ? 'border-emerald-500/50 bg-emerald-500/10'
+                      : 'border-[#24334d] bg-[#090d16] hover:border-amber-500/40'
+                }`}
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept=".tar.gz,.tgz,.gz,.zip,.sql"
+                  onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                  className="hidden"
+                />
+                <Upload className={`w-6 h-6 mx-auto mb-1.5 ${uploadFile ? 'text-emerald-400' : 'text-amber-400'}`} />
+                {uploadFile ? (
+                  <div>
+                    <div className="text-xs font-mono font-semibold text-emerald-300 break-all">{uploadFile.name}</div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">{fmtSize(uploadFile.size)}</div>
+                  </div>
+                ) : (
+                  <div>
+                    <div className="text-xs font-semibold text-white">
+                      {tx('Dosyayı buraya sürükleyip bırakın veya seçmek için tıklayın', 'Drag & drop backup file here, or click to browse')}
+                    </div>
+                    <div className="text-[11px] text-slate-400 mt-0.5">
+                      {tx('Desteklenen formatlar: .tar.gz, .tgz, .zip, .sql, .sql.gz (4 GB’a kadar)', 'Supported formats: .tar.gz, .tgz, .zip, .sql, .sql.gz (up to 4 GB)')}
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
 
             {uploadFile && (uploadFile.name.toLowerCase().endsWith('.sql') || uploadFile.name.toLowerCase().endsWith('.sql.gz')) && (
@@ -850,14 +907,52 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
               </div>
             )}
 
-            <button
-              type="submit"
-              disabled={uploadingRestore || !uploadFile}
-              className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20"
-            >
-              <RotateCcw className={`w-4 h-4 ${uploadingRestore ? 'animate-spin' : ''}`} />
-              {uploadingRestore ? tx('Yükleniyor ve Geri Yükleniyor...', 'Uploading & Restoring...') : tx('Yükle ve Geri Yükle', 'Upload & Restore Now')}
-            </button>
+            {uploadingRestore && uploadProgress && (
+              <div className="p-3 rounded-xl bg-[#090d16] border border-amber-500/30 space-y-1.5">
+                <div className="flex items-center justify-between text-[11px] font-mono">
+                  <span className="text-amber-300">
+                    {uploadProgress.pct < 100
+                      ? tx('Sunucuya yükleniyor...', 'Uploading to server...')
+                      : uploadActionType === 'upload'
+                        ? tx('Arşiv kaydediliyor...', 'Saving archive...')
+                        : tx('Yükleme tamamlandı, geri yükleniyor...', 'Upload complete, restoring...')}
+                  </span>
+                  <span className="text-white font-semibold">
+                    {uploadProgress.pct}% ({fmtSize(uploadProgress.loaded)} / {fmtSize(uploadProgress.total)})
+                  </span>
+                </div>
+                <div className="w-full h-2 bg-[#131c2e] rounded-full overflow-hidden">
+                  <div
+                    className="h-full bg-gradient-to-r from-amber-500 to-emerald-400 transition-all duration-200"
+                    style={{ width: `${Math.max(4, uploadProgress.pct)}%` }}
+                  />
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <button
+                type="button"
+                onClick={() => submitBackupUpload(true)}
+                disabled={uploadingRestore || !uploadFile}
+                className="py-2.5 px-4 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/40 disabled:opacity-50 text-cyan-200 font-semibold text-xs inline-flex items-center justify-center gap-2 transition"
+              >
+                <Upload className="w-4 h-4" />
+                {uploadingRestore && uploadActionType === 'upload'
+                  ? tx('Yükleniyor...', 'Uploading...')
+                  : tx('Sadece Arşive Yükle', 'Upload to Archives Only')}
+              </button>
+              <button
+                type="submit"
+                disabled={uploadingRestore || !uploadFile}
+                className="py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 transition"
+              >
+                <RotateCcw className={`w-4 h-4 ${uploadingRestore && uploadActionType === 'restore' ? 'animate-spin' : ''}`} />
+                {uploadingRestore && uploadActionType === 'restore'
+                  ? tx('Geri Yükleniyor...', 'Restoring...')
+                  : tx('Yükle ve Hemen Geri Yükle', 'Upload & Restore Now')}
+              </button>
+            </div>
           </form>
 
           {/* Remote SSH Pull & Restore (Admin only) */}
@@ -1620,6 +1715,25 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                 {tx('MySQL Veritabanlarını Geri Yükle', 'Restore MySQL Databases')}{' '}
                 {restoreTarget.database_names?.length ? `(${restoreTarget.database_names.join(', ')})` : ''}
               </label>
+              {(restoreTarget.filename.toLowerCase().endsWith('.sql') || restoreTarget.filename.toLowerCase().endsWith('.sql.gz')) && (
+                <div className="pt-2">
+                  <label className="block text-[11px] text-slate-400 mb-1">{tx('Hedef MySQL Veritabanı', 'Target MySQL Database')}</label>
+                  <select
+                    value={restoreDBName}
+                    onChange={(e) => setRestoreDBName(e.target.value)}
+                    className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                  >
+                    <option value="">{tx('Otomatik (site veritabanı)', 'Auto (site linked database)')}</option>
+                    {databases
+                      .filter((d) => !restoreTarget.site_id || d.site_id === restoreTarget.site_id)
+                      .map((d) => (
+                        <option key={d.id} value={d.name}>
+                          {d.name} ({d.username})
+                        </option>
+                      ))}
+                  </select>
+                </div>
+              )}
             </div>
             <div className="flex justify-end gap-2 pt-2">
               <button
@@ -1643,9 +1757,21 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
 
       {/* Backups Archive Table */}
       <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-4">
-        <h2 className="text-sm font-bold text-white">
-          {tx('Mevcut Yedek Arşivleri', 'Backup Archives')} ({backups.length})
-        </h2>
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <h2 className="text-sm font-bold text-white">
+            {tx('Mevcut Yedek Arşivleri', 'Backup Archives')} ({backups.length})
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveTab('restore')
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/35 text-amber-300 text-xs font-semibold transition"
+          >
+            <Upload className="w-3.5 h-3.5" /> {tx('Yedek Yükle (Upload)', 'Upload Backup')}
+          </button>
+        </div>
 
         {backups.length === 0 ? (
           <div className="text-center py-10 text-slate-500 text-sm">

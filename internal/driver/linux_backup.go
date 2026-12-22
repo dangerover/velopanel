@@ -598,7 +598,12 @@ func (d *LinuxDriver) GetBackupStorageStats() (*BackupStorageStats, error) {
 	st := &BackupStorageStats{Dir: BackupRootDir}
 	if entries, err := os.ReadDir(BackupRootDir); err == nil {
 		for _, e := range entries {
-			if e.IsDir() || !strings.HasSuffix(e.Name(), ".tar.gz") {
+			if e.IsDir() {
+				continue
+			}
+			ln := strings.ToLower(e.Name())
+			if !strings.HasSuffix(ln, ".tar.gz") && !strings.HasSuffix(ln, ".tgz") &&
+				!strings.HasSuffix(ln, ".zip") && !strings.HasSuffix(ln, ".sql") && !strings.HasSuffix(ln, ".sql.gz") {
 				continue
 			}
 			if info, err := e.Info(); err == nil {
