@@ -162,33 +162,31 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
 
   return (
     <div className="space-y-5">
-      {isAdmin && !fixedSiteId && (
-        <div className="flex items-center gap-2 border-b border-[#1a253b] pb-3">
-          <button
-            onClick={() => setEngineTab('mariadb')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
-              engineTab === 'mariadb'
-                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
-            }`}
-          >
-            <Database className="w-3.5 h-3.5" /> MySQL / MariaDB
-          </button>
-          <button
-            onClick={() => setEngineTab('postgresql')}
-            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
-              engineTab === 'postgresql'
-                ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
-                : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
-            }`}
-          >
-            <Database className="w-3.5 h-3.5" /> PostgreSQL
-          </button>
-        </div>
-      )}
+      <div className="flex items-center gap-2 border-b border-[#1a253b] pb-3">
+        <button
+          onClick={() => setEngineTab('mariadb')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+            engineTab === 'mariadb'
+              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+              : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
+          }`}
+        >
+          <Database className="w-3.5 h-3.5" /> MySQL / MariaDB
+        </button>
+        <button
+          onClick={() => setEngineTab('postgresql')}
+          className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+            engineTab === 'postgresql'
+              ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+              : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
+          }`}
+        >
+          <Database className="w-3.5 h-3.5" /> PostgreSQL
+        </button>
+      </div>
 
-      {engineTab === 'postgresql' && isAdmin && !fixedSiteId ? (
-        <PostgresView sites={sites} notify={notify} />
+      {engineTab === 'postgresql' ? (
+        <PostgresView sites={sites} fixedSiteId={fixedSiteId} isAdmin={isAdmin} notify={notify} />
       ) : (
         <>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">

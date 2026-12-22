@@ -12,10 +12,20 @@ import (
 )
 
 func (s *Server) handlePostgresStatus(w http.ResponseWriter, r *http.Request) {
+	su := getSession(r)
+	if !su.IsAdmin() && !su.Permissions.Databases {
+		writeError(w, http.StatusForbidden, "Veritabani yetkiniz yok")
+		return
+	}
 	st, err := s.driver.GetPostgresStatus()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	if !su.IsAdmin() {
+		cp := *st
+		cp.InstallLog = ""
+		st = &cp
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"postgres": st})
 }
@@ -50,6 +60,16 @@ func (s *Server) handlePostgresControl(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListPostgresDBs(w http.ResponseWriter, r *http.Request) {
+	su := getSession(r)
+	if !su.IsAdmin() && !su.Permissions.Databases {
+		writeError(w, http.StatusForbidden, "Veritabani yetkiniz yok")
+		return
+	}
+	siteFilter := strings.TrimSpace(r.URL.Query().Get("site_id"))
+	if !su.IsAdmin() {
+		siteFilter = su.SiteID
+	}
+
 	dbs := s.store.ListPostgresDBs()
 	stats, _ := s.driver.GetPostgresStats()
 	sites := s.store.ListSites()
@@ -65,6 +85,9 @@ func (s *Server) handleListPostgresDBs(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]pgResp, 0, len(dbs))
 	for _, db := range dbs {
+		if siteFilter != "" && db.SiteID != siteFilter {
+			continue
+		}
 		var sz float64
 		if st, ok := stats[db.Name]; ok {
 			sz = st.SizeMB
@@ -79,6 +102,11 @@ func (s *Server) handleListPostgresDBs(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreatePostgresDB(w http.ResponseWriter, r *http.Request) {
+	su := getSession(r)
+	if !su.IsAdmin() && !su.Permissions.Databases {
+		writeError(w, http.StatusForbidden, "Veritabani olusturma yetkiniz yok")
+		return
+	}
 	var req struct {
 		Name     string `json:"name"`
 		Username string `json:"username"`
@@ -88,6 +116,9 @@ func (s *Server) handleCreatePostgresDB(w http.ResponseWriter, r *http.Request) 
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "Gecersiz istek")
 		return
+	}
+	if !su.IsAdmin() {
+		req.SiteID = su.SiteID
 	}
 	name := strings.ToLower(strings.TrimSpace(req.Name))
 	user := strings.ToLower(strings.TrimSpace(req.Username))
@@ -137,10 +168,19 @@ func (s *Server) handleCreatePostgresDB(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleChangePostgresPassword(w http.ResponseWriter, r *http.Request) {
+	su := getSession(r)
+	if !su.IsAdmin() && !su.Permissions.Databases {
+		writeError(w, http.StatusForbidden, "Veritabani yetkiniz yok")
+		return
+	}
 	id := r.PathValue("id")
 	db, ok := s.store.GetPostgresDB(id)
 	if !ok {
 		writeError(w, http.StatusNotFound, "PostgreSQL veritabani bulunamadi")
+		return
+	}
+	if !su.IsAdmin() && db.SiteID != su.SiteID {
+		writeError(w, http.StatusForbidden, "Bu veritabanina erisim yetkiniz yok")
 		return
 	}
 	var req struct {
@@ -167,10 +207,19 @@ func (s *Server) handleChangePostgresPassword(w http.ResponseWriter, r *http.Req
 }
 
 func (s *Server) handleExportPostgresDB(w http.ResponseWriter, r *http.Request) {
+	su := getSession(r)
+	if !su.IsAdmin() && !su.Permissions.Databases {
+		writeError(w, http.StatusForbidden, "Veritabani yetkiniz yok")
+		return
+	}
 	id := r.PathValue("id")
 	db, ok := s.store.GetPostgresDB(id)
 	if !ok {
 		writeError(w, http.StatusNotFound, "PostgreSQL veritabani bulunamadi")
+		return
+	}
+	if !su.IsAdmin() && db.SiteID != su.SiteID {
+		writeError(w, http.StatusForbidden, "Bu veritabanina erisim yetkiniz yok")
 		return
 	}
 	sqlBytes, err := s.driver.ExportPostgresSQL(db.Name)
@@ -185,10 +234,19 @@ func (s *Server) handleExportPostgresDB(w http.ResponseWriter, r *http.Request) 
 }
 
 func (s *Server) handleDeletePostgresDB(w http.ResponseWriter, r *http.Request) {
+	su := getSession(r)
+	if !su.IsAdmin() && !su.Permissions.Databases {
+		writeError(w, http.StatusForbidden, "Veritabani silme yetkiniz yok")
+		return
+	}
 	id := r.PathValue("id")
 	db, ok := s.store.GetPostgresDB(id)
 	if !ok {
 		writeError(w, http.StatusNotFound, "PostgreSQL veritabani bulunamadi")
+		return
+	}
+	if !su.IsAdmin() && db.SiteID != su.SiteID {
+		writeError(w, http.StatusForbidden, "Bu veritabanini silme yetkiniz yok")
 		return
 	}
 	if err := s.driver.DeletePostgresDatabase(db.Name, db.Username); err != nil {

@@ -22,10 +22,12 @@ import type { PostgresDBRecord, PostgresStatus, Site } from '../types'
 
 interface Props {
   sites: Site[]
+  fixedSiteId?: string
+  isAdmin?: boolean
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-export function PostgresView({ sites, notify }: Props) {
+export function PostgresView({ sites, fixedSiteId, isAdmin = true, notify }: Props) {
   const { tx } = useI18n()
   const [status, setStatus] = useState<PostgresStatus | null>(null)
   const [dbs, setDbs] = useState<PostgresDBRecord[]>([])
@@ -34,7 +36,7 @@ export function PostgresView({ sites, notify }: Props) {
   const [name, setName] = useState('')
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
-  const [siteId, setSiteId] = useState('')
+  const [siteId, setSiteId] = useState(fixedSiteId || '')
   const [credBanner, setCredBanner] = useState<{
     title: string
     name: string
@@ -47,7 +49,7 @@ export function PostgresView({ sites, notify }: Props) {
 
   const load = async () => {
     try {
-      const [stRes, dbRes] = await Promise.all([api.postgresStatus(), api.listPostgresDBs()])
+      const [stRes, dbRes] = await Promise.all([api.postgresStatus(), api.listPostgresDBs(fixedSiteId)])
       setStatus(stRes.postgres)
       setDbs(dbRes.databases || [])
     } catch (e: any) {
@@ -57,7 +59,7 @@ export function PostgresView({ sites, notify }: Props) {
 
   useEffect(() => {
     load()
-  }, [])
+  }, [fixedSiteId])
 
   useEffect(() => {
     if (!status?.install_running) return
@@ -106,7 +108,7 @@ export function PostgresView({ sites, notify }: Props) {
         name: name.trim(),
         username: username.trim() || undefined,
         password: password.trim() || undefined,
-        site_id: siteId || undefined,
+        site_id: fixedSiteId || siteId || undefined,
       })
       setCredBanner({
         title: tx('Yeni PostgreSQL Veritabanı Bağlantı Bilgileri', 'New PostgreSQL Database Credentials'),
@@ -204,26 +206,34 @@ export function PostgresView({ sites, notify }: Props) {
 
         <div className="flex items-center gap-2 flex-wrap">
           {!status.installed ? (
-            <button
-              onClick={installPG}
-              disabled={busy || status.install_running}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-semibold text-xs sm:text-sm"
-            >
-              <Download className="w-4 h-4" /> {tx('PostgreSQL + PHP pgsql Kur', 'Install PostgreSQL + PHP pgsql')}
-            </button>
+            isAdmin ? (
+              <button
+                onClick={installPG}
+                disabled={busy || status.install_running}
+                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 font-semibold text-xs sm:text-sm"
+              >
+                <Download className="w-4 h-4" /> {tx('PostgreSQL + PHP pgsql Kur', 'Install PostgreSQL + PHP pgsql')}
+              </button>
+            ) : (
+              <span className="text-xs text-slate-400">{tx('PostgreSQL henüz yönetici tarafından kurulmamış.', 'PostgreSQL has not been installed by the administrator yet.')}</span>
+            )
           ) : (
             <>
-              <button onClick={() => control('restart')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-slate-200">
-                <RefreshCw className="w-3.5 h-3.5" /> {tx('Yeniden Başlat', 'Restart')}
-              </button>
-              {status.active ? (
-                <button onClick={() => control('stop')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-xs font-medium text-rose-300">
-                  <Square className="w-3.5 h-3.5" /> {tx('Durdur', 'Stop')}
-                </button>
-              ) : (
-                <button onClick={() => control('start')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-medium text-emerald-300">
-                  <Play className="w-3.5 h-3.5" /> {tx('Başlat', 'Start')}
-                </button>
+              {isAdmin && !fixedSiteId && (
+                <>
+                  <button onClick={() => control('restart')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-slate-200">
+                    <RefreshCw className="w-3.5 h-3.5" /> {tx('Yeniden Başlat', 'Restart')}
+                  </button>
+                  {status.active ? (
+                    <button onClick={() => control('stop')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-xs font-medium text-rose-300">
+                      <Square className="w-3.5 h-3.5" /> {tx('Durdur', 'Stop')}
+                    </button>
+                  ) : (
+                    <button onClick={() => control('start')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-medium text-emerald-300">
+                      <Play className="w-3.5 h-3.5" /> {tx('Başlat', 'Start')}
+                    </button>
+                  )}
+                </>
               )}
               <button
                 onClick={() => setShowModal(true)}
@@ -357,7 +367,7 @@ export function PostgresView({ sites, notify }: Props) {
                 </div>
                 <input value={password} onChange={(e) => setPassword(e.target.value)} placeholder="••••••••" className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white" />
               </div>
-              {sites.length > 0 && (
+              {!fixedSiteId && sites.length > 0 && (
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">{tx('Bağlı Site (Opsiyonel)', 'Linked Site (Optional)')}</label>
                   <select value={siteId} onChange={(e) => setSiteId(e.target.value)} className="w-full px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white">

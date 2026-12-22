@@ -108,7 +108,7 @@ export default function App() {
     )
   }
 
-  // Dedicated Site Customer Panel (non-root OR root admin 1-click switch into a domain's panel)
+  // Dedicated Site Hosting Panel (non-root OR root admin 1-click switch into a site's hosting panel)
   if (auth.role === 'site' || impersonatedSite) {
     const panelAuth: AuthMe = impersonatedSite
       ? {
@@ -290,7 +290,7 @@ export default function App() {
           {tab === 'sites' && !selectedSite && (
             <SitesView
               onSelectSite={(s) => setSelectedSite(s)}
-              onOpenDomainPanel={(s) => setImpersonatedSite(s)}
+              onOpenHostingPanel={(s) => setImpersonatedSite(s)}
               notify={notify}
             />
           )}
@@ -299,7 +299,7 @@ export default function App() {
               site={selectedSite}
               onBack={() => setSelectedSite(null)}
               onUpdated={(s) => setSelectedSite(s)}
-              onOpenDomainPanel={(s) => setImpersonatedSite(s)}
+              onOpenHostingPanel={(s) => setImpersonatedSite(s)}
               notify={notify}
             />
           )}

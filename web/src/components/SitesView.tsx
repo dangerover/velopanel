@@ -23,7 +23,7 @@ import type { Site } from '../types'
 
 interface Props {
   onSelectSite: (site: Site) => void
-  onOpenDomainPanel?: (site: Site) => void
+  onOpenHostingPanel?: (site: Site) => void
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
@@ -36,7 +36,7 @@ function generateStrongPassword(len = 14) {
   return Array.from(arr, (n) => chars[n % chars.length]).join('')
 }
 
-export function SitesView({ onSelectSite, onOpenDomainPanel, notify }: Props) {
+export function SitesView({ onSelectSite, onOpenHostingPanel, notify }: Props) {
   const { tx } = useI18n()
   const PRESETS = [
     { id: 'php', label: tx('Genel PHP Script', 'General PHP Script'), desc: tx('Standart PHP uygulamaları (/public_html)', 'Standard PHP apps (/public_html)'), pub: 'public_html' },
@@ -341,17 +341,17 @@ export function SitesView({ onSelectSite, onOpenDomainPanel, notify }: Props) {
                 </div>
 
                 <div className="flex items-center gap-2">
-                  {onOpenDomainPanel && (
+                  {onOpenHostingPanel && (
                     <button
                       type="button"
                       onClick={(e) => {
                         e.stopPropagation()
-                        onOpenDomainPanel(site)
+                        onOpenHostingPanel(site)
                       }}
-                      title={tx('Bu domainin kendi paneline tek tıkla geç', 'Switch into this domain panel with one click')}
+                      title={tx('Bu sitenin hosting paneline tek tıkla geç', "Open this site's hosting panel with one click")}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold transition"
                     >
-                      <LogIn className="w-3.5 h-3.5" /> {tx('Domain Paneli', 'Domain Panel')}
+                      <LogIn className="w-3.5 h-3.5" /> {tx('Hosting Paneli', 'Hosting Panel')}
                     </button>
                   )}
                   <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 group-hover:translate-x-0.5 transition">

@@ -25,6 +25,7 @@ import {
   Cpu,
   Mail,
   ArrowLeft,
+  Users,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
@@ -38,6 +39,7 @@ import { DNSView } from './DNSView'
 import { BackupsView } from './BackupsView'
 import { NodeAppView } from './NodeAppView'
 import { MailView } from './MailView'
+import { PanelUsersView } from './PanelUsersView'
 
 interface Props {
   auth: AuthMe
@@ -147,10 +149,12 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
     }
   }, [tab, logType, site?.id])
 
+  const isAdminMode = Boolean(onReturnToAdmin)
+
   if (!site) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[#090d16] text-slate-400 text-sm">
-        {tx('Site paneli yükleniyor...', 'Loading site panel...')}
+        {tx('Hosting paneli yükleniyor...', 'Loading hosting panel...')}
       </div>
     )
   }
@@ -168,7 +172,8 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
     ...(perms.crons ? [{ id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock }] : []),
     ...(perms.logs ? [{ id: 'logs', label: tx('Loglar', 'Logs'), icon: Terminal }] : []),
     ...(perms.vhost ? [{ id: 'vhost', label: 'VHost Config', icon: FileCode2 }] : []),
-    ...(!onReturnToAdmin ? [{ id: 'password', label: tx('Şifre Değiştir', 'Change Password'), icon: KeyRound }] : []),
+    ...(isAdminMode ? [{ id: 'users', label: tx('Hosting Hesapları', 'Hosting Accounts'), icon: Users }] : []),
+    ...(!isAdminMode ? [{ id: 'password', label: tx('Şifre Değiştir', 'Change Password'), icon: KeyRound }] : []),
   ]
 
   const quickPHP = async (ver: string) => {
@@ -186,6 +191,7 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
     setSavingGen(true)
     try {
       const res = await api.updateSite(site.id, {
+        php_version: preset === 'static' || preset === 'nodejs' ? 'none' : site.php_version === 'none' ? '8.3' : site.php_version,
         preset,
         public_subdir: pubDir,
         aliases: aliases
@@ -194,11 +200,30 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
           .filter(Boolean),
       })
       setSite(res.site)
-      notify(tx('Site ayarları güncellendi!', 'Site settings updated!'))
+      notify(tx('Hosting ayarları güncellendi!', 'Hosting settings updated!'))
     } catch (err: any) {
       notify(err.message, 'err')
     } finally {
       setSavingGen(false)
+    }
+  }
+
+  const toggleLSCache = async () => {
+    try {
+      const res = await api.updateSite(site.id, { lscache_enabled: !site.lscache_enabled })
+      setSite(res.site)
+      notify(res.site.lscache_enabled ? tx('LSCache (LiteSpeed Cache) açıldı', 'LSCache enabled') : tx('LSCache kapatıldı', 'LSCache disabled'))
+    } catch (err: any) {
+      notify(err.message, 'err')
+    }
+  }
+
+  const refreshLogs = async () => {
+    try {
+      const r = await api.getLogs(site.id, logType)
+      setLogs(r.logs)
+    } catch (e: any) {
+      notify(e.message, 'err')
     }
   }
 
@@ -245,7 +270,7 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate">{site.domain}</div>
-              <div className="text-[10px] text-cyan-400 font-mono">{tx('Site Paneli', 'Site Panel')}</div>
+              <div className="text-[10px] text-cyan-400 font-mono">{tx('Hosting Paneli', 'Hosting Panel')}</div>
             </div>
           </button>
           <button onClick={() => setMobileMenu(false)} className="lg:hidden text-slate-400">
@@ -301,7 +326,9 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
           <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#090d16] border border-[#1a253b]">
             <div className="min-w-0">
               <div className="text-xs font-semibold text-white truncate">{auth.username}</div>
-              <div className="text-[10px] text-cyan-400">{tx('Site Kullanıcısı', 'Site User')}</div>
+              <div className="text-[10px] text-cyan-400">
+                {isAdminMode ? tx('Root Admin • Hosting', 'Root Admin • Hosting') : tx('Hosting Kullanıcısı', 'Hosting User')}
+              </div>
             </div>
             <button
               onClick={onLogout}
@@ -370,25 +397,54 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
             />
           )}
           {tab === 'overview' && perms.php && (
-            <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-6">
-              <div>
-                <h2 className="text-base font-bold text-white mb-2">{tx('Hızlı PHP Sürüm Değiştirici', 'Quick PHP Version Switcher')}</h2>
-                <div className="flex flex-wrap gap-2">
-                  {PHP_VERSIONS.map((v) => (
-                    <button
-                      key={v}
-                      onClick={() => quickPHP(v)}
-                      className={`px-4 py-2 rounded-xl text-sm font-bold border transition ${
-                        site.php_version === v
-                          ? 'bg-indigo-500 text-white border-indigo-400'
-                          : 'bg-[#090d16] text-slate-300 border-[#1e2b45] hover:border-indigo-500/50'
-                      }`}
-                    >
-                      PHP {v}
-                    </button>
-                  ))}
+            <div className="space-y-5">
+              {/* Quick Hosting Info Bar */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-4">
+                  <div className="text-[11px] text-slate-400">{tx('Document Root', 'Document Root')}</div>
+                  <div className="text-xs font-mono text-white mt-1 truncate">{site.root_dir}/{site.public_subdir}</div>
+                </div>
+                <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-4">
+                  <div className="text-[11px] text-slate-400">{tx('Çalışma Ortamı', 'Runtime')}</div>
+                  <div className="text-xs font-semibold text-emerald-300 mt-1">
+                    {site.preset === 'nodejs'
+                      ? `Node.js (Port :${site.node?.port || 3000})`
+                      : site.php_version === 'none'
+                        ? tx('Statik HTML / SPA', 'Static HTML / SPA')
+                        : `PHP ${site.php_version} (${site.preset})`}
+                  </div>
+                </div>
+                <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-4">
+                  <div className="text-[11px] text-slate-400">{tx('SSL / HTTPS Durumu', 'SSL / HTTPS Status')}</div>
+                  <div className={`text-xs font-semibold mt-1 ${site.ssl_enabled ? 'text-emerald-300' : 'text-amber-300'}`}>
+                    {site.ssl_enabled
+                      ? `${tx('Aktif', 'Active')}${site.force_https ? ` • ${tx('HTTPS Zorunlu', 'Force HTTPS')}` : ''}`
+                      : tx('Kurulu Değil', 'Not Installed')}
+                  </div>
                 </div>
               </div>
+
+              <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-6">
+              {preset !== 'static' && preset !== 'nodejs' && (
+                <div>
+                  <h2 className="text-base font-bold text-white mb-2">{tx('Hızlı PHP Sürüm Değiştirici', 'Quick PHP Version Switcher')}</h2>
+                  <div className="flex flex-wrap gap-2">
+                    {PHP_VERSIONS.map((v) => (
+                      <button
+                        key={v}
+                        onClick={() => quickPHP(v)}
+                        className={`px-4 py-2 rounded-xl text-sm font-bold border transition ${
+                          site.php_version === v
+                            ? 'bg-indigo-500 text-white border-indigo-400'
+                            : 'bg-[#090d16] text-slate-300 border-[#1e2b45] hover:border-indigo-500/50'
+                        }`}
+                      >
+                        PHP {v}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
 
               <form onSubmit={saveGeneral} className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 border-t border-[#1a253b]">
                 <div>
@@ -424,6 +480,25 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
                     className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                   />
                 </div>
+                <div className="md:col-span-2 flex items-center justify-between p-3.5 rounded-xl bg-[#090d16] border border-[#1a253b]">
+                  <div>
+                    <div className="text-xs font-semibold text-white">LiteSpeed Cache (LSCache)</div>
+                    <div className="text-[11px] text-slate-400">
+                      {tx('OpenLiteSpeed / LiteSpeed Enterprise motoru aktifken sayfa düzeyinde sunucu önbelleğini etkinleştirir', 'Enables server-level page caching when OpenLiteSpeed or LiteSpeed Enterprise is active')}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={toggleLSCache}
+                    className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${
+                      site.lscache_enabled || site.preset === 'wordpress'
+                        ? 'bg-amber-500/20 text-amber-300 border border-amber-500/40'
+                        : 'bg-slate-800 text-slate-400'
+                    }`}
+                  >
+                    {site.lscache_enabled || site.preset === 'wordpress' ? tx('Aktif', 'Active') : tx('Kapalı', 'Off')}
+                  </button>
+                </div>
                 <div className="md:col-span-2 flex items-center justify-between flex-wrap gap-3 pt-2">
                   {perms.files ? (
                     <button
@@ -458,6 +533,7 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
                   </button>
                 </div>
               </form>
+              </div>
             </div>
           )}
 
@@ -500,7 +576,7 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
               ) : (
                 <div className="space-y-4">
                   <div className="text-xs text-slate-400">
-                    {tx('Bitiş Tarihi', 'Expires')}: <b className="text-white font-mono">{site.ssl_expires_at || tx('Otomatik', 'Automatic')}</b>
+                    {tx('Sağlayıcı', 'Issuer')}: <b className="text-white">{site.ssl_issuer || "Let's Encrypt"}</b> • {tx('Bitiş Tarihi', 'Expires')}: <b className="text-white font-mono">{site.ssl_expires_at || tx('Otomatik', 'Automatic')}</b>
                   </div>
                   <div className="flex flex-wrap gap-2">
                     <button
@@ -531,6 +607,21 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
                     >
                       <RefreshCw className={`w-3.5 h-3.5 ${sslBusy ? 'animate-spin' : ''}`} /> {tx('Yenile', 'Renew')}
                     </button>
+                    <button
+                      onClick={async () => {
+                        if (!window.confirm(tx('Bu sitede HTTPS / SSL devre dışı bırakılsın mı?', 'Disable HTTPS / SSL for this site?'))) return
+                        try {
+                          const r = await api.removeSSL(site.id)
+                          setSite(r.site)
+                          notify(tx('SSL devre dışı bırakıldı', 'SSL disabled'))
+                        } catch (e: any) {
+                          notify(e.message, 'err')
+                        }
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-xs font-semibold text-rose-300"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" /> {tx("SSL'i Devre Dışı Bırak", 'Disable SSL')}
+                    </button>
                   </div>
                 </div>
               )}
@@ -544,11 +635,11 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
           )}
 
           {tab === 'databases' && perms.databases && (
-            <DatabasesView fixedSiteId={site.id} notify={notify} />
+            <DatabasesView fixedSiteId={site.id} isAdmin={isAdminMode} notify={notify} />
           )}
 
           {tab === 'mail' && (
-            <MailView fixedDomain={site.domain} notify={notify} />
+            <MailView isAdmin={isAdminMode} fixedDomain={site.domain} notify={notify} />
           )}
 
           {tab === 'ftp' && perms.ftp && (
@@ -559,7 +650,13 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
 
           {tab === 'crons' && perms.crons && (
             <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
-              <CronJobsView fixedSite={site} isSiteUser notify={notify} />
+              <CronJobsView fixedSite={site} isSiteUser={!isAdminMode} notify={notify} />
+            </div>
+          )}
+
+          {tab === 'users' && isAdminMode && (
+            <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
+              <PanelUsersView fixedSite={site} notify={notify} />
             </div>
           )}
 
@@ -584,16 +681,24 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
                     Access Log
                   </button>
                 </div>
-                <button
-                  onClick={async () => {
-                    await api.clearLogs(site.id, logType)
-                    setLogs(tx('(Log temizlendi)', '(Log cleared)'))
-                    notify(tx('Log temizlendi', 'Log cleared'))
-                  }}
-                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/15 text-xs text-rose-300"
-                >
-                  <Trash2 className="w-3.5 h-3.5" /> {tx('Temizle', 'Clear')}
-                </button>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={refreshLogs}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#161f30] text-xs text-slate-200"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" /> {tx('Yenile', 'Refresh')}
+                  </button>
+                  <button
+                    onClick={async () => {
+                      await api.clearLogs(site.id, logType)
+                      setLogs(tx('(Log temizlendi)', '(Log cleared)'))
+                      notify(tx('Log temizlendi', 'Log cleared'))
+                    }}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-500/15 text-xs text-rose-300"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" /> {tx('Temizle', 'Clear')}
+                  </button>
+                </div>
               </div>
               <pre className="p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] max-h-[450px] overflow-auto whitespace-pre-wrap">
                 {logs}

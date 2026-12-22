@@ -538,7 +538,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ action }),
     }),
-  listPostgresDBs: () => req<{ databases: PostgresDBRecord[] }>('/api/postgres/databases'),
+  listPostgresDBs: (siteId?: string) =>
+    req<{ databases: PostgresDBRecord[] }>(
+      `/api/postgres/databases${siteId ? `?site_id=${encodeURIComponent(siteId)}` : ''}`,
+    ),
   createPostgresDB: (payload: { name: string; username?: string; password?: string; site_id?: string }) =>
     req<{ database: PostgresDBRecord; password: string; host: string; port: number }>('/api/postgres/databases', {
       method: 'POST',
