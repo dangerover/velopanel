@@ -47,10 +47,20 @@ func (d *LinuxDriver) SyncCronJobs(jobs []store.CronJob) error {
 			label += " (Sistem/Root)"
 		}
 		logFile := filepath.Join(cronLogDir, shellSafe(job.ID)+".log")
+		if job.Isolated && job.User != "root" {
+			f, err := os.OpenFile(logFile, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0600)
+			if err != nil {
+				return err
+			}
+			f.Close()
+			if err = tenantCommand("chown", cronIdentity(job), logFile); err != nil {
+				return err
+			}
+		}
 		// Escape % in cron commands per crontab(5) specification
 		safeCmd := strings.ReplaceAll(strings.TrimSpace(job.Command), "%", `\%`)
 		b.WriteString(fmt.Sprintf("# [%s] %s\n", job.ID, label))
-		b.WriteString(fmt.Sprintf("%s %s ( %s ) >> %s 2>&1\n\n", strings.TrimSpace(job.Schedule), job.User, safeCmd, logFile))
+		b.WriteString(fmt.Sprintf("%s %s ( %s ) >> %s 2>&1\n\n", strings.TrimSpace(job.Schedule), cronIdentity(job), safeCmd, logFile))
 	}
 
 	tmp := cronFilePath + ".tmp"
@@ -78,7 +88,7 @@ func (d *LinuxDriver) RunCronJobNow(job store.CronJob) (string, error) {
 	var out string
 	var err error
 	if job.User == "www-data" {
-		out, err = runCmd(60*time.Second, "su", "-s", "/bin/bash", "www-data", "-c", job.Command)
+		out, err = runCmd(60*time.Second, "su", "-s", "/bin/bash", cronIdentity(job), "-c", job.Command)
 	} else {
 		out, err = runCmd(60*time.Second, "bash", "-c", job.Command)
 	}

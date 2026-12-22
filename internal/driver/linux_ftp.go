@@ -45,7 +45,7 @@ func runPurePWWithPass(pass string, args ...string) error {
 	return nil
 }
 
-func (d *LinuxDriver) CreateFTPAccount(username, password, directory string) error {
+func (d *LinuxDriver) CreateFTPAccount(username, password, directory, owner string) error {
 	if !d.isPureFTPdInstalled() {
 		return errors.New("Pure-FTPd sunucusu kurulu degil")
 	}
@@ -58,9 +58,9 @@ func (d *LinuxDriver) CreateFTPAccount(username, password, directory string) err
 	if err := os.MkdirAll(directory, 0755); err != nil {
 		return err
 	}
-	_, _ = runCmd(10*time.Second, "chown", "-R", "www-data:www-data", directory)
+	_, _ = runCmd(10*time.Second, "chown", "-hR", owner+":www-data", directory)
 
-	if err := runPurePWWithPass(password, "useradd", username, "-u", "www-data", "-g", "www-data", "-d", directory, "-m"); err != nil {
+	if err := runPurePWWithPass(password, "useradd", username, "-u", owner, "-g", owner, "-d", directory, "-m"); err != nil {
 		return err
 	}
 	_, _ = runCmd(5*time.Second, "pure-pw", "mkdb")

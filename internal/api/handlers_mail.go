@@ -178,6 +178,11 @@ func (s *Server) handleCreateMailAccount(w http.ResponseWriter, r *http.Request)
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.hosting.mu.Lock()
+	defer s.hosting.mu.Unlock()
+	if !s.quota(w, domain, "mail", 1) {
+		return
+	}
 	hash, err := s.driver.HashDovecotPassword(req.Password)
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())

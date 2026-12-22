@@ -23,6 +23,9 @@ func RenderNginxConfig(site *store.Site) string {
 	errorLog := fmt.Sprintf("/var/log/nginx/%s.error.log", site.Domain)
 	phpSock := fmt.Sprintf("unix:/run/php/php%s-fpm.sock", site.PHPVersion)
 
+	if site.Isolated {
+		phpSock = "unix:/run/" + RuntimeUser(site) + ".sock"
+	}
 	locationBlock := buildLocationBlock(site.Preset, site.PHPVersion, phpSock, site.Node)
 
 	var b strings.Builder
@@ -71,6 +74,9 @@ func RenderNginxConfig(site *store.Site) string {
 		b.WriteString("    ssl_session_timeout 1d;\n")
 	}
 
+	if site.Status == "suspended" {
+		b.WriteString("    return 503;\n")
+	}
 	staticBlock := ""
 	if site.Preset != "nodejs" {
 		staticFallback := "=404"

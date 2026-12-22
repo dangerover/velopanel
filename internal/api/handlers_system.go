@@ -122,8 +122,8 @@ func (s *Server) handleChangeRootPassword(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if s.driver.Mode() == "linux" {
-		_ = s.store.SetAdmin("root", admin.PasswordHash)
-		s.auth.SetSessionCookie(w, r, "root", "admin", "")
+		_ = s.store.SetAdmin(admin.Username, admin.PasswordHash)
+		s.issue(w, r, getSession(r).Username, "admin", "")
 	}
 	s.store.LogActivity("root_password_change", "root", "ok", "Linux sunucu root (SSH & Panel) sifresi basariyla degistirildi")
 	writeJSON(w, http.StatusOK, map[string]any{

@@ -58,7 +58,8 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, 
   const [domain, setDomain] = useState('')
   const [includeWWW, setIncludeWWW] = useState(true)
   const [preset, setPreset] = useState('php')
-  const [phpVer, setPhpVer] = useState('8.3')
+  const [isolated,setIsolated]=useState(false)
+  const [phpVer, setPhpVer] = useState('8.5')
   const [pubDir, setPubDir] = useState('public_html')
   const [createDb, setCreateDb] = useState(true)
   const [dbPassword, setDbPassword] = useState('')
@@ -101,7 +102,7 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, 
     try {
       const res = await api.createSite({
         domain: domain.trim().toLowerCase(),
-        include_www: includeWWW,
+        isolated,include_www: includeWWW,
         php_version: preset === 'static' || preset === 'nodejs' ? 'none' : phpVer,
         preset,
         public_subdir: pubDir,
@@ -475,7 +476,7 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, 
                     >
                       {PHP_VERSIONS.map((v) => (
                         <option key={v} value={v}>
-                          PHP {v} {v === '8.3' ? tx('(Önerilen)', '(Recommended)') : ''}
+                          PHP {v} {v === '8.5' ? tx('(Önerilen)', '(Recommended)') : v === '8.2' ? tx('(Destek sonu 31.12.2026)', '(EOL 2026-12-31)') : ['8.1','7.4'].includes(v) ? tx('(Destek bitti)', '(EOL)') : ''}
                         </option>
                       ))}
                     </select>
@@ -529,6 +530,10 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, 
                   </div>
                 )}
 
+                <label className="flex items-center gap-2.5 text-sm text-emerald-200 cursor-pointer">
+                  <input type="checkbox" checked={isolated} onChange={e=>setIsolated(e.target.checked)}/>
+                  {tx('Ayrı Linux kullanıcısı ve uygulama havuzu (Nginx)','Dedicated Linux user and application pool (Nginx)')}
+                </label>
                 <label className="flex items-center gap-2.5 text-sm text-cyan-200 cursor-pointer">
                   <input
                     type="checkbox"
@@ -536,7 +541,7 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, 
                     onChange={(e) => setCreatePanelUser(e.target.checked)}
                     className="rounded border-slate-600 bg-slate-900 text-cyan-500"
                   />
-                  {tx('Bu site için müşteri paneli & FTP hesabı oluştur (Site bazlı yetki)', 'Create customer panel & FTP account for this site')}
+                  {tx('Bu site için müşteri paneli hesabı oluştur (Site bazlı yetki)', 'Create customer panel account for this site')}
                 </label>
 
                 {createPanelUser && (

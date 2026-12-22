@@ -55,7 +55,7 @@ func main() {
 		log.Printf("==============================================")
 		log.Printf("VeloPanel Ilk Yonetici Hesabi Olusturuldu:")
 		log.Printf("  Kullanici : %s", cfg.AdminUser)
-		log.Printf("  Sifre     : %s", pass)
+		// Read the bootstrap password from the protected credentials file.
 		log.Printf("  Kayit     : %s", credFile)
 		log.Printf("==============================================")
 	}
@@ -86,6 +86,7 @@ func main() {
 	authMgr := auth.NewManager(cfg.SessionSecret)
 	srv := api.NewServer(cfg, st, authMgr, drv, autoSSL, backupSched, uiFS)
 
+	go srv.MonitorHosting(bgCtx)
 	baseHandler := srv.Routes()
 	adminHandler := api.WithPanelMode("admin", baseHandler)
 	hostingHandler := api.WithPanelMode("hosting", baseHandler)

@@ -39,7 +39,7 @@ import type {
   MailDNSRecord,
 } from './types'
 
-async function req<T>(url: string, init?: RequestInit): Promise<T> {
+export async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
     credentials: 'same-origin',
     headers: {
@@ -57,7 +57,7 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   me: () => req<AuthMe>('/api/auth/me'),
-  login: (username: string, password: string) =>
+  login: (username: string, password: string, code?: string) =>
     req<{
       username: string
       role: 'admin' | 'site'
@@ -68,7 +68,7 @@ export const api = {
       version: string
     }>('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ username, password }),
+      body: JSON.stringify({ username, password, code }),
     }),
   logout: () => req('/api/auth/logout', { method: 'POST' }),
   changePassword: (current_password: string, new_password: string) =>
@@ -87,6 +87,7 @@ export const api = {
   getSite: (id: string) => req<{ site: Site }>(`/api/sites/${encodeURIComponent(id)}`),
   createSite: (payload: {
     domain: string
+    isolated?: boolean
     include_www: boolean
     php_version: string
     preset: string

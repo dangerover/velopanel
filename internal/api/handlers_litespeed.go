@@ -148,6 +148,12 @@ func (s *Server) handleSwitchWebEngine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sites := s.store.ListSites()
+	for _, st := range sites {
+		if eng != "nginx" && st.Isolated {
+			writeError(w, 409, "Isolated pools require Nginx")
+			return
+		}
+	}
 	if err := s.driver.SwitchWebEngine(eng, sites); err != nil {
 		s.store.LogActivity("engine_switch", eng, "error", err.Error())
 		writeError(w, http.StatusBadRequest, err.Error())

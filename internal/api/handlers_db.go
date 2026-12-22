@@ -87,6 +87,11 @@ func (s *Server) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	s.hosting.mu.Lock()
+	defer s.hosting.mu.Unlock()
+	if !s.quota(w, req.SiteID, "databases", 1) {
+		return
+	}
 	if err := s.driver.CreateDatabase(name, user, pass); err != nil {
 		s.store.LogActivity("db_create", name, "error", err.Error())
 		writeError(w, http.StatusInternalServerError, err.Error())
@@ -197,6 +202,11 @@ func (s *Server) handleUpdateDatabaseSite(w http.ResponseWriter, r *http.Request
 			return
 		}
 		sid = st.ID
+	}
+	s.hosting.mu.Lock()
+	defer s.hosting.mu.Unlock()
+	if db.SiteID != sid && !s.quota(w, sid, "databases", 1) {
+		return
 	}
 	db.SiteID = sid
 	if err := s.store.UpdateDatabase(db); err != nil {

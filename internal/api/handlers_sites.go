@@ -49,6 +49,7 @@ func (s *Server) handleGetSite(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 	var req struct {
+		Isolated         bool     `json:"isolated"`
 		Domain           string   `json:"domain"`
 		Aliases          []string `json:"aliases"`
 		IncludeWWW       bool     `json:"include_www"`
@@ -115,7 +116,7 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 	}
 	phpVer := strings.TrimSpace(req.PHPVersion)
 	if phpVer == "" {
-		phpVer = "8.3"
+		phpVer = "8.5"
 	}
 	if preset == "static" || preset == "nodejs" {
 		phpVer = "none"
@@ -167,6 +168,14 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if strings.Contains(pubDir, "..") || strings.ContainsAny(pubDir, " ;{}\n\r") {
+		writeError(w, 400, "Invalid document root")
+		return
+	}
+	if req.Isolated && s.store.GetWebEngine() != "nginx" {
+		writeError(w, 409, "Isolation requires Nginx")
+		return
+	}
 	var aliases []string
 	if req.IncludeWWW && !strings.HasPrefix(domain, "www.") {
 		aliases = append(aliases, "www."+domain)
@@ -180,17 +189,19 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now()
 	site := store.Site{
-		ID:           fmt.Sprintf("site_%d", now.UnixNano()),
-		Domain:       domain,
-		Aliases:      aliases,
-		RootDir:      filepath.Join(s.cfg.WWWRoot, domain),
-		PublicSubdir: pubDir,
-		PHPVersion:   phpVer,
-		Preset:       preset,
-		Node:         nodeCfg,
-		Status:       "active",
-		CreatedAt:    now,
-		UpdatedAt:    now,
+		BillingManaged: r.Context().Value(provisionKey{}) == true,
+		Isolated:       req.Isolated,
+		ID:             fmt.Sprintf("site_%d", now.UnixNano()),
+		Domain:         domain,
+		Aliases:        aliases,
+		RootDir:        filepath.Join(s.cfg.WWWRoot, domain),
+		PublicSubdir:   pubDir,
+		PHPVersion:     phpVer,
+		Preset:         preset,
+		Node:           nodeCfg,
+		Status:         "active",
+		CreatedAt:      now,
+		UpdatedAt:      now,
 	}
 
 	if err := s.driver.ProvisionSite(&site); err != nil {
@@ -276,16 +287,6 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 					UpdatedAt:    time.Now(),
 				}
 				if err := s.store.UpsertPanelUser(pu); err == nil {
-					if err := s.driver.CreateFTPAccount(puName, puPass, site.RootDir); err == nil {
-						_ = s.store.AddFTPAccount(store.FTPAccount{
-							ID:         fmt.Sprintf("ftp_%d", time.Now().UnixNano()),
-							Username:   puName,
-							SiteID:     site.ID,
-							SiteDomain: site.Domain,
-							Directory:  site.RootDir,
-							CreatedAt:  time.Now(),
-						})
-					}
 					resp["panel_user"] = map[string]string{
 						"username": puName,
 						"password": puPass,
@@ -339,6 +340,10 @@ func (s *Server) handleUpdateSite(w http.ResponseWriter, r *http.Request) {
 
 	su := getSession(r)
 	if !su.IsAdmin() {
+		if req.Preset != nil && *req.Preset == "nodejs" && !su.CanSite(site.ID, "node") {
+			writeError(w, 403, "Node.js permission required")
+			return
+		}
 		if (req.PHPVersion != nil || req.Preset != nil || req.PublicSubdir != nil || req.Aliases != nil || req.LSCacheEnabled != nil) && !su.CanSite(site.ID, "php") {
 			writeError(w, http.StatusForbidden, "PHP/Site ayarlarini degistirme yetkiniz yok")
 			return
@@ -381,6 +386,10 @@ func (s *Server) handleUpdateSite(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.PublicSubdir != nil {
 		clean := strings.Trim(strings.TrimSpace(*req.PublicSubdir), "/\\")
+		if strings.ContainsAny(clean, " ;{}\n\r") {
+			writeError(w, 400, "Invalid document root")
+			return
+		}
 		if clean != "" && !strings.Contains(clean, "..") {
 			site.PublicSubdir = clean
 		}
@@ -400,6 +409,9 @@ func (s *Server) handleUpdateSite(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		site.Aliases = valid
+		if !s.quota(w, site.ID, "domains", domainCount(site)) {
+			return
+		}
 	}
 
 	if err := s.driver.UpdateSiteConfig(&site); err != nil {

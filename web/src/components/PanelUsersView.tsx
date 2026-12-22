@@ -24,7 +24,7 @@ interface Props {
 }
 
 const DEFAULT_PERMS: SitePermissions = {
-  php: true,
+  php: true, mail:true, node:true,
   ssl: true,
   files: true,
   databases: true,
@@ -44,8 +44,10 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
     { key: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), desc: tx('Bu site için FTP hesabı oluşturma ve şifre değiştirme', 'Create FTP accounts & change passwords for this site') },
     { key: 'dns', label: tx('DNS Kayıtları', 'DNS Records'), desc: tx('Bu domain için BIND9 DNS bölgesi ve kayıt yönetimi', 'Manage BIND9 DNS zone & records for this domain') },
     { key: 'backups', label: tx('Yedekleme & Geri Yükleme', 'Backups & Restore'), desc: tx('Site dosyaları ve veritabanı yedeklerini alma, indirme ve geri yükleme', 'Create, download, and restore site files & DB backups') },
-    { key: 'crons', label: tx('Cron İşleri (www-data)', 'Cron Jobs (www-data)'), desc: tx('Yalnızca www-data olarak çalışan site cron görevleri', 'Site cron tasks running as www-data only') },
+    { key: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), desc: tx('Site kullanıcısıyla çalışan zamanlanmış işler', 'Tasks running as the site user') },
     { key: 'ssl', label: 'SSL / HTTPS', desc: tx("Let's Encrypt SSL kurulumu/yenileme ve HTTPS zorlama", "Issue/renew Let's Encrypt SSL & Force HTTPS") },
+    { key: 'node', label: 'Node.js', desc: tx('Node.js uygulamaları','Node.js applications') },
+    { key: 'mail', label: tx('E-posta','Mail'), desc: tx('Posta kutuları ve yönlendirmeler','Mailboxes and forwarding') },
     { key: 'php', label: tx('PHP & Site Ayarları', 'PHP & Site Settings'), desc: tx('PHP sürümü, preset, LSCache ve alias yönetimi', 'Switch PHP version, preset, LSCache, aliases') },
     { key: 'logs', label: tx('Site Logları', 'Site Logs'), desc: tx('Bu siteye ait Access & Error loglarını görüntüleme', 'View Access & Error logs for this site') },
     { key: 'vhost', label: tx('VHost Config (Gelişmiş)', 'VHost Config (Advanced)'), desc: tx('LiteSpeed/OpenLiteSpeed/Nginx vhost dosyasını düzenleme', 'Edit LiteSpeed/OpenLiteSpeed/Nginx vhost config') },
@@ -110,7 +112,7 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
     setSiteId(u.site_id)
     setUsername(u.username)
     setPassword('')
-    setPerms({ ...u.permissions })
+    setPerms({ node:u.permissions.php, mail:true, ...u.permissions })
     setShowModal(true)
   }
 
@@ -197,8 +199,8 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
     if (!credBanner) return
     navigator.clipboard.writeText(
       tx(
-        `Site Paneli Adresi: ${credBanner.url}\nFTP Sunucusu: ${window.location.hostname} (Port 21, FTP/FTPS)\nSite: ${credBanner.domain}\nKullanıcı Adı: ${credBanner.username}\nŞifre: ${credBanner.password}`,
-        `Site Panel URL: ${credBanner.url}\nFTP Host: ${window.location.hostname} (Port 21, FTP/FTPS)\nSite: ${credBanner.domain}\nUsername: ${credBanner.username}\nPassword: ${credBanner.password}`,
+        `Site Paneli Adresi: ${credBanner.url}\nSite: ${credBanner.domain}\nKullanıcı Adı: ${credBanner.username}\nŞifre: ${credBanner.password}`,
+        `Site Panel URL: ${credBanner.url}\nSite: ${credBanner.domain}\nUsername: ${credBanner.username}\nPassword: ${credBanner.password}`,
       ),
     )
     setCopied(true)
@@ -232,11 +234,11 @@ export function PanelUsersView({ fixedSite, notify }: Props) {
         <div className="bg-emerald-500/10 border border-emerald-500/30 rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="space-y-1">
             <div className="text-xs font-semibold text-emerald-300">
-              {tx('Site Müşteri Paneli & FTP/FTPS Giriş Bilgileri', 'Site Customer Panel & FTP/FTPS Credentials')} ({credBanner.domain})
+              {tx('Site Müşteri Paneli Giriş Bilgileri', 'Site Customer Panel Credentials')} ({credBanner.domain})
             </div>
             <div className="font-mono text-xs text-slate-200 flex flex-wrap gap-x-4 gap-y-1">
               <span>Panel: <b>{credBanner.url}</b></span>
-              <span>FTP: <b>{window.location.hostname}:21</b></span>
+              <span>{tx('FTP hesaplarını ayrıca oluşturun.', 'Create FTP accounts separately.')}</span>
               <span>{tx('Kullanıcı', 'User')}: <b>{credBanner.username}</b></span>
               <span>{tx('Şifre', 'Password')}: <b className="text-emerald-300">{credBanner.password}</b></span>
             </div>

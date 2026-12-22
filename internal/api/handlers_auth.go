@@ -12,6 +12,7 @@ import (
 
 func (s *Server) panelPortsPayload(r *http.Request) map[string]any {
 	return map[string]any{
+
 		"panel_mode":       panelModeFromRequest(r),
 		"admin_port":       config.PortFromAddr(s.cfg.Addr, 8080),
 		"admin_tls_port":   config.PortFromAddr(s.cfg.TLSAddr, 8443),
@@ -62,6 +63,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
+		Code     string `json:"code"`
 	}
 	if err := decodeJSON(r, &req); err != nil {
 		writeError(w, http.StatusBadRequest, "Invalid request format")
@@ -71,17 +73,19 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	// 1. Check Root Admin (Linux mode: authenticates directly against Linux /etc/shadow root credentials; Mock mode: store admin)
 	admin := s.store.GetAdmin()
-	if s.driver.Mode() == "linux" {
+	if s.driver.Mode() == "linux" && !panelAdminOnly() {
 		if auth.EqualUsername(uname, "root") {
 			if s.driver.VerifySystemRootPassword(req.Password) {
-				s.auth.ClearFailures(ip)
-				s.auth.SetSessionCookie(w, r, "root", "admin", "")
+				if !s.loginDevice(w, r, "root", "admin", "", req.Code) {
+					return
+				}
 				s.store.LogActivity("login", "root", "ok", "Linux root admin login from "+ip)
 				resp := map[string]any{
-					"username": "root",
-					"role":     "admin",
-					"mode":     s.driver.Mode(),
-					"version":  s.cfg.Version,
+					"mfa_required": mustEnroll() && !s.enrolled("admin"),
+					"username":     "root",
+					"role":         "admin",
+					"mode":         s.driver.Mode(),
+					"version":      s.cfg.Version,
 					"permissions": store.SitePermissions{
 						PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true, Backups: true,
 					},
@@ -97,15 +101,17 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusUnauthorized, "Invalid username or password")
 			return
 		}
-	} else if (auth.EqualUsername(uname, admin.Username) || auth.EqualUsername(uname, "root")) && auth.CheckPassword(admin.PasswordHash, req.Password) {
-		s.auth.ClearFailures(ip)
-		s.auth.SetSessionCookie(w, r, uname, "admin", "")
+	} else if (auth.EqualUsername(uname, admin.Username) || s.driver.Mode() != "linux" && auth.EqualUsername(uname, "root")) && auth.CheckPassword(admin.PasswordHash, req.Password) {
+		if !s.loginDevice(w, r, uname, "admin", "", req.Code) {
+			return
+		}
 		s.store.LogActivity("login", uname, "ok", "Admin login from "+ip)
 		resp := map[string]any{
-			"username": uname,
-			"role":     "admin",
-			"mode":     s.driver.Mode(),
-			"version":  s.cfg.Version,
+			"mfa_required": mustEnroll() && !s.enrolled("admin"),
+			"username":     uname,
+			"role":         "admin",
+			"mode":         s.driver.Mode(),
+			"version":      s.cfg.Version,
 			"permissions": store.SitePermissions{
 				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true, Backups: true,
 			},
@@ -125,12 +131,13 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		if auth.CheckPassword(pu.PasswordHash, req.Password) {
 			st, siteOK := s.store.GetSite(pu.SiteID)
-			if !siteOK {
+			if !siteOK || st.Status == "suspended" {
 				writeError(w, http.StatusForbidden, "No site linked to this account")
 				return
 			}
-			s.auth.ClearFailures(ip)
-			s.auth.SetSessionCookie(w, r, pu.Username, "site", st.ID)
+			if !s.loginDevice(w, r, pu.Username, "site", st.ID, req.Code) {
+				return
+			}
 			s.store.LogActivity("site_login", pu.Username, "ok", "Site panel login ("+st.Domain+", "+ip+")")
 			resp := map[string]any{
 				"username":    pu.Username,
@@ -158,6 +165,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
+	s.revoke(r)
 	s.auth.ClearSessionCookie(w)
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
@@ -177,6 +185,7 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := map[string]any{
+		"mfa_required":  su.IsAdmin() && mustEnroll() && !s.enrolled("admin"),
 		"authenticated": true,
 		"username":      su.Username,
 		"role":          su.Role,
@@ -209,7 +218,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 
 	if su.IsAdmin() {
 		admin := s.store.GetAdmin()
-		if s.driver.Mode() == "linux" {
+		if s.driver.Mode() == "linux" && su.Username == "root" {
 			if !s.driver.VerifySystemRootPassword(req.CurrentPassword) {
 				writeError(w, http.StatusBadRequest, "Mevcut Linux root sifresi hatali")
 				return
@@ -219,8 +228,8 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			// Advance admin UpdatedAt to invalidate older sessions
-			_ = s.store.SetAdmin("root", admin.PasswordHash)
-			s.auth.SetSessionCookie(w, r, "root", "admin", "")
+			_ = s.store.SetAdmin(admin.Username, admin.PasswordHash)
+			s.issue(w, r, "root", "admin", "")
 			s.store.LogActivity("password_change", "root", "ok", "Linux root password updated (older sessions invalidated)")
 			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 			return
@@ -239,7 +248,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		// Re-issue fresh session cookie for current browser while invalidating older sessions
-		s.auth.SetSessionCookie(w, r, admin.Username, "admin", "")
+		s.issue(w, r, admin.Username, "admin", "")
 		s.store.LogActivity("password_change", admin.Username, "ok", "Admin password updated (older sessions invalidated)")
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
@@ -265,13 +274,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, "Sifre kaydedilemedi")
 		return
 	}
-	s.auth.SetSessionCookie(w, r, pu.Username, "site", pu.SiteID)
-	// Keep Pure-FTPd password synchronized when the site user changes their password
-	if st, ok := s.store.GetSite(pu.SiteID); ok {
-		if err := s.driver.ChangeFTPPassword(pu.Username, req.NewPassword); err != nil {
-			_ = s.driver.CreateFTPAccount(pu.Username, req.NewPassword, st.RootDir)
-		}
-	}
-	s.store.LogActivity("password_change", pu.Username, "ok", "Site kullanicisi panel & FTP sifresini guncelledi")
+	s.issue(w, r, pu.Username, "site", su.SiteID)
+	s.store.LogActivity("password_change", pu.Username, "ok", "Site kullanicisi panel sifresini guncelledi")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

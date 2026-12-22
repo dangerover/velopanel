@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import {
-  Zap,
+  Zap, Boxes,
   LayoutDashboard,
   Globe,
   Code2,
@@ -48,12 +48,14 @@ import { DNSView } from './components/DNSView'
 import { SecurityView } from './components/SecurityView'
 import { BackupsView } from './components/BackupsView'
 import { CacheView } from './components/CacheView'
+import { Operations } from './components/Operations'
+import { AccountSecurity, Plans, AlertCenter } from './components/HostingSuite'
 import { MailView } from './components/MailView'
 
 export default function App() {
   const { tx } = useI18n()
   const [auth, setAuth] = useState<AuthMe | null>(null)
-  const [tab, setTab] = useState<'dashboard' | 'monitor' | 'sites' | 'dns' | 'mail' | 'cache' | 'backups' | 'security' | 'users' | 'ftp' | 'php' | 'litespeed' | 'autossl' | 'databases' | 'crons' | 'updates' | 'settings'>('dashboard')
+  const [tab, setTab] = useState<'plans' | 'operations' | 'dashboard' | 'monitor' | 'sites' | 'dns' | 'mail' | 'cache' | 'backups' | 'security' | 'users' | 'ftp' | 'php' | 'litespeed' | 'autossl' | 'databases' | 'crons' | 'updates' | 'settings'>('dashboard')
   const [selectedSite, setSelectedSite] = useState<Site | null>(null)
   const [impersonatedSite, setImpersonatedSite] = useState<Site | null>(null)
   const [hostingSites, setHostingSites] = useState<Site[]>([])
@@ -169,6 +171,8 @@ export default function App() {
     )
   }
 
+  if(auth.role==='admin' && (auth as any).mfa_required) return <main className="mx-auto max-w-2xl py-10 px-4"><AccountSecurity/><button onClick={()=>location.reload()}>{tx('Kurulumu tamamladım, devam et','Finished setup, continue')}</button><button className="ml-4" onClick={logout}>{tx('Çıkış','Sign out')}</button></main>
+
   // Dedicated Hosting Panel Port (:2082/:2083) OR site user session
   const onHostingPort = auth.panel_mode === 'hosting'
   if (auth.role === 'site' || onHostingPort || impersonatedSite) {
@@ -272,6 +276,8 @@ export default function App() {
   }
 
   const navItems = [
+    { id: 'plans', label: tx('Paketler ve Bayiler','Plans & Resellers'), icon: Layers },
+    { id: 'operations', label: tx('Uygulama Araçları','App Tools'), icon: Boxes },
     { id: 'dashboard', label: tx('Genel Bakış', 'Overview'), icon: LayoutDashboard },
     { id: 'monitor', label: tx('Canlı İzleme', 'Live Monitor'), icon: Activity },
     { id: 'sites', label: tx('Siteler & Domainler', 'Sites & Domains'), icon: Globe },
@@ -291,6 +297,13 @@ export default function App() {
     { id: 'settings', label: tx('Ayarlar', 'Settings'), icon: Settings },
   ] as const
 
+  const groups = [
+    [tx('Genel Bakış','Overview'), ['dashboard','monitor']],
+    [tx('Hosting','Hosting'), ['sites','plans','users','ftp','mail','dns','operations']],
+    [tx('Servisler','Services'), ['databases','php','litespeed','cache']],
+    [tx('Güvenlik ve Yedekleme','Protection'), ['security','autossl','backups']],
+    [tx('Sistem','System'), ['crons','updates','settings']],
+  ] as const
   const navigate = (next: string) => {
     setSelectedSite(null)
     setTab(next as any)
@@ -327,8 +340,10 @@ export default function App() {
           </button>
         </div>
 
-        <nav className="flex-1 p-3 space-y-1">
-          {navItems.map((item) => {
+        <nav className="flex-1 p-3 overflow-y-auto">
+          {groups.map(([title,ids])=><details key={title} open className="mb-2">
+          <summary className="cursor-pointer text-[10px] tracking-widest uppercase font-bold text-slate-500 p-2">{title}</summary>
+          {ids.map(id=>navItems.find(i=>i.id===id)!).map((item) => {
             const Icon = item.icon
             const active = tab === item.id
             return (
@@ -350,7 +365,7 @@ export default function App() {
                 )}
               </button>
             )
-          })}
+          })}</details>)}
         </nav>
 
         <div className="p-3 border-t border-[#1a253b] space-y-2">
@@ -412,7 +427,10 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
-          {tab === 'dashboard' && <Dashboard onNavigate={navigate} notify={notify} />}
+          {tab === 'dashboard' && <><AlertCenter/><Dashboard onNavigate={navigate} notify={notify} /></>}
+          {tab === 'operations' && <Operations/>}
+          {tab === 'plans' && <Plans/>}
+          {tab === 'security' && <AccountSecurity/>}
           {tab === 'monitor' && <MonitorView notify={notify} />}
           {tab === 'sites' && !selectedSite && (
             <SitesView

@@ -1,4 +1,6 @@
 export interface SitePermissions {
+  mail?: boolean
+  node?: boolean
   php: boolean
   ssl: boolean
   files: boolean
@@ -151,6 +153,7 @@ export interface NodeAppStatus {
 }
 
 export interface Site {
+  isolated?: boolean
   id: string
   domain: string
   aliases: string[]

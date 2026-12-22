@@ -571,8 +571,8 @@ func (m *MockDriver) GetLiveMonitor() (*LiveMonitorReport, error) {
 		t := now.Add(-time.Duration(i*2) * time.Second)
 		hist = append(hist, TrafficPoint{
 			Time:       t.Format("15:04:05"),
-			RxBytesSec: float64(45000 + ((i*17321)%180000)),
-			TxBytesSec: float64(120000 + ((i*29413)%420000)),
+			RxBytesSec: float64(45000 + ((i * 17321) % 180000)),
+			TxBytesSec: float64(120000 + ((i * 29413) % 420000)),
 			CPUPercent: 12.5 + float64(i%7),
 			MemPercent: 27.4,
 		})
@@ -617,7 +617,7 @@ func (m *MockDriver) GetFTPStatus() (*FTPStatus, error) {
 	}, nil
 }
 
-func (m *MockDriver) CreateFTPAccount(username, password, directory string) error {
+func (m *MockDriver) CreateFTPAccount(username, password, directory, owner string) error {
 	return ValidateFTPUsername(username)
 }
 
@@ -657,16 +657,16 @@ func (m *MockDriver) LookupDNS(domain, recordType, server string) (string, error
 
 func (m *MockDriver) GetSecurityStatus() (*SecurityReport, error) {
 	return &SecurityReport{
-		Score:             95,
-		UFWInstalled:      true,
-		UFWActive:         true,
-		Fail2banInstalled: true,
-		Fail2banActive:    true,
-		SSHPort:           "22",
-		SSHPasswordAuth:   "no",
-		SSHPermitRoot:     "prohibit-password",
+		Score:              95,
+		UFWInstalled:       true,
+		UFWActive:          true,
+		Fail2banInstalled:  true,
+		Fail2banActive:     true,
+		SSHPort:            "22",
+		SSHPasswordAuth:    "no",
+		SSHPermitRoot:      "prohibit-password",
 		UnattendedUpgrades: true,
-		SysctlHardened:    true,
+		SysctlHardened:     true,
 		FirewallRules: []FirewallRule{
 			{Index: 1, To: "22/tcp", Action: "ALLOW IN", From: "Anywhere"},
 			{Index: 2, To: "80/tcp", Action: "ALLOW IN", From: "Anywhere"},
@@ -959,9 +959,11 @@ func (m *MockDriver) GetCacheStatus() (*CacheStatus, error) {
 	}, nil
 }
 
-func (m *MockDriver) InstallCacheService(service string) error { return nil }
+func (m *MockDriver) InstallCacheService(service string) error         { return nil }
 func (m *MockDriver) ControlCacheService(service, action string) error { return nil }
-func (m *MockDriver) UpdateCacheConfig(service string, maxMemoryMB int, password string) error { return nil }
+func (m *MockDriver) UpdateCacheConfig(service string, maxMemoryMB int, password string) error {
+	return nil
+}
 
 // --- Mock PostgreSQL ---
 func (m *MockDriver) GetPostgresStatus() (*PostgresStatus, error) {
@@ -975,7 +977,7 @@ func (m *MockDriver) GetPostgresStatus() (*PostgresStatus, error) {
 	}, nil
 }
 
-func (m *MockDriver) InstallPostgres() error { return nil }
+func (m *MockDriver) InstallPostgres() error              { return nil }
 func (m *MockDriver) ControlPostgres(action string) error { return nil }
 func (m *MockDriver) GetPostgresStats() (map[string]DatabaseInfo, error) {
 	return map[string]DatabaseInfo{}, nil
@@ -986,7 +988,9 @@ func (m *MockDriver) CreatePostgresDatabase(dbName, username, password string) e
 	}
 	return ValidateDBIdent(username)
 }
-func (m *MockDriver) ChangePostgresPassword(username, password string) error { return ValidateDBIdent(username) }
+func (m *MockDriver) ChangePostgresPassword(username, password string) error {
+	return ValidateDBIdent(username)
+}
 func (m *MockDriver) ExportPostgresSQL(dbName string) ([]byte, error) {
 	return []byte("-- VeloPanel Demo PostgreSQL Dump for " + dbName + "\n"), nil
 }
@@ -1013,11 +1017,13 @@ func (m *MockDriver) GetMailStatus() (*MailStatus, error) {
 }
 
 func (m *MockDriver) InstallMailServer(mailHostname string) error { return nil }
-func (m *MockDriver) ControlMailServer(action string) error { return nil }
+func (m *MockDriver) ControlMailServer(action string) error       { return nil }
 func (m *MockDriver) HashDovecotPassword(plain string) (string, error) {
 	return "{SHA512-CRYPT}$6$demo$" + plain, nil
 }
-func (m *MockDriver) SyncMailConfig(accounts []store.MailAccount, aliases []store.MailAlias) error { return nil }
+func (m *MockDriver) SyncMailConfig(accounts []store.MailAccount, aliases []store.MailAlias) error {
+	return nil
+}
 func (m *MockDriver) GetDomainDKIM(domain string) (string, error) {
 	return "v=DKIM1; h=sha256; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA_DEMO_KEY", nil
 }

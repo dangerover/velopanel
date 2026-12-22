@@ -35,6 +35,7 @@ import { useI18n, LangSwitch } from '../i18n'
 import { ThemeSwitch } from '../theme'
 import type { AuthMe, Site } from '../types'
 import { FileManager } from './FileManager'
+import { AccountSecurity, Plans } from './HostingSuite'
 import { DatabasesView } from './DatabasesView'
 import { FTPView } from './FTPView'
 import { CronJobsView } from './CronJobsView'
@@ -71,8 +72,11 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
     backups: false,
   }
 
+  const allowNode=perms.node ?? perms.php
+  const allowMail=perms.mail ?? true
   const [site, setSite] = useState<Site | null>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
+  const [engine, setEngine] = useState<'mariadb' | 'postgresql'>('mariadb')
   const [toolSearch, setToolSearch] = useState('')
 
   const defaultTab = 'tools'
@@ -156,10 +160,10 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
   const navItems = [
     { id: 'tools', label: tx('VeloHost Araçları', 'VeloHost Tools'), icon: LayoutGrid },
     ...(perms.php ? [{ id: 'overview', label: tx('Genel & PHP', 'Overview & PHP'), icon: Code2 }] : []),
-    ...(perms.php ? [{ id: 'nodejs', label: 'Node.js App', icon: Cpu }] : []),
+    ...(allowNode ? [{ id: 'nodejs', label: 'Node.js App', icon: Cpu }] : []),
     ...(perms.ssl ? [{ id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck }] : []),
     ...(perms.dns ? [{ id: 'dns', label: tx('DNS Kayıtları', 'DNS Records'), icon: Globe2 }] : []),
-    { id: 'mail', label: tx('E-posta Hesapları', 'Email Accounts'), icon: Mail },
+    ...(allowMail ? [{ id: 'mail', label: tx('E-posta Hesapları', 'Email Accounts'), icon: Mail }] : []),
     ...(perms.backups ? [{ id: 'backups', label: tx('Yedeklemeler', 'Backups'), icon: Archive }] : []),
     ...(perms.files ? [{ id: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), icon: FolderOpen }] : []),
     ...(perms.databases ? [{ id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database }] : []),
@@ -200,8 +204,8 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
       items: [
         ...(perms.databases
           ? [
-              { id: 'mysql', label: tx('MySQL / MariaDB', 'MySQL / MariaDB'), desc: tx('Veritabanı, kullanıcı, SQL dışa aktarma', 'Databases, users, SQL export'), icon: Database, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('databases') },
-              { id: 'postgres', label: 'PostgreSQL', desc: tx('PostgreSQL DB & rol yönetimi', 'PostgreSQL DB & role management'), icon: Database, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('databases') },
+              { id: 'mysql', label: tx('MySQL / MariaDB', 'MySQL / MariaDB'), desc: tx('Veritabanı, kullanıcı, SQL dışa aktarma', 'Databases, users, SQL export'), icon: Database, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => { setEngine('mariadb'); setTab('databases') } },
+              { id: 'postgres', label: 'PostgreSQL', desc: tx('PostgreSQL DB & rol yönetimi', 'PostgreSQL DB & role management'), icon: Database, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => { setEngine('postgresql'); setTab('databases') } },
               { id: 'pma', label: 'phpMyAdmin', desc: tx('Web tabanlı SQL arayüzü (:8081)', 'Web SQL administration (:8081)'), icon: ExternalLink, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => window.open(pmaUrl, '_blank', 'noreferrer') },
             ]
           : []),
@@ -226,7 +230,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
     },
     {
       title: tx('E-posta', 'Email'),
-      items: [
+      items: !allowMail ? [] : [
         { id: 'mail', label: tx('E-posta Hesapları', 'Email Accounts'), desc: tx(`@${site.domain} posta kutuları, IMAP/SMTP`, `@${site.domain} mailboxes, IMAP/SMTP`), icon: Mail, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('mail') },
         { id: 'mail_alias', label: tx('Yönlendirmeler & DKIM', 'Forwarders & DKIM'), desc: tx('E-posta yönlendirme, MX/SPF/DKIM/DMARC', 'Aliases, MX/SPF/DKIM/DMARC DNS'), icon: ShieldCheck, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('mail') },
       ],
@@ -234,11 +238,11 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
     {
       title: tx('Yazılım & Performans', 'Software & Performance'),
       items: [
+        ...(allowNode?[{ id: 'nodejs', label: tx('Node.js Uygulaması', 'Node.js App Manager'), desc: tx('Reverse Proxy, systemd, npm & loglar', 'Reverse Proxy, systemd, npm & logs'), icon: Cpu, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('nodejs') }]:[]),
         ...(perms.php
           ? [
               { id: 'php', label: tx('Multi-PHP Sürüm Seçici', 'Multi-PHP Selector'), desc: tx('PHP 7.4 – 8.6 anlık geçiş & LSCache', 'Instant PHP 7.4 – 8.6 & LSCache'), icon: Code2, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => setTab('overview') },
-              { id: 'nodejs', label: tx('Node.js Uygulaması', 'Node.js App Manager'), desc: tx('Reverse Proxy, systemd, npm & loglar', 'Reverse Proxy, systemd, npm & logs'), icon: Cpu, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('nodejs') },
-              { id: 'wp', label: tx('1-Tık WordPress', '1-Click WordPress'), desc: tx('Son sürüm WordPress hızlı kurulum', 'Latest WordPress instant installer'), icon: Download, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('overview') },
+              { id: 'wp', label: tx('1-Tık WordPress', '1-Click WordPress'), desc: tx('Son sürüm WordPress hızlı kurulum', 'Latest WordPress instant installer'), icon: Download, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => {setTab('overview'); requestAnimationFrame(()=>document.getElementById('install-wordpress')?.focus())} },
             ]
           : []),
       ],
@@ -254,13 +258,14 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
           : []),
         ...(isAdminMode
           ? [{ id: 'users', label: tx('Hosting Hesapları', 'Hosting Accounts'), desc: tx('Bu siteye erişen panel kullanıcıları', 'Panel accounts assigned to this site'), icon: Users, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('users') }]
-          : [{ id: 'password', label: tx('Şifre & Güvenlik', 'Password & Security'), desc: tx('Panel ve FTP şifresini değiştir', 'Change panel & FTP password'), icon: KeyRound, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('password') }]),
+          : [{ id: 'password', label: tx('Şifre & Güvenlik', 'Password & Security'), desc: tx('Panel parolası ve 2FA', 'Panel password and MFA'), icon: KeyRound, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('password') }]),
       ],
     },
   ]
     .map((g) => ({
       ...g,
       items: g.items.filter((it) => {
+        if (it.id==='wp'&&!perms.files) return false
         if (!toolSearch.trim()) return true
         const q = toolSearch.toLowerCase()
         return it.label.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q) || g.title.toLowerCase().includes(q)
@@ -514,6 +519,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
           {tab === 'tools' && (
             <div className="grid grid-cols-1 xl:grid-cols-4 gap-6">
               <div className="xl:col-span-3 space-y-5">
+                {!isAdminMode&&<Plans customer/>}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h1 className="text-xl font-bold text-white flex items-center gap-2">
@@ -625,7 +631,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
               </div>
             </div>
           )}
-          {tab === 'nodejs' && perms.php && (
+          {tab === 'nodejs' && allowNode && (
             <NodeAppView
               site={site}
               onSiteUpdated={(updated) => {
@@ -742,7 +748,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
                   {perms.files ? (
                     <button
                       type="button"
-                      disabled={installingWP}
+                      id="install-wordpress" disabled={installingWP}
                       onClick={async () => {
                         if (!window.confirm(tx('WordPress son sürümü kurulsun mu?', 'Install latest WordPress?'))) return
                         setInstallingWP(true)
@@ -874,10 +880,10 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
           )}
 
           {tab === 'databases' && perms.databases && (
-            <DatabasesView fixedSiteId={site.id} isAdmin={isAdminMode} notify={notify} />
+            <DatabasesView initialEngine={engine} fixedSiteId={site.id} isAdmin={isAdminMode} notify={notify} />
           )}
 
-          {tab === 'mail' && (
+          {tab === 'mail' && allowMail && (
             <MailView isAdmin={isAdminMode} fixedDomain={site.domain} notify={notify} />
           )}
 
@@ -987,6 +993,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
             <BackupsView isAdmin={false} siteId={site.id} siteDomain={site.domain} notify={notify} />
           )}
 
+          {tab === 'password' && <AccountSecurity/>}
           {tab === 'password' && (
             <form
               onSubmit={changePassword}
