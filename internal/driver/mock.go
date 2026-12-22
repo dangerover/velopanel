@@ -541,6 +541,10 @@ func (m *MockDriver) ShutdownSystem() error {
 	return nil
 }
 
+func (m *MockDriver) VerifySystemRootPassword(password string) bool {
+	return false
+}
+
 func (m *MockDriver) ChangeSystemRootPassword(newPassword string) error {
 	if len(newPassword) < 8 {
 		return errors.New("yeni root sifresi en az 8 karakter olmalidir")

@@ -300,6 +300,7 @@ type Driver interface {
 	ApplyUpdate(target string) error
 	RebootSystem() error
 	ShutdownSystem() error
+	VerifySystemRootPassword(password string) bool
 	ChangeSystemRootPassword(newPassword string) error
 
 	// AutoSSL System Integration

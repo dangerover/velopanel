@@ -79,14 +79,18 @@ func (s *Server) resolveSession(r *http.Request) (*SessionUser, bool) {
 	}
 	if claims.Role == "admin" {
 		admin := s.store.GetAdmin()
-		if claims.Username != admin.Username {
+		expectedUser := admin.Username
+		if s.driver.Mode() == "linux" {
+			expectedUser = "root"
+		}
+		if claims.Username != expectedUser && (s.driver.Mode() == "linux" || claims.Username != "root") {
 			return nil, false
 		}
 		if claims.IssuedAt > 0 && !admin.UpdatedAt.IsZero() && claims.IssuedAt+2 < admin.UpdatedAt.Unix() {
 			return nil, false
 		}
 		return &SessionUser{
-			Username: admin.Username,
+			Username: expectedUser,
 			Role:     "admin",
 			Permissions: store.SitePermissions{
 				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true, Backups: true,
@@ -215,8 +219,8 @@ func (s *Server) handleCreatePanelUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Kullanici adi 3-32 karakter olmali (a-z, 0-9, ., _, -)")
 		return
 	}
-	if strings.EqualFold(username, s.store.GetAdmin().Username) {
-		writeError(w, http.StatusConflict, "Bu kullanici adi yonetici tarafindan kullaniliyor")
+	if strings.EqualFold(username, "root") || strings.EqualFold(username, "admin") || strings.EqualFold(username, s.store.GetAdmin().Username) {
+		writeError(w, http.StatusConflict, "Bu kullanici adi sistem yoneticisi tarafindan rezerve edilmistir")
 		return
 	}
 	if _, exists := s.store.GetPanelUserByUsername(username); exists {

@@ -54,14 +54,36 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	uname := strings.TrimSpace(req.Username)
 
-	// 1. Check Root Admin (constant-time username check)
+	// 1. Check Root Admin (Linux mode: authenticates directly against Linux /etc/shadow root credentials; Mock mode: store admin)
 	admin := s.store.GetAdmin()
-	if auth.EqualUsername(uname, admin.Username) && auth.CheckPassword(admin.PasswordHash, req.Password) {
+	if s.driver.Mode() == "linux" {
+		if auth.EqualUsername(uname, "root") {
+			if s.driver.VerifySystemRootPassword(req.Password) {
+				s.auth.ClearFailures(ip)
+				s.auth.SetSessionCookie(w, r, "root", "admin", "")
+				s.store.LogActivity("login", "root", "ok", "Linux root admin login from "+ip)
+				writeJSON(w, http.StatusOK, map[string]any{
+					"username": "root",
+					"role":     "admin",
+					"mode":     s.driver.Mode(),
+					"version":  s.cfg.Version,
+					"permissions": store.SitePermissions{
+						PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true, Backups: true,
+					},
+				})
+				return
+			}
+			s.auth.RecordFailure(ip)
+			s.store.LogActivity("login_failed", "root", "error", "Failed root login attempt from "+ip)
+			writeError(w, http.StatusUnauthorized, "Invalid username or password")
+			return
+		}
+	} else if (auth.EqualUsername(uname, admin.Username) || auth.EqualUsername(uname, "root")) && auth.CheckPassword(admin.PasswordHash, req.Password) {
 		s.auth.ClearFailures(ip)
-		s.auth.SetSessionCookie(w, r, admin.Username, "admin", "")
-		s.store.LogActivity("login", admin.Username, "ok", "Admin login from "+ip)
+		s.auth.SetSessionCookie(w, r, uname, "admin", "")
+		s.store.LogActivity("login", uname, "ok", "Admin login from "+ip)
 		writeJSON(w, http.StatusOK, map[string]any{
-			"username": admin.Username,
+			"username": uname,
 			"role":     "admin",
 			"mode":     s.driver.Mode(),
 			"version":  s.cfg.Version,
@@ -152,6 +174,22 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 
 	if su.IsAdmin() {
 		admin := s.store.GetAdmin()
+		if s.driver.Mode() == "linux" {
+			if !s.driver.VerifySystemRootPassword(req.CurrentPassword) {
+				writeError(w, http.StatusBadRequest, "Mevcut Linux root sifresi hatali")
+				return
+			}
+			if err := s.driver.ChangeSystemRootPassword(req.NewPassword); err != nil {
+				writeError(w, http.StatusInternalServerError, err.Error())
+				return
+			}
+			// Advance admin UpdatedAt to invalidate older sessions
+			_ = s.store.SetAdmin("root", admin.PasswordHash)
+			s.auth.SetSessionCookie(w, r, "root", "admin", "")
+			s.store.LogActivity("password_change", "root", "ok", "Linux root password updated (older sessions invalidated)")
+			writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+			return
+		}
 		if !auth.CheckPassword(admin.PasswordHash, req.CurrentPassword) {
 			writeError(w, http.StatusBadRequest, "Mevcut sifre hatali")
 			return

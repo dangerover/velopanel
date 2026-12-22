@@ -88,7 +88,7 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 				writeError(w, http.StatusBadRequest, "Panel username must be 3-32 characters (a-z, 0-9, ., _, -)")
 				return
 			}
-			if strings.EqualFold(u, s.store.GetAdmin().Username) {
+			if strings.EqualFold(u, "root") || strings.EqualFold(u, "admin") || strings.EqualFold(u, s.store.GetAdmin().Username) {
 				writeError(w, http.StatusConflict, "Panel username conflicts with admin account")
 				return
 			}
@@ -258,7 +258,7 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 				puName = "site_" + puName
 			}
 		}
-		if _, exists := s.store.GetPanelUserByUsername(puName); !exists && !strings.EqualFold(puName, s.store.GetAdmin().Username) {
+		if _, exists := s.store.GetPanelUserByUsername(puName); !exists && !strings.EqualFold(puName, "root") && !strings.EqualFold(puName, "admin") && !strings.EqualFold(puName, s.store.GetAdmin().Username) {
 			puPass := strings.TrimSpace(req.PanelPassword)
 			if puPass == "" {
 				puPass = auth.GenerateRandomPassword(14)

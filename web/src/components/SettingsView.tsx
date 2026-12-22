@@ -567,70 +567,74 @@ export function SettingsView({ username, mode, version, notify }: Props) {
         <LangSwitch />
       </div>
 
-      {/* Passwords Grid: Panel Admin + Linux Server Root */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Panel Admin Password */}
-        <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-4">
-          <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-emerald-400" /> {tx('Panel Yönetici Şifresi Değiştir', 'Change Panel Admin Password')} ({username})
-            </h3>
-            <p className="text-xs text-slate-400 mt-1">
-              {tx('Yalnızca VeloPanel web giriş şifresini günceller.', 'Updates the VeloPanel web login password only.')}
-            </p>
+      {/* Passwords Section: Unified Linux root password on Linux mode; separate cards in Mock mode */}
+      <div className={mode === 'linux' ? 'max-w-xl' : 'grid grid-cols-1 lg:grid-cols-2 gap-6'}>
+        {mode !== 'linux' && (
+          <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-4">
+            <div>
+              <h3 className="text-sm font-bold text-white flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-emerald-400" /> {tx('Panel Yönetici Şifresi Değiştir', 'Change Panel Admin Password')} ({username})
+              </h3>
+              <p className="text-xs text-slate-400 mt-1">
+                {tx('Demo modunda yönetici giriş şifresini günceller.', 'Updates the demo admin login password.')}
+              </p>
+            </div>
+            <form onSubmit={submitPassword} className="space-y-4">
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Mevcut Panel Şifresi', 'Current Panel Password')}</label>
+                <input
+                  type="password"
+                  required
+                  value={curPass}
+                  onChange={(e) => setCurPass(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Yeni Şifre (en az 8 karakter)', 'New Password (min 8 chars)')}</label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={newPass}
+                  onChange={(e) => setNewPass(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Yeni Şifre (Tekrar)', 'Confirm New Password')}</label>
+                <input
+                  type="password"
+                  required
+                  minLength={8}
+                  value={confirmPass}
+                  onChange={(e) => setConfirmPass(e.target.value)}
+                  className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={saving}
+                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition"
+              >
+                <Save className="w-4 h-4" /> {saving ? tx('Güncelleniyor...', 'Updating...') : tx('Panel Şifresini Güncelle', 'Update Panel Password')}
+              </button>
+            </form>
           </div>
-          <form onSubmit={submitPassword} className="space-y-4">
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Mevcut Panel Şifresi', 'Current Panel Password')}</label>
-              <input
-                type="password"
-                required
-                value={curPass}
-                onChange={(e) => setCurPass(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Yeni Şifre (en az 8 karakter)', 'New Password (min 8 chars)')}</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={newPass}
-                onChange={(e) => setNewPass(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-400 mb-1.5">{tx('Yeni Şifre (Tekrar)', 'Confirm New Password')}</label>
-              <input
-                type="password"
-                required
-                minLength={8}
-                value={confirmPass}
-                onChange={(e) => setConfirmPass(e.target.value)}
-                className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
-              />
-            </div>
-            <button
-              type="submit"
-              disabled={saving}
-              className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition"
-            >
-              <Save className="w-4 h-4" /> {saving ? tx('Güncelleniyor...', 'Updating...') : tx('Panel Şifresini Güncelle', 'Update Panel Password')}
-            </button>
-          </form>
-        </div>
+        )}
 
-        {/* Linux OS Root (SSH) Password */}
+        {/* Linux OS Root (SSH & Admin Panel) Password */}
         <div className="bg-[#0f1623] border border-amber-500/30 rounded-2xl p-6 space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Terminal className="w-4 h-4 text-amber-400" /> {tx('Sunucu Linux "root" Şifresi Değiştir', 'Change Linux Server "root" Password')}
+                <Terminal className="w-4 h-4 text-amber-400" /> {tx('Sunucu "root" Şifresi Değiştir (SSH & Panel)', 'Change Server "root" Password (SSH & Panel)')}
               </h3>
               <p className="text-xs text-slate-400 mt-1">
-                {tx('Sunucunun gerçek Linux / SSH root kullanıcı şifresini (chpasswd) değiştirir.', 'Changes the actual Linux OS / SSH root user password on this server.')}
+                {tx(
+                  'Yönetici panel girişi doğrudan Linux root hesabıyla senkronizedir. Bu şifreyi değiştirdiğinizde hem SSH hem de VeloPanel root giriş şifresi güncellenir.',
+                  'Admin panel login authenticates directly against Linux root. Updating this changes both SSH and VeloPanel root passwords.',
+                )}
               </p>
             </div>
             <button
@@ -644,14 +648,14 @@ export function SettingsView({ username, mode, version, notify }: Props) {
           <form onSubmit={submitRootPassword} className="space-y-4">
             <div>
               <label className="block text-xs font-medium text-slate-400 mb-1.5">
-                {tx('Doğrulama: Mevcut VeloPanel Şifreniz', 'Verify: Current VeloPanel Password')}
+                {tx('Mevcut Linux root Şifresi', 'Current Linux root Password')}
               </label>
               <input
                 type="password"
                 required
                 value={rootPanelPass}
                 onChange={(e) => setRootPanelPass(e.target.value)}
-                placeholder={tx('Güvenlik doğrulaması için panel şifreniz', 'Your panel admin password for confirmation')}
+                placeholder={tx('Doğrulama için mevcut root şifreniz', 'Current root password for confirmation')}
                 className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
               />
             </div>

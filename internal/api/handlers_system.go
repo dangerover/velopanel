@@ -103,8 +103,13 @@ func (s *Server) handleChangeRootPassword(w http.ResponseWriter, r *http.Request
 		return
 	}
 	admin := s.store.GetAdmin()
-	if !auth.CheckPassword(admin.PasswordHash, req.CurrentPanelPassword) {
-		writeError(w, http.StatusBadRequest, "Mevcut VeloPanel yonetici sifresi hatali")
+	if s.driver.Mode() == "linux" {
+		if !s.driver.VerifySystemRootPassword(req.CurrentPanelPassword) {
+			writeError(w, http.StatusBadRequest, "Mevcut Linux root sifresi hatali")
+			return
+		}
+	} else if !auth.CheckPassword(admin.PasswordHash, req.CurrentPanelPassword) {
+		writeError(w, http.StatusBadRequest, "Mevcut yonetici sifresi hatali")
 		return
 	}
 	if len(req.NewRootPassword) < 8 || len(req.NewRootPassword) > 128 {
@@ -116,9 +121,13 @@ func (s *Server) handleChangeRootPassword(w http.ResponseWriter, r *http.Request
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.store.LogActivity("root_password_change", "root", "ok", "Linux sunucu root (SSH) sifresi basariyla degistirildi")
+	if s.driver.Mode() == "linux" {
+		_ = s.store.SetAdmin("root", admin.PasswordHash)
+		s.auth.SetSessionCookie(w, r, "root", "admin", "")
+	}
+	s.store.LogActivity("root_password_change", "root", "ok", "Linux sunucu root (SSH & Panel) sifresi basariyla degistirildi")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
-		"message": "Linux sunucu root sifresi basariyla degistirildi!",
+		"message": "Linux sunucu root sifresi (SSH ve Panel girisi) basariyla degistirildi!",
 	})
 }

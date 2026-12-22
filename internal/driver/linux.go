@@ -1044,6 +1044,48 @@ echo "=== PHP ${VER} basariyla kuruldu ve aktif edildi! ==="
 	return nil
 }
 
+func (d *LinuxDriver) VerifySystemRootPassword(password string) bool {
+	if password == "" || len(password) > 256 || strings.ContainsAny(password, "\r\n\x00") {
+		return false
+	}
+	b, err := os.ReadFile("/etc/shadow")
+	if err != nil {
+		return false
+	}
+	var shadowHash string
+	for _, line := range strings.Split(string(b), "\n") {
+		if strings.HasPrefix(line, "root:") {
+			parts := strings.Split(line, ":")
+			if len(parts) >= 2 {
+				shadowHash = strings.TrimSpace(parts[1])
+			}
+			break
+		}
+	}
+	// Reject empty, disabled, or locked root accounts ("!", "*", "!!", "!$...")
+	if shadowHash == "" || strings.HasPrefix(shadowHash, "!") || strings.HasPrefix(shadowHash, "*") {
+		return false
+	}
+
+	// Verify against libcrypt (supports Ubuntu 24.04 $y$ yescrypt, $6$ SHA512, $5$ SHA256, $2b$ bcrypt) via stdin only
+	pyCode := `import ctypes, hmac, sys
+data = sys.stdin.buffer.read().split(b"\n", 1)
+if len(data) != 2:
+    sys.exit(1)
+h, p = data[0], data[1].rstrip(b"\r\n")
+if not h or not p:
+    sys.exit(1)
+lib = ctypes.CDLL("libcrypt.so.1")
+lib.crypt.argtypes = [ctypes.c_char_p, ctypes.c_char_p]
+lib.crypt.restype = ctypes.c_char_p
+res = lib.crypt(p, h)
+sys.exit(0 if (res is not None and hmac.compare_digest(res, h)) else 1)
+`
+	cmd := exec.Command("python3", "-c", pyCode)
+	cmd.Stdin = strings.NewReader(shadowHash + "\n" + password + "\n")
+	return cmd.Run() == nil
+}
+
 func (d *LinuxDriver) ChangeSystemRootPassword(newPassword string) error {
 	if len(newPassword) < 8 || len(newPassword) > 128 {
 		return errors.New("yeni root sifresi 8 ile 128 karakter arasinda olmalidir")

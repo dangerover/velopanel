@@ -81,7 +81,7 @@ export function Login({ mode, version, onLogin }: Props) {
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-slate-100 focus:outline-none focus:border-emerald-500 transition"
-                placeholder="admin"
+                placeholder={mode === 'linux' ? tx('root veya site kullanıcı adı', 'root or site username') : 'admin'}
               />
             </div>
           </div>
@@ -111,6 +111,15 @@ export function Login({ mode, version, onLogin }: Props) {
             {loading ? tx('Giriş yapılıyor...', 'Signing in...') : tx('Panele Giriş Yap', 'Sign In to Panel')}
             {!loading && <ArrowRight className="w-4 h-4" />}
           </button>
+
+          {mode === 'linux' && (
+            <p className="text-[11px] text-center text-slate-400">
+              {tx(
+                'Sistem yöneticisi: Linux "root" kullanıcı adı ve şifresi ile • Site kullanıcıları: kendi panel hesaplarıyla giriş yapar.',
+                'Admin: sign in with Linux "root" credentials • Site users: sign in with their own panel accounts.',
+              )}
+            </p>
+          )}
 
           <div className="pt-3 border-t border-[#1e2b45] flex items-center justify-between text-xs text-slate-500">
             <span className="inline-flex items-center gap-1.5">
