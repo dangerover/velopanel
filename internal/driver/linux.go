@@ -40,9 +40,16 @@ type LinuxDriver struct {
 	updRunning        bool
 	updTarget         string
 	updLog            strings.Builder
-	phpInstallRunning bool
-	phpInstallVersion string
-	phpInstallLog     strings.Builder
+	phpInstallRunning   bool
+	phpInstallVersion   string
+	phpInstallLog       strings.Builder
+	cacheInstallRunning bool
+	cacheInstallService string
+	cacheInstallLog     strings.Builder
+	pgInstallRunning    bool
+	pgInstallLog        strings.Builder
+	mailInstallRunning  bool
+	mailInstallLog      strings.Builder
 	monMu            sync.RWMutex
 	monStarted       bool
 	monHistory       []TrafficPoint
@@ -277,6 +284,24 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 		services = append(services, struct{ unit, label string }{"lsws", "LiteSpeed Enterprise"})
 	}
 	services = append(services, struct{ unit, label string }{"mariadb", "MariaDB Server"})
+	if d.isPostgresInstalled() {
+		services = append(services, struct{ unit, label string }{"postgresql", "PostgreSQL Server"})
+	}
+	if d.isRedisInstalled() {
+		services = append(services, struct{ unit, label string }{"redis-server", "Redis Cache"})
+	}
+	if d.isMemcachedInstalled() {
+		services = append(services, struct{ unit, label string }{"memcached", "Memcached"})
+	}
+	if d.isPostfixInstalled() {
+		services = append(services, struct{ unit, label string }{"postfix", "Postfix SMTP"})
+	}
+	if d.isDovecotInstalled() {
+		services = append(services, struct{ unit, label string }{"dovecot", "Dovecot IMAP/POP3"})
+	}
+	if d.isOpenDKIMInstalled() {
+		services = append(services, struct{ unit, label string }{"opendkim", "OpenDKIM"})
+	}
 	if d.isPureFTPdInstalled() {
 		services = append(services, struct{ unit, label string }{"pure-ftpd", "Pure-FTPd FTP Server"})
 	}
@@ -331,7 +356,7 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 }
 
 func (d *LinuxDriver) isAllowedService(name string) bool {
-	if name == "nginx" || name == "mariadb" || name == "lsws" || name == "openlitespeed" || name == "pure-ftpd" || name == "named" || name == "bind9" || name == "fail2ban" {
+	if name == "nginx" || name == "mariadb" || name == "postgresql" || name == "redis-server" || name == "memcached" || name == "postfix" || name == "dovecot" || name == "opendkim" || name == "lsws" || name == "openlitespeed" || name == "pure-ftpd" || name == "named" || name == "bind9" || name == "fail2ban" {
 		return true
 	}
 	for _, v := range supportedPHPVersions {

@@ -23,7 +23,7 @@ if ! command -v node >/dev/null 2>&1; then
   curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
 fi
 apt-get update -y
-apt-get install -y nginx mariadb-server certbot python3-certbot-nginx nodejs pure-ftpd
+apt-get install -y nginx mariadb-server certbot python3-certbot-nginx nodejs pure-ftpd fail2ban redis-server memcached
 
 echo "=== [2/7] Multi-PHP (7.4, 8.1, 8.2, 8.3, 8.4, 8.5, 8.6) kuruluyor ==="
 for v in 7.4 8.1 8.2 8.3 8.4 8.5 8.6; do

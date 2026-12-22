@@ -17,6 +17,7 @@ import {
 import { api } from '../api'
 import { useI18n } from '../i18n'
 import type { DatabaseRecord, Site } from '../types'
+import { PostgresView } from './PostgresView'
 
 interface Props {
   fixedSiteId?: string
@@ -26,6 +27,7 @@ interface Props {
 
 export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
   const { tx } = useI18n()
+  const [engineTab, setEngineTab] = useState<'mariadb' | 'postgresql'>('mariadb')
   const [dbs, setDbs] = useState<DatabaseRecord[]>([])
   const [sites, setSites] = useState<Site[]>([])
   const [pma, setPma] = useState<{ installed: boolean; port: number } | null>(null)
@@ -160,6 +162,35 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
 
   return (
     <div className="space-y-5">
+      {isAdmin && !fixedSiteId && (
+        <div className="flex items-center gap-2 border-b border-[#1a253b] pb-3">
+          <button
+            onClick={() => setEngineTab('mariadb')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+              engineTab === 'mariadb'
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
+            }`}
+          >
+            <Database className="w-3.5 h-3.5" /> MySQL / MariaDB
+          </button>
+          <button
+            onClick={() => setEngineTab('postgresql')}
+            className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+              engineTab === 'postgresql'
+                ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-300'
+                : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
+            }`}
+          >
+            <Database className="w-3.5 h-3.5" /> PostgreSQL
+          </button>
+        </div>
+      )}
+
+      {engineTab === 'postgresql' && isAdmin && !fixedSiteId ? (
+        <PostgresView sites={sites} notify={notify} />
+      ) : (
+        <>
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className={`${fixedSiteId ? 'text-base' : 'text-xl'} font-bold text-white flex items-center gap-2`}>
@@ -409,6 +440,8 @@ export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
             </form>
           </div>
         </div>
+      )}
+        </>
       )}
     </div>
   )

@@ -545,3 +545,109 @@ export interface HostnameStatus {
   panel_http_url?: string
   updated_at?: string
 }
+
+
+export interface RedisStatus {
+  installed: boolean
+  active: boolean
+  version: string
+  host: string
+  port: number
+  max_memory_mb: number
+  used_memory_mb: number
+  connected_clients: number
+  total_keys: number
+  hit_rate_percent: number
+  uptime_seconds: number
+  password_set: boolean
+  php_extensions?: string[]
+}
+
+export interface MemcachedStatus {
+  installed: boolean
+  active: boolean
+  version: string
+  host: string
+  port: number
+  max_memory_mb: number
+  used_memory_mb: number
+  curr_items: number
+  connections: number
+  hit_rate_percent: number
+  uptime_seconds: number
+  php_extensions?: string[]
+}
+
+export interface CacheStatus {
+  redis: RedisStatus
+  memcached: MemcachedStatus
+  install_running: boolean
+  install_service?: string
+  install_log?: string
+}
+
+export interface PostgresStatus {
+  installed: boolean
+  active: boolean
+  version: string
+  host: string
+  port: number
+  php_extensions?: string[]
+  install_running: boolean
+  install_log?: string
+}
+
+export interface PostgresDBRecord {
+  id: string
+  name: string
+  username: string
+  site_id?: string
+  site_domain?: string
+  size_mb: number
+  created_at: string
+}
+
+export interface MailStatus {
+  installed: boolean
+  postfix_installed: boolean
+  postfix_active: boolean
+  postfix_version: string
+  dovecot_installed: boolean
+  dovecot_active: boolean
+  dovecot_version: string
+  opendkim_installed: boolean
+  opendkim_active: boolean
+  fail2ban_mail_jails: boolean
+  mail_hostname: string
+  server_ip: string
+  queue_count: number
+  tls_enabled: boolean
+  install_running: boolean
+  install_log?: string
+}
+
+export interface MailAccount {
+  id: string
+  email: string
+  domain: string
+  local_part: string
+  quota_mb: number
+  active: boolean
+  created_at: string
+}
+
+export interface MailAlias {
+  id: string
+  source: string
+  domain: string
+  destination: string
+  created_at: string
+}
+
+export interface MailDNSRecord {
+  type: string
+  name: string
+  value: string
+  priority?: number
+  ttl: number
+}

@@ -30,6 +30,13 @@ import type {
   NodeAppStatus,
   SitePermissions,
   UpdatesReport,
+  CacheStatus,
+  PostgresStatus,
+  PostgresDBRecord,
+  MailStatus,
+  MailAccount,
+  MailAlias,
+  MailDNSRecord,
 } from './types'
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
@@ -504,4 +511,85 @@ export const api = {
       { method: 'POST' },
     ),
   removeHostnameSSL: () => req<{ hostname: HostnameStatus }>('/api/system/hostname/ssl', { method: 'DELETE' }),
+
+  // Cache Services (Redis & Memcached)
+  cacheStatus: () => req<{ cache: CacheStatus }>('/api/cache/status'),
+  installCache: (service: 'redis' | 'memcached') =>
+    req<{ ok: boolean; message: string }>('/api/cache/install', {
+      method: 'POST',
+      body: JSON.stringify({ service }),
+    }),
+  controlCache: (service: 'redis' | 'memcached', action: 'start' | 'stop' | 'restart' | 'flush') =>
+    req<{ ok: boolean }>('/api/cache/control', {
+      method: 'POST',
+      body: JSON.stringify({ service, action }),
+    }),
+  updateCacheConfig: (payload: { service: 'redis' | 'memcached'; max_memory_mb: number; password?: string }) =>
+    req<{ ok: boolean }>('/api/cache/config', {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+
+  // PostgreSQL Server & Databases
+  postgresStatus: () => req<{ postgres: PostgresStatus }>('/api/postgres/status'),
+  installPostgres: () => req<{ ok: boolean; message: string }>('/api/postgres/install', { method: 'POST' }),
+  controlPostgres: (action: 'start' | 'stop' | 'restart') =>
+    req<{ ok: boolean }>('/api/postgres/control', {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  listPostgresDBs: () => req<{ databases: PostgresDBRecord[] }>('/api/postgres/databases'),
+  createPostgresDB: (payload: { name: string; username?: string; password?: string; site_id?: string }) =>
+    req<{ database: PostgresDBRecord; password: string; host: string; port: number }>('/api/postgres/databases', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  changePostgresPassword: (id: string, password?: string) =>
+    req<{ ok: boolean; name: string; username: string; password: string; host: string; port: number }>(
+      `/api/postgres/databases/${encodeURIComponent(id)}/password`,
+      { method: 'PUT', body: JSON.stringify({ password }) },
+    ),
+  deletePostgresDB: (id: string) =>
+    req(`/api/postgres/databases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+
+  // Email Server (Postfix + Dovecot + OpenDKIM)
+  mailStatus: () => req<{ mail: MailStatus }>('/api/mail/status'),
+  installMail: (hostname?: string) =>
+    req<{ ok: boolean; message: string }>('/api/mail/install', {
+      method: 'POST',
+      body: JSON.stringify({ hostname: hostname || '' }),
+    }),
+  controlMail: (action: 'start' | 'stop' | 'restart' | 'flush_queue') =>
+    req<{ ok: boolean }>('/api/mail/control', {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  listMailAccounts: () => req<{ accounts: MailAccount[]; aliases: MailAlias[] }>('/api/mail/accounts'),
+  createMailAccount: (payload: { local_part: string; domain: string; password: string; quota_mb?: number }) =>
+    req<{ account: MailAccount }>('/api/mail/accounts', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  updateMailAccount: (id: string, payload: { password?: string; active?: boolean }) =>
+    req<{ ok: boolean }>(`/api/mail/accounts/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    }),
+  deleteMailAccount: (id: string) =>
+    req(`/api/mail/accounts/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  createMailAlias: (source: string, destination: string) =>
+    req<{ alias: MailAlias }>('/api/mail/aliases', {
+      method: 'POST',
+      body: JSON.stringify({ source, destination }),
+    }),
+  deleteMailAlias: (id: string) =>
+    req(`/api/mail/aliases/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  mailDomainDNS: (domain: string) =>
+    req<{ domain: string; server_ip: string; has_bind_zone: boolean; records: MailDNSRecord[] }>(
+      `/api/mail/dns/${encodeURIComponent(domain)}`,
+    ),
+  applyMailDomainDNS: (domain: string) =>
+    req<{ ok: boolean; records_applied: number }>(`/api/mail/dns/${encodeURIComponent(domain)}/apply`, {
+      method: 'POST',
+    }),
 }

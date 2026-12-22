@@ -895,3 +895,100 @@ func (m *MockDriver) GetNodeLogs(site *store.Site, lines int) (string, error) {
 		time.Now().Add(-2*time.Minute).Format(time.RFC3339), NodeServiceName(site.Domain), port,
 		time.Now().Add(-15*time.Second).Format(time.RFC3339), NodeServiceName(site.Domain)), nil
 }
+
+// --- Mock Cache (Redis & Memcached) ---
+func (m *MockDriver) GetCacheStatus() (*CacheStatus, error) {
+	return &CacheStatus{
+		Redis: RedisStatus{
+			Installed:        true,
+			Active:           true,
+			Version:          "7.0.15",
+			Host:             "127.0.0.1",
+			Port:             6379,
+			MaxMemoryMB:      256,
+			UsedMemoryMB:     12.4,
+			ConnectedClients: 4,
+			TotalKeys:        128,
+			HitRatePercent:   96.4,
+			UptimeSeconds:    86400,
+			PHPExtensions:    []string{"PHP 8.3", "PHP 8.4", "PHP 8.5", "PHP 8.6"},
+		},
+		Memcached: MemcachedStatus{
+			Installed:      true,
+			Active:         true,
+			Version:        "1.6.24",
+			Host:           "127.0.0.1",
+			Port:           11211,
+			MaxMemoryMB:    256,
+			UsedMemoryMB:   8.2,
+			CurrItems:      64,
+			Connections:    3,
+			HitRatePercent: 92.1,
+			UptimeSeconds:  86400,
+			PHPExtensions:  []string{"PHP 8.3", "PHP 8.4", "PHP 8.5", "PHP 8.6"},
+		},
+	}, nil
+}
+
+func (m *MockDriver) InstallCacheService(service string) error { return nil }
+func (m *MockDriver) ControlCacheService(service, action string) error { return nil }
+func (m *MockDriver) UpdateCacheConfig(service string, maxMemoryMB int, password string) error { return nil }
+
+// --- Mock PostgreSQL ---
+func (m *MockDriver) GetPostgresStatus() (*PostgresStatus, error) {
+	return &PostgresStatus{
+		Installed:     true,
+		Active:        true,
+		Version:       "16.4",
+		Host:          "127.0.0.1",
+		Port:          5432,
+		PHPExtensions: []string{"PHP 8.3", "PHP 8.4", "PHP 8.5", "PHP 8.6"},
+	}, nil
+}
+
+func (m *MockDriver) InstallPostgres() error { return nil }
+func (m *MockDriver) ControlPostgres(action string) error { return nil }
+func (m *MockDriver) GetPostgresStats() (map[string]DatabaseInfo, error) {
+	return map[string]DatabaseInfo{}, nil
+}
+func (m *MockDriver) CreatePostgresDatabase(dbName, username, password string) error {
+	if err := ValidateDBIdent(dbName); err != nil {
+		return err
+	}
+	return ValidateDBIdent(username)
+}
+func (m *MockDriver) ChangePostgresPassword(username, password string) error { return ValidateDBIdent(username) }
+func (m *MockDriver) ExportPostgresSQL(dbName string) ([]byte, error) {
+	return []byte("-- VeloPanel Demo PostgreSQL Dump for " + dbName + "\n"), nil
+}
+func (m *MockDriver) DeletePostgresDatabase(dbName, username string) error { return nil }
+
+// --- Mock Email Server ---
+func (m *MockDriver) GetMailStatus() (*MailStatus, error) {
+	return &MailStatus{
+		Installed:         true,
+		PostfixInstalled:  true,
+		PostfixActive:     true,
+		PostfixVersion:    "3.8.6",
+		DovecotInstalled:  true,
+		DovecotActive:     true,
+		DovecotVersion:    "2.3.21",
+		OpenDKIMInstalled: true,
+		OpenDKIMActive:    true,
+		Fail2banMailJails: true,
+		MailHostname:      "mail.velodemo.io",
+		ServerIP:          "127.0.0.1",
+		QueueCount:        0,
+		TLSEnabled:        true,
+	}, nil
+}
+
+func (m *MockDriver) InstallMailServer(mailHostname string) error { return nil }
+func (m *MockDriver) ControlMailServer(action string) error { return nil }
+func (m *MockDriver) HashDovecotPassword(plain string) (string, error) {
+	return "{SHA512-CRYPT}$6$demo$" + plain, nil
+}
+func (m *MockDriver) SyncMailConfig(accounts []store.MailAccount, aliases []store.MailAlias) error { return nil }
+func (m *MockDriver) GetDomainDKIM(domain string) (string, error) {
+	return "v=DKIM1; h=sha256; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA_DEMO_KEY", nil
+}

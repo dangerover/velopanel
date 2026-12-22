@@ -356,6 +356,99 @@ type Driver interface {
 	ControlNodeApp(site *store.Site, action string) error
 	RunNodeCommand(site *store.Site, action string) (string, error)
 	GetNodeLogs(site *store.Site, lines int) (string, error)
+
+	// Cache Services (Redis & Memcached)
+	GetCacheStatus() (*CacheStatus, error)
+	InstallCacheService(service string) error
+	ControlCacheService(service, action string) error
+	UpdateCacheConfig(service string, maxMemoryMB int, password string) error
+
+	// PostgreSQL Database Server
+	GetPostgresStatus() (*PostgresStatus, error)
+	InstallPostgres() error
+	ControlPostgres(action string) error
+	GetPostgresStats() (map[string]DatabaseInfo, error)
+	CreatePostgresDatabase(dbName, username, password string) error
+	ChangePostgresPassword(username, password string) error
+	ExportPostgresSQL(dbName string) ([]byte, error)
+	DeletePostgresDatabase(dbName, username string) error
+
+	// Email Server (Postfix + Dovecot + OpenDKIM)
+	GetMailStatus() (*MailStatus, error)
+	InstallMailServer(mailHostname string) error
+	ControlMailServer(action string) error
+	HashDovecotPassword(plain string) (string, error)
+	SyncMailConfig(accounts []store.MailAccount, aliases []store.MailAlias) error
+	GetDomainDKIM(domain string) (string, error)
+}
+
+type RedisStatus struct {
+	Installed        bool     `json:"installed"`
+	Active           bool     `json:"active"`
+	Version          string   `json:"version"`
+	Host             string   `json:"host"`
+	Port             int      `json:"port"`
+	MaxMemoryMB      int      `json:"max_memory_mb"`
+	UsedMemoryMB     float64  `json:"used_memory_mb"`
+	ConnectedClients int      `json:"connected_clients"`
+	TotalKeys        int64    `json:"total_keys"`
+	HitRatePercent   float64  `json:"hit_rate_percent"`
+	UptimeSeconds    int64    `json:"uptime_seconds"`
+	PasswordSet      bool     `json:"password_set"`
+	PHPExtensions    []string `json:"php_extensions"`
+}
+
+type MemcachedStatus struct {
+	Installed      bool     `json:"installed"`
+	Active         bool     `json:"active"`
+	Version        string   `json:"version"`
+	Host           string   `json:"host"`
+	Port           int      `json:"port"`
+	MaxMemoryMB    int      `json:"max_memory_mb"`
+	UsedMemoryMB   float64  `json:"used_memory_mb"`
+	CurrItems      int64    `json:"curr_items"`
+	Connections    int      `json:"connections"`
+	HitRatePercent float64  `json:"hit_rate_percent"`
+	UptimeSeconds  int64    `json:"uptime_seconds"`
+	PHPExtensions  []string `json:"php_extensions"`
+}
+
+type CacheStatus struct {
+	Redis          RedisStatus     `json:"redis"`
+	Memcached      MemcachedStatus `json:"memcached"`
+	InstallRunning bool            `json:"install_running"`
+	InstallService string          `json:"install_service,omitempty"`
+	InstallLog     string          `json:"install_log,omitempty"`
+}
+
+type PostgresStatus struct {
+	Installed      bool     `json:"installed"`
+	Active         bool     `json:"active"`
+	Version        string   `json:"version"`
+	Host           string   `json:"host"`
+	Port           int      `json:"port"`
+	PHPExtensions  []string `json:"php_extensions"`
+	InstallRunning bool     `json:"install_running"`
+	InstallLog     string   `json:"install_log,omitempty"`
+}
+
+type MailStatus struct {
+	Installed         bool   `json:"installed"`
+	PostfixInstalled  bool   `json:"postfix_installed"`
+	PostfixActive     bool   `json:"postfix_active"`
+	PostfixVersion    string `json:"postfix_version"`
+	DovecotInstalled  bool   `json:"dovecot_installed"`
+	DovecotActive     bool   `json:"dovecot_active"`
+	DovecotVersion    string `json:"dovecot_version"`
+	OpenDKIMInstalled bool   `json:"opendkim_installed"`
+	OpenDKIMActive    bool   `json:"opendkim_active"`
+	Fail2banMailJails bool   `json:"fail2ban_mail_jails"`
+	MailHostname      string `json:"mail_hostname"`
+	ServerIP          string `json:"server_ip"`
+	QueueCount        int    `json:"queue_count"`
+	TLSEnabled        bool   `json:"tls_enabled"`
+	InstallRunning    bool   `json:"install_running"`
+	InstallLog        string `json:"install_log,omitempty"`
 }
 
 type NodeRuntimeInfo struct {

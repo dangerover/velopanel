@@ -47,6 +47,33 @@ type Database struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+type PostgresDB struct {
+	ID        string    `json:"id"`
+	Name      string    `json:"name"`
+	Username  string    `json:"username"`
+	SiteID    string    `json:"site_id,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type MailAccount struct {
+	ID           string    `json:"id"`
+	Email        string    `json:"email"`
+	Domain       string    `json:"domain"`
+	LocalPart    string    `json:"local_part"`
+	PasswordHash string    `json:"password_hash,omitempty"`
+	QuotaMB      int       `json:"quota_mb"`
+	Active       bool      `json:"active"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type MailAlias struct {
+	ID          string    `json:"id"`
+	Source      string    `json:"source"`      // e.g. info@example.com
+	Domain      string    `json:"domain"`
+	Destination string    `json:"destination"` // e.g. admin@gmail.com
+	CreatedAt   time.Time `json:"created_at"`
+}
+
 type FTPAccount struct {
 	ID         string    `json:"id"`
 	Username   string    `json:"username"`
@@ -239,6 +266,9 @@ type State struct {
 	BackupSchedule BackupScheduleConfig `json:"backup_schedule"`
 	Sites          []Site               `json:"sites"`
 	Databases      []Database           `json:"databases"`
+	PostgresDBs    []PostgresDB         `json:"postgres_dbs,omitempty"`
+	MailAccounts   []MailAccount        `json:"mail_accounts,omitempty"`
+	MailAliases    []MailAlias          `json:"mail_aliases,omitempty"`
 	FTPAccounts    []FTPAccount         `json:"ftp_accounts"`
 	PanelUsers     []PanelUser          `json:"panel_users"`
 	CronJobs       []CronJob            `json:"cron_jobs"`
@@ -904,4 +934,129 @@ func (s *Store) SetHostnameConfig(cfg HostnameConfig) error {
 	cfg.UpdatedAt = time.Now().Format("2006-01-02 15:04:05")
 	s.state.HostnameConfig = cfg
 	return s.saveLocked()
+}
+
+// PostgreSQL Databases CRUD
+func (s *Store) ListPostgresDBs() []PostgresDB {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]PostgresDB, len(s.state.PostgresDBs))
+	copy(out, s.state.PostgresDBs)
+	return out
+}
+
+func (s *Store) GetPostgresDB(id string) (PostgresDB, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, db := range s.state.PostgresDBs {
+		if db.ID == id {
+			return db, true
+		}
+	}
+	return PostgresDB{}, false
+}
+
+func (s *Store) AddPostgresDB(db PostgresDB) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, existing := range s.state.PostgresDBs {
+		if strings.EqualFold(existing.Name, db.Name) {
+			return errors.New("bu isimde bir PostgreSQL veritabani zaten mevcut")
+		}
+	}
+	s.state.PostgresDBs = append(s.state.PostgresDBs, db)
+	return s.saveLocked()
+}
+
+func (s *Store) DeletePostgresDB(id string) (PostgresDB, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, db := range s.state.PostgresDBs {
+		if db.ID == id {
+			s.state.PostgresDBs = append(s.state.PostgresDBs[:i], s.state.PostgresDBs[i+1:]...)
+			return db, s.saveLocked()
+		}
+	}
+	return PostgresDB{}, errors.New("PostgreSQL veritabani bulunamadi")
+}
+
+// Mail Accounts CRUD
+func (s *Store) ListMailAccounts() []MailAccount {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]MailAccount, len(s.state.MailAccounts))
+	copy(out, s.state.MailAccounts)
+	return out
+}
+
+func (s *Store) GetMailAccount(id string) (MailAccount, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	for _, acc := range s.state.MailAccounts {
+		if acc.ID == id {
+			return acc, true
+		}
+	}
+	return MailAccount{}, false
+}
+
+func (s *Store) UpsertMailAccount(acc MailAccount) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, existing := range s.state.MailAccounts {
+		if existing.ID == acc.ID {
+			s.state.MailAccounts[i] = acc
+			return s.saveLocked()
+		}
+		if strings.EqualFold(existing.Email, acc.Email) {
+			return errors.New("bu e-posta hesabi zaten mevcut")
+		}
+	}
+	s.state.MailAccounts = append(s.state.MailAccounts, acc)
+	return s.saveLocked()
+}
+
+func (s *Store) DeleteMailAccount(id string) (MailAccount, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, acc := range s.state.MailAccounts {
+		if acc.ID == id {
+			s.state.MailAccounts = append(s.state.MailAccounts[:i], s.state.MailAccounts[i+1:]...)
+			return acc, s.saveLocked()
+		}
+	}
+	return MailAccount{}, errors.New("e-posta hesabi bulunamadi")
+}
+
+// Mail Aliases / Forwarders CRUD
+func (s *Store) ListMailAliases() []MailAlias {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	out := make([]MailAlias, len(s.state.MailAliases))
+	copy(out, s.state.MailAliases)
+	return out
+}
+
+func (s *Store) AddMailAlias(al MailAlias) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, existing := range s.state.MailAliases {
+		if strings.EqualFold(existing.Source, al.Source) && strings.EqualFold(existing.Destination, al.Destination) {
+			return errors.New("bu yonlendirme zaten tanimli")
+		}
+	}
+	s.state.MailAliases = append(s.state.MailAliases, al)
+	return s.saveLocked()
+}
+
+func (s *Store) DeleteMailAlias(id string) (MailAlias, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i, al := range s.state.MailAliases {
+		if al.ID == id {
+			s.state.MailAliases = append(s.state.MailAliases[:i], s.state.MailAliases[i+1:]...)
+			return al, s.saveLocked()
+		}
+	}
+	return MailAlias{}, errors.New("e-posta yonlendirmesi bulunamadi")
 }
