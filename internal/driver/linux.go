@@ -24,22 +24,22 @@ import (
 var supportedPHPVersions = []string{"7.4", "8.1", "8.2", "8.3", "8.4", "8.5", "8.6"}
 
 type LinuxDriver struct {
-	wwwRoot          string
-	mu               sync.RWMutex
-	activeEngine     string
-	hostnameCfg      store.HostnameConfig
-	lsInstallRunning  bool
-	lsInstallLog      strings.Builder
-	olsInstallRunning bool
-	olsInstallLog     strings.Builder
-	dnsInstallRunning bool
-	dnsInstallLog     strings.Builder
-	secHardenRunning  bool
-	secHardenLog      strings.Builder
-	updCache          *UpdatesReport
-	updRunning        bool
-	updTarget         string
-	updLog            strings.Builder
+	wwwRoot             string
+	mu                  sync.RWMutex
+	activeEngine        string
+	hostnameCfg         store.HostnameConfig
+	lsInstallRunning    bool
+	lsInstallLog        strings.Builder
+	olsInstallRunning   bool
+	olsInstallLog       strings.Builder
+	dnsInstallRunning   bool
+	dnsInstallLog       strings.Builder
+	secHardenRunning    bool
+	secHardenLog        strings.Builder
+	updCache            *UpdatesReport
+	updRunning          bool
+	updTarget           string
+	updLog              strings.Builder
 	phpInstallRunning   bool
 	phpInstallVersion   string
 	phpInstallLog       strings.Builder
@@ -50,18 +50,18 @@ type LinuxDriver struct {
 	pgInstallLog        strings.Builder
 	mailInstallRunning  bool
 	mailInstallLog      strings.Builder
-	monMu            sync.RWMutex
-	monStarted       bool
-	monHistory       []TrafficPoint
-	monInterfaces    []NetInterfaceStat
-	monRxSec         float64
-	monTxSec         float64
-	monRxTotal       uint64
-	monTxTotal       uint64
-	monCPUPct        float64
-	monMemPct        float64
-	monMemUsedMB     uint64
-	monMemTotalMB    uint64
+	monMu               sync.RWMutex
+	monStarted          bool
+	monHistory          []TrafficPoint
+	monInterfaces       []NetInterfaceStat
+	monRxSec            float64
+	monTxSec            float64
+	monRxTotal          uint64
+	monTxTotal          uint64
+	monCPUPct           float64
+	monMemPct           float64
+	monMemUsedMB        uint64
+	monMemTotalMB       uint64
 }
 
 func NewLinuxDriver(wwwRoot string) *LinuxDriver {
@@ -401,6 +401,9 @@ func (d *LinuxDriver) ProvisionSite(site *store.Site) error {
 	if err := ValidatePHPVersion(site.PHPVersion); err != nil {
 		return err
 	}
+	if err := ensureTenant(site); err != nil {
+		return err
+	}
 	docRoot := filepath.Join(site.RootDir, site.PublicSubdir)
 	if err := os.MkdirAll(docRoot, 0755); err != nil {
 		return err
@@ -429,7 +432,9 @@ func (d *LinuxDriver) ProvisionSite(site *store.Site) error {
 		if _, err := os.Stat(srvPath); os.IsNotExist(err) {
 			_ = os.WriteFile(srvPath, []byte(DefaultStarterNodeServerJS(site.Domain, site.Node.Port)), 0644)
 		}
-		_, _ = runCmd(15*time.Second, "chown", "-R", "www-data:www-data", site.RootDir)
+		if err := d.FixSitePermissions(site); err != nil {
+			return err
+		}
 		if err := d.SyncNodeService(site, true); err != nil {
 			// Continue writing vhost even if app fails initial start (user can inspect logs)
 			_ = err
@@ -444,12 +449,17 @@ func (d *LinuxDriver) ProvisionSite(site *store.Site) error {
 			_ = os.WriteFile(indexPath, []byte(DefaultWelcomePHP(site.Domain)), 0644)
 		}
 	}
-	_, _ = runCmd(15*time.Second, "chown", "-R", "www-data:www-data", site.RootDir)
+	if err := d.FixSitePermissions(site); err != nil {
+		return err
+	}
 	return d.UpdateSiteConfig(site)
 }
 
 func (d *LinuxDriver) UpdateSiteConfig(site *store.Site) error {
 	if err := ValidateDomain(site.Domain); err != nil {
+		return err
+	}
+	if err := ensurePool(site); err != nil {
 		return err
 	}
 	// If SSL is enabled, verify certificate exists before writing SSL directives
@@ -523,6 +533,9 @@ func (d *LinuxDriver) writeAndReloadNginx(domain, content string) error {
 func (d *LinuxDriver) DeleteSite(site *store.Site, deleteFiles bool) error {
 	if err := ValidateDomain(site.Domain); err != nil {
 		return err
+	}
+	if site.Isolated {
+		_ = tenantCommand("systemctl", "disable", "--now", fpmUnit(site))
 	}
 	_ = d.RemoveNodeService(site)
 	_ = os.Remove(d.nginxEnabledPath(site.Domain))
@@ -668,6 +681,18 @@ func (d *LinuxDriver) InstallWordPress(site *store.Site) error {
 }
 
 func (d *LinuxDriver) FixSitePermissions(site *store.Site) error {
+	if site.Isolated {
+		if filepath.Clean(site.RootDir) != filepath.Join(d.wwwRoot, site.Domain) {
+			return errors.New("site path mismatch")
+		}
+		if fi, e := os.Lstat(site.RootDir); e != nil || !fi.IsDir() {
+			return errors.New("invalid root directory")
+		}
+		if err := tenantCommand("chown", "-hR", RuntimeUser(site)+":www-data", site.RootDir); err != nil {
+			return err
+		}
+		return os.Chmod(site.RootDir, 0750)
+	}
 	_, err := runCmd(20*time.Second, "chown", "-R", "www-data:www-data", site.RootDir)
 	return err
 }

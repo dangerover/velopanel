@@ -21,6 +21,8 @@ type NodeConfig struct {
 }
 
 type Site struct {
+	BillingManaged bool        `json:"billing_managed,omitempty"`
+	Isolated       bool        `json:"isolated,omitempty"`
 	ID             string      `json:"id"`
 	Domain         string      `json:"domain"`
 	Aliases        []string    `json:"aliases"`
@@ -68,7 +70,7 @@ type MailAccount struct {
 
 type MailAlias struct {
 	ID          string    `json:"id"`
-	Source      string    `json:"source"`      // e.g. info@example.com
+	Source      string    `json:"source"` // e.g. info@example.com
 	Domain      string    `json:"domain"`
 	Destination string    `json:"destination"` // e.g. admin@gmail.com
 	CreatedAt   time.Time `json:"created_at"`
@@ -84,16 +86,18 @@ type FTPAccount struct {
 }
 
 type SitePermissions struct {
-	PHP       bool `json:"php"`
-	SSL       bool `json:"ssl"`
-	Files     bool `json:"files"`
-	Databases bool `json:"databases"`
-	FTP       bool `json:"ftp"`
-	Crons     bool `json:"crons"`
-	Logs      bool `json:"logs"`
-	VHost     bool `json:"vhost"`
-	DNS       bool `json:"dns"`
-	Backups   bool `json:"backups"`
+	Node      *bool `json:"node,omitempty"`
+	Mail      *bool `json:"mail,omitempty"`
+	PHP       bool  `json:"php"`
+	SSL       bool  `json:"ssl"`
+	Files     bool  `json:"files"`
+	Databases bool  `json:"databases"`
+	FTP       bool  `json:"ftp"`
+	Crons     bool  `json:"crons"`
+	Logs      bool  `json:"logs"`
+	VHost     bool  `json:"vhost"`
+	DNS       bool  `json:"dns"`
+	Backups   bool  `json:"backups"`
 }
 
 func DefaultSitePermissions() SitePermissions {
@@ -133,19 +137,20 @@ type Activity struct {
 }
 
 type CronJob struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	SiteID      string    `json:"site_id,omitempty"`      // empty = global/system
-	SiteDomain  string    `json:"site_domain,omitempty"`  // display helper
-	User        string    `json:"user"`                   // "www-data" or "root"
-	Schedule    string    `json:"schedule"`               // 5-field cron or @daily/@hourly/...
-	Command     string    `json:"command"`
-	Enabled     bool      `json:"enabled"`
-	LastRunAt   string    `json:"last_run_at,omitempty"`
-	LastStatus  string    `json:"last_status,omitempty"`  // ok, error
-	LastOutput  string    `json:"last_output,omitempty"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	Isolated   bool      `json:"isolated,omitempty"`
+	ID         string    `json:"id"`
+	Name       string    `json:"name"`
+	SiteID     string    `json:"site_id,omitempty"`     // empty = global/system
+	SiteDomain string    `json:"site_domain,omitempty"` // display helper
+	User       string    `json:"user"`                  // "www-data" or "root"
+	Schedule   string    `json:"schedule"`              // 5-field cron or @daily/@hourly/...
+	Command    string    `json:"command"`
+	Enabled    bool      `json:"enabled"`
+	LastRunAt  string    `json:"last_run_at,omitempty"`
+	LastStatus string    `json:"last_status,omitempty"` // ok, error
+	LastOutput string    `json:"last_output,omitempty"`
+	CreatedAt  time.Time `json:"created_at"`
+	UpdatedAt  time.Time `json:"updated_at"`
 }
 
 type Admin struct {
@@ -161,16 +166,16 @@ type AutoSSLSiteResult struct {
 }
 
 type AutoSSLConfig struct {
-	Enabled       bool                  `json:"enabled"`
-	DailyHour     int                   `json:"daily_hour"`
-	DailyMinute   int                   `json:"daily_minute"`
-	Email         string                `json:"email"`
-	AutoIssueNew  bool                  `json:"auto_issue_new"`
-	ForceHTTPSNew bool                  `json:"force_https_new"`
-	LastRunAt     string                `json:"last_run_at,omitempty"`
-	LastStatus    string                `json:"last_status,omitempty"` // ok, warning, error
-	LastLog       string                `json:"last_log,omitempty"`
-	LastResults   []AutoSSLSiteResult   `json:"last_results,omitempty"`
+	Enabled       bool                `json:"enabled"`
+	DailyHour     int                 `json:"daily_hour"`
+	DailyMinute   int                 `json:"daily_minute"`
+	Email         string              `json:"email"`
+	AutoIssueNew  bool                `json:"auto_issue_new"`
+	ForceHTTPSNew bool                `json:"force_https_new"`
+	LastRunAt     string              `json:"last_run_at,omitempty"`
+	LastStatus    string              `json:"last_status,omitempty"` // ok, warning, error
+	LastLog       string              `json:"last_log,omitempty"`
+	LastResults   []AutoSSLSiteResult `json:"last_results,omitempty"`
 }
 
 type DNSRecord struct {
@@ -222,9 +227,9 @@ type RemoteSSHBackupConfig struct {
 	Password        string `json:"password,omitempty"`
 	PrivateKey      string `json:"private_key,omitempty"`
 	RemoteDir       string `json:"remote_dir"`
-	PrunePrevious   bool   `json:"prune_previous"`    // Clean previous remote backup(s) after upload succeeds
-	RemoteKeep      int    `json:"remote_keep"`       // Number of backups to keep per target on remote (default 1)
-	DeleteLocal     bool   `json:"delete_local"`      // Optionally delete local archive after remote upload succeeds
+	PrunePrevious   bool   `json:"prune_previous"` // Clean previous remote backup(s) after upload succeeds
+	RemoteKeep      int    `json:"remote_keep"`    // Number of backups to keep per target on remote (default 1)
+	DeleteLocal     bool   `json:"delete_local"`   // Optionally delete local archive after remote upload succeeds
 	LastSyncAt      string `json:"last_sync_at,omitempty"`
 	LastSyncStatus  string `json:"last_sync_status,omitempty"`
 	LastSyncMessage string `json:"last_sync_message,omitempty"`
@@ -232,7 +237,7 @@ type RemoteSSHBackupConfig struct {
 
 type BackupScheduleConfig struct {
 	Enabled        bool                  `json:"enabled"`
-	Frequency      string                `json:"frequency"` // "daily" or "weekly" (kept for backward compatibility)
+	Frequency      string                `json:"frequency"`        // "daily" or "weekly" (kept for backward compatibility)
 	BackupsPerWeek int                   `json:"backups_per_week"` // 1..7 backups per week
 	Weekdays       []int                 `json:"weekdays"`         // 0=Sun .. 6=Sat
 	Hour           int                   `json:"hour"`

@@ -313,7 +313,7 @@ type Driver interface {
 
 	// FTP Server (Pure-FTPd Virtual Users)
 	GetFTPStatus() (*FTPStatus, error)
-	CreateFTPAccount(username, password, directory string) error
+	CreateFTPAccount(username, password, directory, owner string) error
 	ChangeFTPPassword(username, password string) error
 	DeleteFTPAccount(username string) error
 
@@ -597,11 +597,11 @@ type FTPStatus struct {
 }
 
 type NetInterfaceStat struct {
-	Name        string  `json:"name"`
-	RxBytesSec  float64 `json:"rx_bytes_sec"`
-	TxBytesSec  float64 `json:"tx_bytes_sec"`
-	RxTotal     uint64  `json:"rx_total"`
-	TxTotal     uint64  `json:"tx_total"`
+	Name       string  `json:"name"`
+	RxBytesSec float64 `json:"rx_bytes_sec"`
+	TxBytesSec float64 `json:"tx_bytes_sec"`
+	RxTotal    uint64  `json:"rx_total"`
+	TxTotal    uint64  `json:"tx_total"`
 }
 
 type TrafficPoint struct {
@@ -634,19 +634,19 @@ type ProcessUsage struct {
 }
 
 type LiveMonitorReport struct {
-	Timestamp     string             `json:"timestamp"`
-	CPUPercent    float64            `json:"cpu_percent"`
-	MemUsedMB     uint64             `json:"mem_used_mb"`
-	MemTotalMB    uint64             `json:"mem_total_mb"`
-	MemPercent    float64            `json:"mem_percent"`
-	RxBytesSec    float64            `json:"rx_bytes_sec"`
-	TxBytesSec    float64            `json:"tx_bytes_sec"`
-	RxTotalBytes  uint64             `json:"rx_total_bytes"`
-	TxTotalBytes  uint64             `json:"tx_total_bytes"`
-	Interfaces    []NetInterfaceStat `json:"interfaces"`
-	History       []TrafficPoint     `json:"history"`
-	Software      []SoftwareUsage    `json:"software"`
-	TopProcesses  []ProcessUsage     `json:"top_processes"`
+	Timestamp    string             `json:"timestamp"`
+	CPUPercent   float64            `json:"cpu_percent"`
+	MemUsedMB    uint64             `json:"mem_used_mb"`
+	MemTotalMB   uint64             `json:"mem_total_mb"`
+	MemPercent   float64            `json:"mem_percent"`
+	RxBytesSec   float64            `json:"rx_bytes_sec"`
+	TxBytesSec   float64            `json:"tx_bytes_sec"`
+	RxTotalBytes uint64             `json:"rx_total_bytes"`
+	TxTotalBytes uint64             `json:"tx_total_bytes"`
+	Interfaces   []NetInterfaceStat `json:"interfaces"`
+	History      []TrafficPoint     `json:"history"`
+	Software     []SoftwareUsage    `json:"software"`
+	TopProcesses []ProcessUsage     `json:"top_processes"`
 }
 
 type ComponentUpdate struct {

@@ -10,6 +10,13 @@
 *.secret
 initial-credentials.txt
 state.json
+fleet.json
+mfa-*.json
+git-*.json
+alerts.json
+subscriptions.json
+.env.*
+!.env.example
 
 # Frontend dependencies & build output
 web/node_modules/

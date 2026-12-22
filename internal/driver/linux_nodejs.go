@@ -315,7 +315,7 @@ func (d *LinuxDriver) SyncNodeService(site *store.Site, startNow bool) error {
 	if err := os.WriteFile(envFilePath, []byte(envContent), 0600); err != nil {
 		return err
 	}
-	_, _ = runCmd(5*time.Second, "chown", "www-data:www-data", envFilePath)
+	_, _ = runCmd(5*time.Second, "chown", RuntimeUser(site)+":"+RuntimeUser(site), envFilePath)
 
 	svcName := NodeServiceName(site.Domain)
 	sysIdent := strings.TrimSuffix(svcName, ".service")
@@ -332,8 +332,8 @@ After=network.target mariadb.service
 
 [Service]
 Type=simple
-User=www-data
-Group=www-data
+User=%s
+Group=%s
 WorkingDirectory=%s
 Environment=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 Environment=HOME=/var/www
@@ -351,7 +351,7 @@ SyslogIdentifier=%s
 
 [Install]
 WantedBy=multi-user.target
-`, site.Domain, escapedDir, site.Node.Port, escapedEnvFile, escapedStart, sysIdent)
+`, site.Domain, RuntimeUser(site), RuntimeUser(site), escapedDir, site.Node.Port, escapedEnvFile, escapedStart, sysIdent)
 
 	unitPath := filepath.Join("/etc/systemd/system", svcName)
 	if err := os.WriteFile(unitPath, []byte(unit), 0644); err != nil {
@@ -447,7 +447,7 @@ func (d *LinuxDriver) RunNodeCommand(site *store.Site, action string) (string, e
 	// Ensure npm cache dir writable by www-data
 	cacheDir := filepath.Join(site.RootDir, ".npm-cache")
 	_ = os.MkdirAll(cacheDir, 0755)
-	_, _ = runCmd(5*time.Second, "chown", "-R", "www-data:www-data", cacheDir)
+	_, _ = runCmd(5*time.Second, "chown", "-R", RuntimeUser(site)+":"+RuntimeUser(site), cacheDir)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
@@ -455,7 +455,7 @@ func (d *LinuxDriver) RunNodeCommand(site *store.Site, action string) (string, e
 	// Run as www-data using runuser / su so node_modules and build artifacts keep www-data ownership
 	cmdStr := fmt.Sprintf("cd %s && npm_config_cache=%s %s %s",
 		shellQuote(appDir), shellQuote(cacheDir), shellQuote(npmBin), strings.Join(npmArgs, " "))
-	cmd := exec.CommandContext(ctx, "su", "-s", "/bin/bash", "www-data", "-c", cmdStr)
+	cmd := exec.CommandContext(ctx, "su", "-s", "/bin/bash", RuntimeUser(site), "-c", cmdStr)
 	cmd.Env = append(os.Environ(), "HOME="+site.RootDir, "NODE_ENV=production")
 	out, runErr := cmd.CombinedOutput()
 	trimmed := strings.TrimSpace(string(out))

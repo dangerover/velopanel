@@ -73,7 +73,7 @@ func (s *Server) handleCreateFTP(w http.ResponseWriter, r *http.Request) {
 		dir = site.RootDir
 	}
 
-	if err := s.driver.CreateFTPAccount(username, pass, dir); err != nil {
+	if err := s.driver.CreateFTPAccount(username, pass, dir, driver.RuntimeUser(&site)); err != nil {
 		s.store.LogActivity("ftp_create", username, "error", err.Error())
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return

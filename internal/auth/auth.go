@@ -209,7 +209,7 @@ func isHTTPSRequest(r *http.Request) bool {
 	return strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
 }
 
-func (m *Manager) SetSessionCookie(w http.ResponseWriter, r *http.Request, username, role, siteID string) {
+func (m *Manager) SetSessionCookie(w http.ResponseWriter, r *http.Request, username, role, siteID string) string {
 	token := m.CreateToken(username, role, siteID, 24*time.Hour)
 	http.SetCookie(w, &http.Cookie{
 		Name:     CookieName,
@@ -220,6 +220,7 @@ func (m *Manager) SetSessionCookie(w http.ResponseWriter, r *http.Request, usern
 		Secure:   isHTTPSRequest(r),
 		MaxAge:   86400,
 	})
+	return token
 }
 
 func (m *Manager) ClearSessionCookie(w http.ResponseWriter) {

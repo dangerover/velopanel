@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 
 	"velopanel/internal/auth"
 	"velopanel/internal/autossl"
@@ -39,13 +40,17 @@ func panelModeFromRequest(r *http.Request) string {
 }
 
 type Server struct {
-	cfg     *config.Config
-	store   *store.Store
-	auth    *auth.Manager
-	driver  driver.Driver
-	autossl *autossl.Service
-	backup  *backup.Scheduler
-	uiFS    fs.FS
+	deployMu sync.Mutex
+	access   Access
+	hosting  HostingService
+	alerts   NotifyService
+	cfg      *config.Config
+	store    *store.Store
+	auth     *auth.Manager
+	driver   driver.Driver
+	autossl  *autossl.Service
+	backup   *backup.Scheduler
+	uiFS     fs.FS
 }
 
 func NewServer(cfg *config.Config, st *store.Store, am *auth.Manager, drv driver.Driver, autoSSL *autossl.Service, bkp *backup.Scheduler, uiFS fs.FS) *Server {
@@ -62,6 +67,16 @@ func NewServer(cfg *config.Config, st *store.Store, am *auth.Manager, drv driver
 
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/fleet", s.requireAdmin(s.fleet))
+	mux.HandleFunc("GET /api/v1/metrics", scopedToken("VP_METRICS_TOKEN", s.peerMetrics))
+	mux.HandleFunc("POST /api/v1/provision", scopedToken("VP_BILLING_TOKEN", s.provision))
+	mux.HandleFunc("POST /api/tools", s.requireAdmin(s.tools))
+	mux.HandleFunc("POST /api/hosting/switch", s.requireAuth(s.switchSite))
+	mux.HandleFunc("GET /api/account", s.requireAuth(s.accountView))
+	mux.HandleFunc("POST /api/account", s.requireAuth(s.accountView))
+	mux.HandleFunc("GET /api/alerts", s.requireAdmin(s.alertsView))
+	mux.HandleFunc("GET /api/hosting", s.requireAuth(s.hostingView))
+	mux.HandleFunc("POST /api/hosting", s.requireAdmin(s.hostingEdit))
 
 	// Public auth & health routes
 	mux.HandleFunc("GET /api/health", s.handleHealth)
@@ -109,11 +124,11 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/sites/{id}/permissions", s.requireSitePerm("files", s.handleFixPermissions))
 
 	// Node.js Application Manager (per-site systemd, npm, logs, env)
-	mux.HandleFunc("GET /api/sites/{id}/node/status", s.requireSitePerm("php", s.handleGetNodeStatus))
-	mux.HandleFunc("PUT /api/sites/{id}/node/config", s.requireSitePerm("php", s.handleUpdateNodeConfig))
-	mux.HandleFunc("POST /api/sites/{id}/node/control", s.requireSitePerm("php", s.handleControlNodeApp))
-	mux.HandleFunc("POST /api/sites/{id}/node/npm", s.requireSitePerm("php", s.handleRunNodeNPM))
-	mux.HandleFunc("GET /api/sites/{id}/node/logs", s.requireSitePerm("php", s.handleGetNodeLogs))
+	mux.HandleFunc("GET /api/sites/{id}/node/status", s.requireSitePerm("node", s.handleGetNodeStatus))
+	mux.HandleFunc("PUT /api/sites/{id}/node/config", s.requireSitePerm("node", s.handleUpdateNodeConfig))
+	mux.HandleFunc("POST /api/sites/{id}/node/control", s.requireSitePerm("node", s.handleControlNodeApp))
+	mux.HandleFunc("POST /api/sites/{id}/node/npm", s.requireSitePerm("node", s.handleRunNodeNPM))
+	mux.HandleFunc("GET /api/sites/{id}/node/logs", s.requireSitePerm("node", s.handleGetNodeLogs))
 
 	// Site File Manager (requires files permission)
 	mux.HandleFunc("GET /api/sites/{id}/files", s.requireSitePerm("files", s.handleListFiles))

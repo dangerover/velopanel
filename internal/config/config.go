@@ -113,7 +113,7 @@ func Load() *Config {
 		AdminUser:      adminUser,
 		AdminPassword:  adminPass,
 		SessionSecret:  secret,
-		Version:        "1.0.0",
+		Version:        "1.1.0-beta.1",
 	}
 }
 

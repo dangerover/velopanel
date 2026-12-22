@@ -142,6 +142,11 @@ func (s *Server) handleCreatePostgresDB(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	s.hosting.mu.Lock()
+	defer s.hosting.mu.Unlock()
+	if !s.quota(w, req.SiteID, "databases", 1) {
+		return
+	}
 	if err := s.driver.CreatePostgresDatabase(name, user, pass); err != nil {
 		s.store.LogActivity("pg_create", name, "error", err.Error())
 		writeError(w, http.StatusInternalServerError, err.Error())

@@ -72,6 +72,7 @@ func (s *Server) handleCreateCron(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	isolated := false
 	siteDomain := ""
 	siteID := strings.TrimSpace(req.SiteID)
 	if siteID != "" {
@@ -82,6 +83,7 @@ func (s *Server) handleCreateCron(w http.ResponseWriter, r *http.Request) {
 		}
 		siteID = st.ID
 		siteDomain = st.Domain
+		isolated = st.Isolated
 	}
 
 	name := strings.TrimSpace(req.Name)
@@ -104,6 +106,7 @@ func (s *Server) handleCreateCron(w http.ResponseWriter, r *http.Request) {
 		Name:       name,
 		SiteID:     siteID,
 		SiteDomain: siteDomain,
+		Isolated:   isolated,
 		User:       user,
 		Schedule:   schedule,
 		Command:    command,
@@ -191,9 +194,11 @@ func (s *Server) handleUpdateCron(w http.ResponseWriter, r *http.Request) {
 		if sid == "" {
 			job.SiteID = ""
 			job.SiteDomain = ""
+			job.Isolated = false
 		} else if st, ok := s.store.GetSite(sid); ok {
 			job.SiteID = st.ID
 			job.SiteDomain = st.Domain
+			job.Isolated = st.Isolated
 		} else {
 			writeError(w, http.StatusBadRequest, "Secilen site bulunamadi")
 			return

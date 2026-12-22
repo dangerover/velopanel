@@ -20,14 +20,15 @@ import type { DatabaseRecord, Site } from '../types'
 import { PostgresView } from './PostgresView'
 
 interface Props {
+  initialEngine?: 'mariadb' | 'postgresql'
   fixedSiteId?: string
   isAdmin?: boolean
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-export function DatabasesView({ fixedSiteId, isAdmin, notify }: Props) {
+export function DatabasesView({ initialEngine, fixedSiteId, isAdmin, notify }: Props) {
   const { tx } = useI18n()
-  const [engineTab, setEngineTab] = useState<'mariadb' | 'postgresql'>('mariadb')
+  const [engineTab, setEngineTab] = useState<'mariadb' | 'postgresql'>(initialEngine ?? 'mariadb')
   const [dbs, setDbs] = useState<DatabaseRecord[]>([])
   const [sites, setSites] = useState<Site[]>([])
   const [pma, setPma] = useState<{ installed: boolean; port: number } | null>(null)

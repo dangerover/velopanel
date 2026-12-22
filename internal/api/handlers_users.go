@@ -42,6 +42,13 @@ func (u *SessionUser) CanSite(siteID, perm string) bool {
 	switch perm {
 	case "", "view":
 		return true
+	case "node":
+		if u.Permissions.Node == nil {
+			return u.Permissions.PHP
+		}
+		return *u.Permissions.Node
+	case "mail":
+		return u.Permissions.Mail == nil || *u.Permissions.Mail
 	case "php":
 		return u.Permissions.PHP
 	case "ssl":
@@ -74,13 +81,13 @@ func getSession(r *http.Request) *SessionUser {
 
 func (s *Server) resolveSession(r *http.Request) (*SessionUser, bool) {
 	claims, ok := s.auth.AuthenticateRequest(r)
-	if !ok {
+	if !ok || !s.validDevice(r) {
 		return nil, false
 	}
 	if claims.Role == "admin" {
 		admin := s.store.GetAdmin()
 		expectedUser := admin.Username
-		if s.driver.Mode() == "linux" {
+		if s.driver.Mode() == "linux" && !panelAdminOnly() {
 			expectedUser = "root"
 		}
 		if claims.Username != expectedUser && (s.driver.Mode() == "linux" || claims.Username != "root") {
@@ -105,8 +112,11 @@ func (s *Server) resolveSession(r *http.Request) (*SessionUser, bool) {
 	if claims.IssuedAt > 0 && !pu.UpdatedAt.IsZero() && claims.IssuedAt+2 < pu.UpdatedAt.Unix() {
 		return nil, false
 	}
-	st, siteExists := s.store.GetSite(pu.SiteID)
-	if !siteExists {
+	if claims.SiteID != pu.SiteID && !s.assigned(pu.ID, claims.SiteID) {
+		return nil, false
+	}
+	st, siteExists := s.store.GetSite(claims.SiteID)
+	if !siteExists || st.Status == "suspended" {
 		return nil, false
 	}
 	return &SessionUser{
@@ -124,6 +134,14 @@ func (s *Server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 		su, ok := s.resolveSession(r)
 		if !ok {
 			writeError(w, http.StatusUnauthorized, "Oturum gerekli")
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/mail/") && !su.CanSite(su.SiteID, "mail") {
+			writeError(w, 403, "Mail permission required")
+			return
+		}
+		if su.IsAdmin() && mustEnroll() && r.URL.Path != "/api/account" && !s.enrolled("admin") {
+			writeError(w, 403, "Enable MFA first")
 			return
 		}
 		ctx := context.WithValue(r.Context(), sessionCtxKey, su)
@@ -260,25 +278,10 @@ func (s *Server) handleCreatePanelUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// Automatically sync Pure-FTPd account with the same username & password
-	if err := s.driver.CreateFTPAccount(u.Username, pass, site.RootDir); err == nil {
-		if _, exists := s.store.GetFTPAccount(u.Username); !exists {
-			_ = s.store.AddFTPAccount(store.FTPAccount{
-				ID:         fmt.Sprintf("ftp_%d", time.Now().UnixNano()),
-				Username:   u.Username,
-				SiteID:     site.ID,
-				SiteDomain: site.Domain,
-				Directory:  site.RootDir,
-				CreatedAt:  time.Now(),
-			})
-		}
-	}
-	s.store.LogActivity("panel_user_create", username, "ok", "Site panel & FTP kullanicisi olusturuldu ("+site.Domain+")")
+	s.store.LogActivity("panel_user_create", username, "ok", "Site panel kullanicisi olusturuldu ("+site.Domain+")")
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"user":     toPublicPanelUser(u),
 		"password": pass,
-		"ftp_host": s.driver.GetServerPublicIP(),
-		"ftp_port": 21,
 	})
 }
 
@@ -322,26 +325,6 @@ func (s *Server) handleUpdatePanelUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	// Sync Pure-FTPd on password update or suspension
-	if !u.Active {
-		_ = s.driver.DeleteFTPAccount(u.Username)
-	} else if newPassPlain != "" {
-		if st, ok := s.store.GetSite(u.SiteID); ok {
-			if err := s.driver.ChangeFTPPassword(u.Username, newPassPlain); err != nil {
-				_ = s.driver.CreateFTPAccount(u.Username, newPassPlain, st.RootDir)
-			}
-			if _, exists := s.store.GetFTPAccount(u.Username); !exists {
-				_ = s.store.AddFTPAccount(store.FTPAccount{
-					ID:         fmt.Sprintf("ftp_%d", time.Now().UnixNano()),
-					Username:   u.Username,
-					SiteID:     st.ID,
-					SiteDomain: st.Domain,
-					Directory:  st.RootDir,
-					CreatedAt:  time.Now(),
-				})
-			}
-		}
-	}
 	s.store.LogActivity("panel_user_update", u.Username, "ok", "Site kullanici yetkileri/sifresi guncellendi")
 	resp := map[string]any{"user": toPublicPanelUser(u)}
 	if newPassPlain != "" {
@@ -360,10 +343,6 @@ func (s *Server) handleDeletePanelUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	_ = s.driver.DeleteFTPAccount(u.Username)
-	if fa, ok := s.store.GetFTPAccount(u.Username); ok {
-		_ = s.store.DeleteFTPAccount(fa.ID)
-	}
-	s.store.LogActivity("panel_user_delete", u.Username, "ok", "Site panel & FTP kullanicisi silindi")
+	s.store.LogActivity("panel_user_delete", u.Username, "ok", "Site panel kullanicisi silindi")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

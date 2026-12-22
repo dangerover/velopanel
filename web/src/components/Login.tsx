@@ -35,6 +35,7 @@ export function Login({
     ? `${isHttps ? 'https' : 'http'}://${host}:${isHttps ? adminTlsPort : adminPort}/`
     : `${isHttps ? 'https' : 'http'}://${host}:${isHttps ? hostingTlsPort : hostingPort}/`
   const [username, setUsername] = useState('')
+  const [code,setCode]=useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -44,7 +45,8 @@ export function Login({
     setError('')
     setLoading(true)
     try {
-      const res = await api.login(username, password)
+      const res = await api.login(username, password, code)
+      if (res.role === "admin" && (res as any).mfa_required) { location.reload();return }
       onLogin({
         authenticated: true,
         username: res.username,
@@ -127,7 +129,7 @@ export function Login({
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 className="w-full pl-10 pr-4 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-slate-100 focus:outline-none focus:border-emerald-500 transition"
-                placeholder={mode === 'linux' ? tx('root veya site kullanıcı adı', 'root or site username') : 'admin'}
+                placeholder={mode === 'linux' ? tx('Yönetici veya site kullanıcı adı', 'Administrator or site username') : 'admin'}
               />
             </div>
           </div>
@@ -149,6 +151,7 @@ export function Login({
             </div>
           </div>
 
+          <input aria-label="MFA" autoComplete="one-time-code" value={code} onChange={e=>setCode(e.target.value.trim())} placeholder={tx('2FA veya kurtarma kodu (etkinse)','2FA or recovery code (if enabled)')} className="w-full rounded-xl px-4 py-3 border border-slate-700 bg-slate-950 text-sm" />
           <button
             type="submit"
             disabled={loading}
@@ -160,15 +163,7 @@ export function Login({
 
           {mode === 'linux' && (
             <p className="text-[11px] text-center text-slate-400">
-              {isHosting
-                ? tx(
-                    'Hosting kullanıcıları kendi hesap bilgileriyle, yöneticiler "root" hesabıyla giriş yapabilir.',
-                    'Hosting users sign in with their hosting account, or admins with Linux "root" credentials.',
-                  )
-                : tx(
-                    'Sistem yöneticisi: Linux "root" kullanıcı adı ve şifresi ile • Hosting kullanıcıları: kendi hesaplarıyla giriş yapar.',
-                    'Admin: sign in with Linux "root" credentials • Hosting users: sign in with their hosting accounts.',
-                  )}
+              {tx('Yönetici veya hosting hesabınla giriş yap.', 'Sign in with an administrator or hosting account.')}
             </p>
           )}
 

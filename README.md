@@ -1,5 +1,9 @@
 # VeloPanel — Fast, Lightweight PHP Hosting Control Panel
 
+> **1.1.0-beta.1** · [Yeni özellikler ve kurulum notları](docs/hosting-suite.tr.md)
+>
+> This branch adds plans, delegated site access, optional dedicated Nginx pools, MFA, revocable sessions, alerts, site tools, fleet metrics and a WHMCS module. Validate on a disposable Linux host first. Existing sites keep their runtime users. FTP credentials are independent. Backup and restore behavior is unchanged.
+
 **VeloPanel** is a modern, ultra-fast, single-binary **cPanel / WHM alternative** purpose-built for PHP applications (WordPress, Laravel, CodeIgniter, and custom PHP scripts). Powered by a **Go backend** with an embedded **React + TypeScript** UI, VeloPanel consumes **~2–8 MB RAM** at idle while providing full Linux server automation.
 
 ![VeloPanel Dashboard & Server Information](docs/screenshots/01-dashboard.png)
@@ -41,8 +45,8 @@
 - **Server Information & Hostname SSL:** Real-time CPU model/cores/frequency/cache/load average, RAM & Swap breakdown, kernel/virtualization/filesystem details on the Dashboard, plus dedicated **Panel Hostname Domain** binding with Let's Encrypt HTTPS (`:443` / `:8443`) and branded catch-all landing page on raw server IP.
 - **Security Center & Hardening:** Built-in security audit score (0–100), **UFW Firewall Manager** (add/delete Allow/Deny/Limit rules with SSH `:22` & Panel `:8080` lockout protection), **Fail2ban** intrusion prevention (`sshd` & `pure-ftpd` jails + live IP ban/unban), one-click kernel `sysctl` + `unattended-upgrades` hardening, plus VeloPanel HTTP/Auth hardening (**CSP**, **CSRF Origin guard**, **brute-force 15-min lockout**, constant-time login, and automatic session invalidation on password change).
 - **Bilingual UI (English & Turkish):** Instant `TR | EN` language switcher available on the login screen, admin sidebar, settings, and customer panel (persisted in `localStorage`).
-- **Multi-Tenant Customer Panel (RBAC):** Separate **Root/Admin (WHM)** and **Site Customer (cPanel)** views on the same login URL. Grant 10 granular per-site permissions (`Files`, `Databases`, `FTP`, `DNS`, `Backups`, `Crons (www-data only)`, `SSL`, `PHP`, `Logs`, optional `VHost Config`) enforced server-side on every API route.
-- **Pure-FTPd (FTP / Explicit FTPS):** Virtual user accounts (`PureDB`) mapped to `www-data:www-data` with per-site Chroot jailing, TLS encryption, and passive port range (`30000–30500`). Site panel users automatically receive synchronized FTP/FTPS login with the same username and password.
+- **Multi-Tenant Customer Panel (RBAC):** Separate **Root/Admin (WHM)** and **Site Customer (cPanel)** views on the same login URL. Grant per-site permissions (`Files`, `Databases`, `FTP`, `DNS`, `Backups`, `Crons, Node.js, Mail`, `SSL`, `PHP`, `Logs`, optional `VHost Config`) enforced server-side on every API route.
+- **Pure-FTPd (FTP / Explicit FTPS):** Virtual user accounts (`PureDB`) mapped to `www-data:www-data` with per-site Chroot jailing, TLS encryption, and passive port range (`30000–30500`). Create FTP/FTPS credentials separately in the FTP manager.
 - **MySQL / MariaDB + phpMyAdmin (`:8081`):** Create databases and users from both Admin and Customer panels, reset existing MySQL user passwords, download one-click `.sql` dumps (`mariadb-dump`), assign databases to sites, and launch phpMyAdmin seamlessly on both Nginx and LiteSpeed.
 - **Web File Manager & Presets:** In-browser code editor, file/folder creation, `.zip` upload & safe extraction, `www-data` permission repair, script presets (General PHP, WordPress, Laravel `/public`, MVC, Static), and one-click WordPress installation.
 - **Cron Job Manager (Root & Site-Scoped):** Atomic `/etc/cron.d/velopanel` sync with Laravel Scheduler, WordPress WP-Cron, PHP script, and cURL templates, instant "Run Now" testing, and per-job log viewer.
