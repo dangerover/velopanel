@@ -733,6 +733,14 @@ func (m *MockDriver) RestoreSiteBackup(filePath string, site store.Site, restore
 	return fmt.Sprintf("Mock restore completed for %s (files=%v, db=%v)", site.Domain, restoreFiles, restoreDB), nil
 }
 
+func (m *MockDriver) RestoreFullBackup(filePath string, sites []store.Site, restoreFiles, restoreDB bool) (string, error) {
+	return fmt.Sprintf("Mock full server restore completed (%d sites, files=%v, db=%v)", len(sites), restoreFiles, restoreDB), nil
+}
+
+func (m *MockDriver) RestoreUploadedFile(filePath, origFilename string, site store.Site, dbName string, restoreFiles, restoreDB bool) (string, error) {
+	return fmt.Sprintf("Mock uploaded backup restore completed for %s (%s, db=%s)", site.Domain, origFilename, dbName), nil
+}
+
 func (m *MockDriver) DeleteBackupFile(filePath string) error {
 	_ = os.Remove(filePath)
 	return nil
@@ -768,6 +776,23 @@ func (m *MockDriver) UploadAndPruneRemoteSSHBackup(cfg store.RemoteSSHBackupConf
 		PrunedFiles: []string{targetPrefix + "_previous.tar.gz"},
 		Message:     "Mock remote upload + previous backup pruned",
 	}, nil
+}
+
+func (m *MockDriver) ListRemoteSSHBackups(cfg store.RemoteSSHBackupConfig) ([]RemoteSSHBackupFile, error) {
+	if strings.TrimSpace(cfg.Host) == "" {
+		return nil, errors.New("remote SSH host is required")
+	}
+	return []RemoteSSHBackupFile{
+		{Filename: "example.com_20261222-030000.tar.gz", SizeBytes: 1024 * 1024 * 8, ModifiedAt: time.Now().Format(time.RFC3339)},
+	}, nil
+}
+
+func (m *MockDriver) DownloadRemoteSSHBackup(cfg store.RemoteSSHBackupConfig, filename string) (string, int64, error) {
+	dir := filepath.Join(os.TempDir(), "velopanel-mock-backups")
+	_ = os.MkdirAll(dir, 0700)
+	fp := filepath.Join(dir, filepath.Base(filename))
+	_ = os.WriteFile(fp, []byte("mock-remote-backup:"+filename), 0600)
+	return fp, 1024 * 1024 * 8, nil
 }
 
 func (m *MockDriver) EnsureDefaultVHost(sites []store.Site) error { return nil }

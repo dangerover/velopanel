@@ -466,6 +466,35 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  uploadAndRestoreBackup: async (formData: FormData): Promise<{ ok: boolean; log: string }> => {
+    const res = await fetch('/api/backups/upload-restore', {
+      method: 'POST',
+      credentials: 'same-origin',
+      body: formData,
+    })
+    const data = await res.json().catch(() => ({}))
+    if (!res.ok) {
+      throw new Error(data.error || `HTTP ${res.status}`)
+    }
+    return data
+  },
+  listRemoteSSHBackups: () =>
+    req<{ files: { filename: string; size_bytes: number; modified_at: string }[]; host: string; remote_dir: string }>(
+      '/api/backups/remote/list',
+    ),
+  restoreRemoteSSHBackup: (payload: {
+    filename: string
+    action: 'restore' | 'pull'
+    scope: 'site' | 'full'
+    site_id?: string
+    restore_files: boolean
+    restore_db: boolean
+    keep_local: boolean
+  }) =>
+    req<{ ok: boolean; log: string }>('/api/backups/remote/restore', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   deleteBackup: (id: string) => req<{ ok: boolean }>(`/api/backups/${encodeURIComponent(id)}`, { method: 'DELETE' }),
   updateBackupSchedule: (payload: Partial<BackupScheduleConfig>) =>
     req<{ ok: boolean; schedule: BackupScheduleConfig; next_run_at: string }>('/api/backups/schedule', {

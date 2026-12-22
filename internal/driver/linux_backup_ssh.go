@@ -318,3 +318,119 @@ func (d *LinuxDriver) UploadAndPruneRemoteSSHBackup(cfg store.RemoteSSHBackupCon
 		Message:     msg,
 	}, nil
 }
+
+var remoteArchiveNameRe = regexp.MustCompile(`^[a-zA-Z0-9._\-]+\.tar\.gz$`)
+
+func (d *LinuxDriver) ListRemoteSSHBackups(cfg store.RemoteSSHBackupConfig) ([]RemoteSSHBackupFile, error) {
+	client, remoteDir, err := dialRemoteSSH(cfg)
+	if err != nil {
+		return nil, err
+	}
+	defer client.Close()
+
+	qDir := shellQuote(remoteDir)
+	cmd := fmt.Sprintf(`if [ -d %s ]; then cd %s && for f in $(ls -1t -- *.tar.gz 2>/dev/null); do [ -f "$f" ] && stat -c '%%n|%%s|%%Y' -- "$f" 2>/dev/null; done; fi`, qDir, qDir)
+	out, err := runSSHCommand(client, cmd)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list remote backups: %w", err)
+	}
+
+	files := make([]RemoteSSHBackupFile, 0)
+	for _, line := range strings.Split(out, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		parts := strings.Split(line, "|")
+		if len(parts) < 3 {
+			continue
+		}
+		name := filepath.Base(strings.TrimSpace(parts[0]))
+		if !remoteArchiveNameRe.MatchString(name) {
+			continue
+		}
+		sz, _ := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64)
+		ts, _ := strconv.ParseInt(strings.TrimSpace(parts[2]), 10, 64)
+		modStr := ""
+		if ts > 0 {
+			modStr = time.Unix(ts, 0).Format(time.RFC3339)
+		}
+		files = append(files, RemoteSSHBackupFile{
+			Filename:   name,
+			SizeBytes:  sz,
+			ModifiedAt: modStr,
+		})
+	}
+	return files, nil
+}
+
+func (d *LinuxDriver) DownloadRemoteSSHBackup(cfg store.RemoteSSHBackupConfig, filename string) (string, int64, error) {
+	name := filepath.Base(strings.TrimSpace(filename))
+	if !remoteArchiveNameRe.MatchString(name) || strings.Contains(name, "..") {
+		return "", 0, fmt.Errorf("invalid remote backup filename: %q", filename)
+	}
+	if err := ensureBackupDir(); err != nil {
+		return "", 0, err
+	}
+	localFinal, err := ResolveSafePath(BackupRootDir, name)
+	if err != nil {
+		return "", 0, err
+	}
+	localTmp := localFinal + ".downloading"
+
+	client, remoteDir, err := dialRemoteSSH(cfg)
+	if err != nil {
+		return "", 0, err
+	}
+	defer client.Close()
+
+	stopKA := make(chan struct{})
+	defer close(stopKA)
+	go func() {
+		tk := time.NewTicker(30 * time.Second)
+		defer tk.Stop()
+		for {
+			select {
+			case <-stopKA:
+				return
+			case <-tk.C:
+				_, _, _ = client.SendRequest("keepalive@openssh.com", true, nil)
+			}
+		}
+	}()
+
+	remotePath := path.Join(remoteDir, name)
+	outFile, err := os.OpenFile(localTmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		return "", 0, err
+	}
+
+	sess, err := client.NewSession()
+	if err != nil {
+		outFile.Close()
+		_ = os.Remove(localTmp)
+		return "", 0, err
+	}
+	sess.Stdout = outFile
+	var stderr bytes.Buffer
+	sess.Stderr = &stderr
+	runErr := sess.Run(fmt.Sprintf("cat -- %s", shellQuote(remotePath)))
+	sess.Close()
+	outFile.Close()
+	if runErr != nil {
+		_ = os.Remove(localTmp)
+		return "", 0, fmt.Errorf("remote SSH download failed: %v (%s)", runErr, strings.TrimSpace(stderr.String()))
+	}
+
+	fi, err := os.Stat(localTmp)
+	if err != nil || fi.Size() == 0 {
+		_ = os.Remove(localTmp)
+		return "", 0, errors.New("downloaded remote backup file is empty or missing")
+	}
+	_ = os.Chmod(localTmp, 0600)
+	if err := os.Rename(localTmp, localFinal); err != nil {
+		_ = os.Remove(localTmp)
+		return "", 0, err
+	}
+	return localFinal, fi.Size(), nil
+}

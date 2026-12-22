@@ -366,10 +366,6 @@ func (d *LinuxDriver) RestoreSiteBackup(filePath string, site store.Site, restor
 		dbDir := filepath.Join(stageDir, "databases")
 		entries, err := os.ReadDir(dbDir)
 		if err == nil && len(entries) > 0 {
-			bin := "mariadb"
-			if _, err := exec.LookPath(bin); err != nil {
-				bin = "mysql"
-			}
 			for _, e := range entries {
 				if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
 					continue
@@ -379,18 +375,8 @@ func (d *LinuxDriver) RestoreSiteBackup(filePath string, site store.Site, restor
 					continue
 				}
 				sqlFile := filepath.Join(dbDir, e.Name())
-				f, err := os.Open(sqlFile)
-				if err != nil {
+				if err := restoreSingleDatabaseFile(dbName, sqlFile); err != nil {
 					return logBuf.String(), err
-				}
-				cmd := exec.Command(bin, dbName)
-				cmd.Stdin = f
-				var stderr strings.Builder
-				cmd.Stderr = &stderr
-				runErr := cmd.Run()
-				f.Close()
-				if runErr != nil {
-					return logBuf.String(), fmt.Errorf("failed to restore database %s: %s", dbName, strings.TrimSpace(stderr.String()))
 				}
 				logBuf.WriteString(fmt.Sprintf("Restored MySQL database: %s\n", dbName))
 			}
@@ -400,6 +386,196 @@ func (d *LinuxDriver) RestoreSiteBackup(filePath string, site store.Site, restor
 	}
 
 	return strings.TrimSpace(logBuf.String()), nil
+}
+
+func restoreSingleDatabaseFile(dbName, sqlFile string) error {
+	if err := ValidateDBIdent(dbName); err != nil {
+		return err
+	}
+	bin := "mariadb"
+	if _, err := exec.LookPath(bin); err != nil {
+		bin = "mysql"
+	}
+	// Ensure target database exists before importing dump
+	createCmd := exec.Command(bin, "-e", fmt.Sprintf("CREATE DATABASE IF NOT EXISTS `%s` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;", dbName))
+	var cErr strings.Builder
+	createCmd.Stderr = &cErr
+	if err := createCmd.Run(); err != nil {
+		return fmt.Errorf("failed to ensure database %s: %s", dbName, strings.TrimSpace(cErr.String()))
+	}
+
+	f, err := os.Open(sqlFile)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+
+	cmd := exec.Command(bin, dbName)
+	cmd.Stdin = f
+	var stderr strings.Builder
+	cmd.Stderr = &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("failed to restore database %s: %s", dbName, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+func (d *LinuxDriver) RestoreFullBackup(filePath string, sites []store.Site, restoreFiles, restoreDB bool) (string, error) {
+	if !restoreFiles && !restoreDB {
+		return "", errors.New("select at least files or databases to restore")
+	}
+	safePath, err := ResolveSafePath(BackupRootDir, filepath.Base(filePath))
+	if err != nil {
+		return "", err
+	}
+	if _, err := os.Stat(safePath); err != nil {
+		return "", errors.New("backup archive file does not exist on disk")
+	}
+	if err := validateTarEntriesSafe(safePath); err != nil {
+		return "", err
+	}
+
+	stageDir, err := os.MkdirTemp("", "vp-full-restore-*")
+	if err != nil {
+		return "", err
+	}
+	defer os.RemoveAll(stageDir)
+
+	if out, err := runCmd(90*time.Minute, "tar", "-xzf", safePath, "--no-same-owner", "-C", stageDir); err != nil {
+		return "", fmt.Errorf("failed to extract full backup archive: %s", out)
+	}
+
+	var logBuf strings.Builder
+
+	if restoreFiles {
+		restoredSites := 0
+		for _, st := range sites {
+			base := filepath.Base(filepath.Clean(st.RootDir))
+			srcDir := filepath.Join(stageDir, base)
+			if info, err := os.Stat(srcDir); err == nil && info.IsDir() {
+				_ = os.MkdirAll(st.RootDir, 0755)
+				if out, err := runCmd(30*time.Minute, "cp", "-a", srcDir+"/.", st.RootDir+"/"); err != nil {
+					return logBuf.String(), fmt.Errorf("failed to restore site %s: %s", st.Domain, out)
+				}
+				_, _ = runCmd(5*time.Minute, "chown", "-R", "www-data:www-data", st.RootDir)
+				logBuf.WriteString(fmt.Sprintf("Restored site files: %s -> %s\n", st.Domain, st.RootDir))
+				restoredSites++
+			}
+		}
+		if restoredSites == 0 {
+			logBuf.WriteString("No matching site directories found inside full archive.\n")
+		}
+	}
+
+	if restoreDB {
+		dbDir := filepath.Join(stageDir, "databases")
+		entries, err := os.ReadDir(dbDir)
+		if err == nil && len(entries) > 0 {
+			for _, e := range entries {
+				if e.IsDir() || !strings.HasSuffix(e.Name(), ".sql") {
+					continue
+				}
+				dbName := strings.TrimSuffix(e.Name(), ".sql")
+				if err := ValidateDBIdent(dbName); err != nil {
+					continue
+				}
+				sqlFile := filepath.Join(dbDir, e.Name())
+				if err := restoreSingleDatabaseFile(dbName, sqlFile); err != nil {
+					return logBuf.String(), err
+				}
+				logBuf.WriteString(fmt.Sprintf("Restored MySQL database: %s\n", dbName))
+			}
+		} else {
+			logBuf.WriteString("No database SQL dumps found inside full archive.\n")
+		}
+	}
+
+	return strings.TrimSpace(logBuf.String()), nil
+}
+
+func (d *LinuxDriver) RestoreUploadedFile(filePath, origFilename string, site store.Site, dbName string, restoreFiles, restoreDB bool) (string, error) {
+	lower := strings.ToLower(strings.TrimSpace(origFilename))
+	switch {
+	case strings.HasSuffix(lower, ".sql"):
+		if strings.TrimSpace(dbName) == "" {
+			return "", errors.New("target database name is required to restore a .sql file")
+		}
+		if err := restoreSingleDatabaseFile(dbName, filePath); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Restored SQL dump (%s) into MySQL database: %s", filepath.Base(origFilename), dbName), nil
+
+	case strings.HasSuffix(lower, ".sql.gz"):
+		if strings.TrimSpace(dbName) == "" {
+			return "", errors.New("target database name is required to restore a .sql.gz file")
+		}
+		tmpSQL, err := os.CreateTemp("", "vp-sqlgz-*.sql")
+		if err != nil {
+			return "", err
+		}
+		tmpSQLPath := tmpSQL.Name()
+		tmpSQL.Close()
+		defer os.Remove(tmpSQLPath)
+
+		cmd := exec.Command("gzip", "-dc", filePath)
+		outFile, err := os.OpenFile(tmpSQLPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+		if err != nil {
+			return "", err
+		}
+		cmd.Stdout = outFile
+		var stderr strings.Builder
+		cmd.Stderr = &stderr
+		runErr := cmd.Run()
+		outFile.Close()
+		if runErr != nil {
+			return "", fmt.Errorf("failed to decompress .sql.gz: %s", strings.TrimSpace(stderr.String()))
+		}
+		if err := restoreSingleDatabaseFile(dbName, tmpSQLPath); err != nil {
+			return "", err
+		}
+		return fmt.Sprintf("Restored compressed SQL dump (%s) into MySQL database: %s", filepath.Base(origFilename), dbName), nil
+
+	case strings.HasSuffix(lower, ".zip"):
+		_ = os.MkdirAll(site.RootDir, 0755)
+		dest := site.RootDir
+		if strings.TrimSpace(site.PublicSubdir) != "" {
+			dest = filepath.Join(site.RootDir, site.PublicSubdir)
+			_ = os.MkdirAll(dest, 0755)
+		}
+		n, err := SafeUnzip(filePath, dest)
+		if err != nil {
+			return "", fmt.Errorf("zip restore failed: %w", err)
+		}
+		_, _ = runCmd(5*time.Minute, "chown", "-R", "www-data:www-data", site.RootDir)
+		return fmt.Sprintf("Extracted %d files from %s into %s (www-data:www-data)", n, filepath.Base(origFilename), dest), nil
+
+	case strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz"):
+		// Check if it's a standard VeloPanel archive (manifest.json / databases/ / files.tar.gz)
+		out, err := d.RestoreSiteBackup(filePath, site, restoreFiles, restoreDB)
+		if err != nil {
+			return out, err
+		}
+		// If archive had no manifest/site-folder match (generic tar.gz of website files), extract into public_subdir
+		if restoreFiles && strings.Contains(out, "No site files found inside archive") {
+			if err := validateTarEntriesSafe(filePath); err != nil {
+				return out, err
+			}
+			dest := site.RootDir
+			if strings.TrimSpace(site.PublicSubdir) != "" {
+				dest = filepath.Join(site.RootDir, site.PublicSubdir)
+			}
+			_ = os.MkdirAll(dest, 0755)
+			if tout, terr := runCmd(30*time.Minute, "tar", "-xzf", filePath, "--no-same-owner", "-C", dest); terr != nil {
+				return out, fmt.Errorf("failed to extract generic tar.gz: %s", tout)
+			}
+			_, _ = runCmd(5*time.Minute, "chown", "-R", "www-data:www-data", site.RootDir)
+			return fmt.Sprintf("Extracted archive %s directly into %s (www-data:www-data)", filepath.Base(origFilename), dest), nil
+		}
+		return out, nil
+
+	default:
+		return "", errors.New("unsupported backup format (supported: .tar.gz, .tgz, .zip, .sql, .sql.gz)")
+	}
 }
 
 func (d *LinuxDriver) DeleteBackupFile(filePath string) error {

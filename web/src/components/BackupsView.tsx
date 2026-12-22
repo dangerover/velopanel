@@ -18,6 +18,8 @@ import {
   Globe,
   X,
   CloudUpload,
+  CloudDownload,
+  Upload,
   PlugZap,
   CheckCircle2,
   KeyRound,
@@ -30,6 +32,7 @@ import type {
   BackupScheduleConfig,
   BackupSchedulerProgress,
   BackupStorageStats,
+  DatabaseRecord,
   RemoteSSHBackupConfig,
   RemoteSSHTestResult,
   Site,
@@ -138,7 +141,33 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
     }
   }
 
-  // Restore modal
+  const [activeTab, setActiveTab] = useState<'backup' | 'restore'>('backup')
+
+  // Upload & Restore from PC state
+  const [uploadFile, setUploadFile] = useState<File | null>(null)
+  const [uploadScope, setUploadScope] = useState<'site' | 'full'>('site')
+  const [uploadSiteId, setUploadSiteId] = useState(siteId || '')
+  const [uploadDbName, setUploadDbName] = useState('')
+  const [uploadRestoreFiles, setUploadRestoreFiles] = useState(true)
+  const [uploadRestoreDB, setUploadRestoreDB] = useState(true)
+  const [uploadKeepArchive, setUploadKeepArchive] = useState(false)
+  const [uploadingRestore, setUploadingRestore] = useState(false)
+  const [databases, setDatabases] = useState<DatabaseRecord[]>([])
+
+  // Remote SSH Browse & Restore state
+  const [remoteFiles, setRemoteFiles] = useState<{ filename: string; size_bytes: number; modified_at: string }[]>([])
+  const [loadingRemote, setLoadingRemote] = useState(false)
+  const [remoteLoadedOnce, setRemoteLoadedOnce] = useState(false)
+  const [remoteRestoreTarget, setRemoteRestoreTarget] = useState<{ filename: string; size_bytes: number; modified_at: string } | null>(null)
+  const [remoteRestoreScope, setRemoteRestoreScope] = useState<'site' | 'full'>('site')
+  const [remoteRestoreSiteId, setRemoteRestoreSiteId] = useState(siteId || '')
+  const [remoteRestoreFiles, setRemoteRestoreFiles] = useState(true)
+  const [remoteRestoreDB, setRemoteRestoreDB] = useState(true)
+  const [remoteKeepLocal, setRemoteKeepLocal] = useState(true)
+  const [remoteRestoring, setRemoteRestoring] = useState(false)
+  const [remotePullingFile, setRemotePullingFile] = useState<string | null>(null)
+
+  // Restore modal (local archive)
   const [restoreTarget, setRestoreTarget] = useState<BackupRecord | null>(null)
   const [restoreFiles, setRestoreFiles] = useState(true)
   const [restoreDB, setRestoreDB] = useState(true)
@@ -200,7 +229,17 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
         if (!selectedSite && sRes.sites?.length > 0) {
           setSelectedSite(sRes.sites[0].id)
         }
+        if (!uploadSiteId && sRes.sites?.length > 0) {
+          setUploadSiteId(sRes.sites[0].id)
+        }
+        if (!remoteRestoreSiteId && sRes.sites?.length > 0) {
+          setRemoteRestoreSiteId(sRes.sites[0].id)
+        }
       }
+      api
+        .listDatabases(siteId)
+        .then((dRes) => setDatabases(dRes.databases || []))
+        .catch(() => {})
     } catch (e: any) {
       notify(e.message, 'err')
     } finally {
@@ -292,6 +331,129 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
       notify(e.message, 'err')
     } finally {
       setRestoring(false)
+    }
+  }
+
+  const runUploadRestore = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!uploadFile) {
+      notify(tx('Lütfen bir yedek dosyası seçin (.tar.gz, .zip veya .sql)', 'Please select a backup file (.tar.gz, .zip, or .sql)'), 'err')
+      return
+    }
+    const lower = uploadFile.name.toLowerCase()
+    const isSQL = lower.endsWith('.sql') || lower.endsWith('.sql.gz')
+    const targetScope = isAdmin ? uploadScope : 'site'
+    const targetSiteId = siteId || uploadSiteId
+    if (targetScope === 'site' && !targetSiteId) {
+      notify(tx('Lütfen hedef siteyi seçin', 'Please select a target site'), 'err')
+      return
+    }
+    const ok = window.confirm(
+      tx(
+        `"${uploadFile.name}" yedeği geri yüklensin mi?\n\nMevcut dosya veya veritabanı içeriklerinin üzerine yazılacaktır.`,
+        `Restore "${uploadFile.name}"?\n\nExisting files or database tables will be overwritten.`,
+      ),
+    )
+    if (!ok) return
+
+    setUploadingRestore(true)
+    setRestoreLog('')
+    try {
+      const fd = new FormData()
+      fd.append('file', uploadFile)
+      fd.append('scope', targetScope)
+      if (targetScope === 'site') fd.append('site_id', targetSiteId)
+      if (isSQL && uploadDbName) fd.append('db_name', uploadDbName)
+      fd.append('restore_files', String(uploadRestoreFiles))
+      fd.append('restore_db', String(uploadRestoreDB))
+      fd.append('keep_archive', String(uploadKeepArchive))
+      const res = await api.uploadAndRestoreBackup(fd)
+      setRestoreLog(res.log || tx('Geri yükleme tamamlandı.', 'Restore completed.'))
+      notify(tx('Yüklenen yedek başarıyla geri yüklendi!', 'Uploaded backup restored successfully!'))
+      setUploadFile(null)
+      await load(true)
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setUploadingRestore(false)
+    }
+  }
+
+  const fetchRemoteBackups = async () => {
+    setLoadingRemote(true)
+    try {
+      const res = await api.listRemoteSSHBackups()
+      setRemoteFiles(res.files || [])
+      setRemoteLoadedOnce(true)
+      notify(tx(`Uzak sunucuda ${(res.files || []).length} yedek arşivi bulundu`, `Found ${(res.files || []).length} backup archive(s) on remote server`))
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setLoadingRemote(false)
+    }
+  }
+
+  const openRemoteRestoreModal = (rf: { filename: string; size_bytes: number; modified_at: string }) => {
+    setRemoteRestoreTarget(rf)
+    const isFull = rf.filename.startsWith('velopanel-full')
+    setRemoteRestoreScope(isFull ? 'full' : 'site')
+    if (!isFull) {
+      const matched = sites.find((s) => rf.filename.startsWith(`${s.domain}_`))
+      if (matched) setRemoteRestoreSiteId(matched.id)
+      else if (sites.length > 0 && !remoteRestoreSiteId) setRemoteRestoreSiteId(sites[0].id)
+    }
+    setRemoteRestoreFiles(true)
+    setRemoteRestoreDB(true)
+    setRemoteKeepLocal(true)
+  }
+
+  const pullRemoteBackupOnly = async (rf: { filename: string }) => {
+    setRemotePullingFile(rf.filename)
+    try {
+      const matched = sites.find((s) => rf.filename.startsWith(`${s.domain}_`))
+      const isFull = rf.filename.startsWith('velopanel-full')
+      const res = await api.restoreRemoteSSHBackup({
+        filename: rf.filename,
+        action: 'pull',
+        scope: isFull ? 'full' : 'site',
+        site_id: matched?.id || '',
+        restore_files: false,
+        restore_db: false,
+        keep_local: true,
+      })
+      setRestoreLog(res.log || '')
+      notify(tx(`${rf.filename} yerel yedek arşivine indirildi!`, `Downloaded ${rf.filename} into local archives!`))
+      await load(true)
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setRemotePullingFile(null)
+    }
+  }
+
+  const runRemoteRestore = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!remoteRestoreTarget) return
+    setRemoteRestoring(true)
+    setRestoreLog('')
+    try {
+      const res = await api.restoreRemoteSSHBackup({
+        filename: remoteRestoreTarget.filename,
+        action: 'restore',
+        scope: remoteRestoreScope,
+        site_id: remoteRestoreScope === 'site' ? remoteRestoreSiteId : undefined,
+        restore_files: remoteRestoreFiles,
+        restore_db: remoteRestoreDB,
+        keep_local: remoteKeepLocal,
+      })
+      setRestoreLog(res.log || '')
+      notify(tx(`${remoteRestoreTarget.filename} uzak sunucudan çekilip geri yüklendi!`, `Pulled & restored ${remoteRestoreTarget.filename}!`))
+      setRemoteRestoreTarget(null)
+      await load(true)
+    } catch (err: any) {
+      notify(err.message, 'err')
+    } finally {
+      setRemoteRestoring(false)
     }
   }
 
@@ -468,13 +630,39 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
             )}
           </p>
         </div>
-        <button
-          onClick={() => load()}
-          className="px-3.5 py-2 rounded-xl bg-[#131c2e] hover:bg-[#1a253b] text-slate-300 text-xs font-medium inline-flex items-center gap-1.5 border border-[#1e2b45]"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 ${schedRunning ? 'animate-spin' : ''}`} />
-          {tx('Yenile', 'Refresh')}
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            onClick={() => setActiveTab('backup')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition ${
+              activeTab === 'backup'
+                ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                : 'bg-[#131c2e] border-[#1e2b45] text-slate-300 hover:text-white'
+            }`}
+          >
+            <Archive className="w-3.5 h-3.5" />
+            {tx('Yedek Al & Zamanla', 'Backup & Schedule')}
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('restore')}
+            className={`px-4 py-2 rounded-xl text-xs font-semibold inline-flex items-center gap-1.5 border transition ${
+              activeTab === 'restore'
+                ? 'bg-amber-500/20 border-amber-500/50 text-amber-200 shadow-lg shadow-amber-500/10'
+                : 'bg-amber-500/10 border-amber-500/30 text-amber-300 hover:bg-amber-500/20'
+            }`}
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+            {tx('Yedek Geri Yükle', 'Restore Backup')}
+          </button>
+          <button
+            onClick={() => load()}
+            className="px-3.5 py-2 rounded-xl bg-[#131c2e] hover:bg-[#1a253b] text-slate-300 text-xs font-medium inline-flex items-center gap-1.5 border border-[#1e2b45]"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${schedRunning ? 'animate-spin' : ''}`} />
+            {tx('Yenile', 'Refresh')}
+          </button>
+        </div>
       </div>
 
       {/* KPI Cards */}
@@ -526,7 +714,227 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
         </div>
       </div>
 
+      {/* Dedicated Restore Center (Upload from PC + Remote SSH Pull & Restore) */}
+      {activeTab === 'restore' && (
+        <div className={`grid grid-cols-1 ${isAdmin ? 'lg:grid-cols-2' : ''} gap-5`}>
+          {/* Upload & Restore from Computer */}
+          <form onSubmit={runUploadRestore} className="bg-[#0f1623] border border-amber-500/30 rounded-2xl p-5 space-y-4">
+            <div>
+              <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                <Upload className="w-4 h-4 text-amber-400" />
+                {tx('Bilgisayardan Yedek Yükle & Geri Yükle', 'Upload Backup from Computer & Restore')}
+              </h2>
+              <p className="text-[11px] text-slate-400 mt-1">
+                {tx(
+                  'VeloPanel arşivi (.tar.gz / .tgz), site dosyası (.zip) veya MySQL veritabanı (.sql / .sql.gz) dosyasını yükleyip tek tıkla geri yükleyin.',
+                  'Upload a VeloPanel archive (.tar.gz / .tgz), website files (.zip), or MySQL dump (.sql / .sql.gz) and restore in one click.',
+                )}
+              </p>
+            </div>
+
+            {isAdmin && (
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setUploadScope('site')}
+                  className={`p-2.5 rounded-xl border text-left transition ${
+                    uploadScope === 'site'
+                      ? 'bg-amber-500/15 border-amber-500/40 text-amber-200'
+                      : 'bg-[#090d16] border-[#1e2b45] text-slate-400'
+                  }`}
+                >
+                  <div className="text-xs font-semibold flex items-center gap-1.5">
+                    <Globe className="w-3.5 h-3.5" /> {tx('Tek Siteye Geri Yükle', 'Restore to Site')}
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setUploadScope('full')}
+                  className={`p-2.5 rounded-xl border text-left transition ${
+                    uploadScope === 'full'
+                      ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200'
+                      : 'bg-[#090d16] border-[#1e2b45] text-slate-400'
+                  }`}
+                >
+                  <div className="text-xs font-semibold flex items-center gap-1.5">
+                    <Server className="w-3.5 h-3.5" /> {tx('Tam Sunucu (.tar.gz)', 'Full Server (.tar.gz)')}
+                  </div>
+                </button>
+              </div>
+            )}
+
+            {uploadScope === 'site' && isAdmin && (
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{tx('Hedef Site', 'Target Site')}</label>
+                <select
+                  required
+                  value={uploadSiteId}
+                  onChange={(e) => setUploadSiteId(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs text-white"
+                >
+                  {sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.domain}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div>
+              <label className="block text-[11px] text-slate-400 mb-1">
+                {tx('Yedek Dosyası (.tar.gz, .tgz, .zip, .sql, .sql.gz)', 'Backup File (.tar.gz, .tgz, .zip, .sql, .sql.gz)')}
+              </label>
+              <input
+                type="file"
+                accept=".tar.gz,.tgz,.gz,.zip,.sql"
+                onChange={(e) => setUploadFile(e.target.files?.[0] || null)}
+                className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs text-slate-200 file:mr-3 file:py-1 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-semibold file:bg-amber-500/20 file:text-amber-300 hover:file:bg-amber-500/30"
+              />
+              {uploadFile && (
+                <div className="text-[11px] font-mono text-emerald-300 mt-1">
+                  {uploadFile.name} ({fmtSize(uploadFile.size)})
+                </div>
+              )}
+            </div>
+
+            {uploadFile && (uploadFile.name.toLowerCase().endsWith('.sql') || uploadFile.name.toLowerCase().endsWith('.sql.gz')) && (
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{tx('Hedef MySQL Veritabanı', 'Target MySQL Database')}</label>
+                <select
+                  value={uploadDbName}
+                  onChange={(e) => setUploadDbName(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                >
+                  <option value="">{tx('Sitenin bağlı ilk veritabanı (otomatik)', 'Site first linked database (auto)')}</option>
+                  {databases
+                    .filter((d) => !uploadSiteId || !isAdmin || d.site_id === (siteId || uploadSiteId))
+                    .map((d) => (
+                      <option key={d.id} value={d.name}>
+                        {d.name} ({d.username})
+                      </option>
+                    ))}
+                </select>
+              </div>
+            )}
+
+            {(!uploadFile || uploadFile.name.toLowerCase().endsWith('.tar.gz') || uploadFile.name.toLowerCase().endsWith('.tgz')) && (
+              <div className="space-y-2 text-xs text-slate-300">
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={uploadRestoreFiles}
+                    onChange={(e) => setUploadRestoreFiles(e.target.checked)}
+                    className="rounded border-slate-600 bg-[#090d16] text-amber-500"
+                  />
+                  {tx('Site Dosyalarını Geri Yükle (/var/www/...)', 'Restore Site Files (/var/www/...)')}
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={uploadRestoreDB}
+                    onChange={(e) => setUploadRestoreDB(e.target.checked)}
+                    className="rounded border-slate-600 bg-[#090d16] text-amber-500"
+                  />
+                  {tx('MySQL Veritabanlarını Geri Yükle', 'Restore MySQL Databases')}
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer text-slate-400">
+                  <input
+                    type="checkbox"
+                    checked={uploadKeepArchive}
+                    onChange={(e) => setUploadKeepArchive(e.target.checked)}
+                    className="rounded border-slate-600 bg-[#090d16] text-cyan-500"
+                  />
+                  {tx('Yüklenen .tar.gz arşivini yerel yedek listesinde de sakla', 'Also save uploaded .tar.gz into local archive list')}
+                </label>
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={uploadingRestore || !uploadFile}
+              className="w-full py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs inline-flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20"
+            >
+              <RotateCcw className={`w-4 h-4 ${uploadingRestore ? 'animate-spin' : ''}`} />
+              {uploadingRestore ? tx('Yükleniyor ve Geri Yükleniyor...', 'Uploading & Restoring...') : tx('Yükle ve Geri Yükle', 'Upload & Restore Now')}
+            </button>
+          </form>
+
+          {/* Remote SSH Pull & Restore (Admin only) */}
+          {isAdmin && (
+            <div className="bg-[#0f1623] border border-cyan-500/30 rounded-2xl p-5 space-y-4">
+              <div className="flex items-start justify-between gap-3 flex-wrap">
+                <div>
+                  <h2 className="text-sm font-bold text-white flex items-center gap-2">
+                    <CloudDownload className="w-4 h-4 text-cyan-400" />
+                    {tx('Uzak SSH Sunucusundan Geri Yükle', 'Restore from Remote SSH Server')}
+                  </h2>
+                  <p className="text-[11px] text-slate-400 mt-1">
+                    {schedule?.remote_ssh?.host
+                      ? `${schedule.remote_ssh.username}@${schedule.remote_ssh.host}:${schedule.remote_ssh.remote_dir}`
+                      : tx('Önce "Yedek Al & Zamanla" sekmesinden Uzak SSH sunucusunu yapılandırın.', 'Configure Remote SSH settings in the Backup & Schedule tab first.')}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={fetchRemoteBackups}
+                  disabled={loadingRemote || !schedule?.remote_ssh?.host}
+                  className="px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-200 text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingRemote ? 'animate-spin' : ''}`} />
+                  {loadingRemote ? tx('Bağlanıyor...', 'Fetching...') : tx('Uzak Yedekleri Listele', 'List Remote Backups')}
+                </button>
+              </div>
+
+              {!remoteLoadedOnce ? (
+                <div className="py-10 text-center text-xs text-slate-500 border border-dashed border-[#1e2b45] rounded-xl">
+                  {schedule?.remote_ssh?.host
+                    ? tx('Uzak SSH sunucusundaki .tar.gz yedeklerini görmek için "Uzak Yedekleri Listele" butonuna tıklayın.', 'Click "List Remote Backups" to browse .tar.gz archives on your remote SSH server.')
+                    : tx('Uzak SSH sunucusu henüz tanımlanmamış.', 'No remote SSH backup server configured yet.')}
+                </div>
+              ) : remoteFiles.length === 0 ? (
+                <div className="py-8 text-center text-xs text-slate-500 border border-dashed border-[#1e2b45] rounded-xl">
+                  {tx('Uzak dizinde .tar.gz yedek dosyası bulunamadı.', 'No .tar.gz backup archives found in remote directory.')}
+                </div>
+              ) : (
+                <div className="divide-y divide-[#1a253b] max-h-80 overflow-y-auto pr-1">
+                  {remoteFiles.map((rf) => (
+                    <div key={rf.filename} className="py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-xs font-mono font-semibold text-white truncate">{rf.filename}</div>
+                        <div className="text-[11px] text-slate-400">
+                          {fmtSize(rf.size_bytes)} {rf.modified_at ? `• ${new Date(rf.modified_at).toLocaleString()}` : ''}
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          disabled={remotePullingFile === rf.filename}
+                          onClick={() => pullRemoteBackupOnly(rf)}
+                          className="px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-cyan-300 text-[11px] font-medium inline-flex items-center gap-1 disabled:opacity-50"
+                        >
+                          <Download className="w-3 h-3" />
+                          {remotePullingFile === rf.filename ? tx('Çekiliyor...', 'Pulling...') : tx('Sunucuya Çek', 'Pull')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openRemoteRestoreModal(rf)}
+                          className="px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 text-[11px] font-semibold inline-flex items-center gap-1"
+                        >
+                          <RotateCcw className="w-3 h-3" /> {tx('Geri Yükle', 'Restore')}
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Create Manual Backup + Schedule & Remote SSH */}
+      {activeTab === 'backup' && (
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
         {/* Create Manual Backup */}
         <form onSubmit={createBackup} className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-4">
@@ -1057,11 +1465,111 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
           </form>
         )}
       </div>
+      )}
 
       {restoreLog && (
-        <pre className="bg-[#090d16] border border-emerald-500/30 rounded-2xl p-4 text-xs font-mono text-emerald-300 overflow-x-auto">
-          {restoreLog}
-        </pre>
+        <div className="bg-[#090d16] border border-emerald-500/30 rounded-2xl p-4 space-y-2">
+          <div className="flex items-center justify-between text-xs font-semibold text-emerald-300">
+            <span className="inline-flex items-center gap-1.5">
+              <CheckCircle2 className="w-4 h-4" /> {tx('Geri Yükleme Günlüğü', 'Restore Output Log')}
+            </span>
+            <button type="button" onClick={() => setRestoreLog('')} className="text-slate-400 hover:text-white">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <pre className="text-xs font-mono text-emerald-200 overflow-x-auto whitespace-pre-wrap">{restoreLog}</pre>
+        </div>
+      )}
+
+      {/* Remote SSH Restore Confirmation Modal */}
+      {remoteRestoreTarget && (
+        <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
+          <form
+            onSubmit={runRemoteRestore}
+            className="bg-[#0f1623] border border-cyan-500/40 rounded-2xl p-6 max-w-md w-full space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold text-white flex items-center gap-2">
+                <CloudDownload className="w-4 h-4 text-cyan-400" />
+                {tx('Uzak SSH Yedeğini Geri Yükle', 'Restore Remote SSH Backup')}
+              </h3>
+              <button type="button" onClick={() => setRemoteRestoreTarget(null)} className="text-slate-400 hover:text-white">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="text-xs text-slate-300 space-y-1">
+              <div className="font-mono text-cyan-300 text-[11px] break-all">{remoteRestoreTarget.filename}</div>
+              <div className="text-slate-400">{fmtSize(remoteRestoreTarget.size_bytes)}</div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setRemoteRestoreScope('site')}
+                className={`p-2 rounded-xl border text-xs font-semibold ${
+                  remoteRestoreScope === 'site' ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-200' : 'bg-[#090d16] border-[#1e2b45] text-slate-400'
+                }`}
+              >
+                {tx('Tek Site', 'Single Site')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setRemoteRestoreScope('full')}
+                className={`p-2 rounded-xl border text-xs font-semibold ${
+                  remoteRestoreScope === 'full' ? 'bg-cyan-500/15 border-cyan-500/40 text-cyan-200' : 'bg-[#090d16] border-[#1e2b45] text-slate-400'
+                }`}
+              >
+                {tx('Tam Sunucu', 'Full Server')}
+              </button>
+            </div>
+
+            {remoteRestoreScope === 'site' && (
+              <div>
+                <label className="block text-[11px] text-slate-400 mb-1">{tx('Hedef Site', 'Target Site')}</label>
+                <select
+                  required
+                  value={remoteRestoreSiteId}
+                  onChange={(e) => setRemoteRestoreSiteId(e.target.value)}
+                  className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs text-white"
+                >
+                  {sites.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.domain}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+
+            <div className="space-y-2 text-xs text-slate-200">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={remoteRestoreFiles} onChange={(e) => setRemoteRestoreFiles(e.target.checked)} />
+                {tx('Site Dosyalarını Geri Yükle', 'Restore Site Files')}
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input type="checkbox" checked={remoteRestoreDB} onChange={(e) => setRemoteRestoreDB(e.target.checked)} />
+                {tx('MySQL Veritabanlarını Geri Yükle', 'Restore MySQL Databases')}
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer text-slate-400">
+                <input type="checkbox" checked={remoteKeepLocal} onChange={(e) => setRemoteKeepLocal(e.target.checked)} />
+                {tx('Çekilen arşivi yerel yedek listesinde tut', 'Keep pulled archive in local backups')}
+              </label>
+            </div>
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button type="button" onClick={() => setRemoteRestoreTarget(null)} className="px-4 py-2 rounded-xl bg-[#131c2e] text-slate-300 text-xs font-medium">
+                {tx('İptal', 'Cancel')}
+              </button>
+              <button
+                type="submit"
+                disabled={remoteRestoring || (!remoteRestoreFiles && !remoteRestoreDB)}
+                className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-slate-950 font-semibold text-xs"
+              >
+                {remoteRestoring ? tx('Çekiliyor & Geri Yükleniyor...', 'Pulling & Restoring...') : tx('Çek ve Geri Yükle', 'Pull & Restore')}
+              </button>
+            </div>
+          </form>
+        </div>
       )}
 
       {/* Restore Confirmation Modal */}
@@ -1210,19 +1718,17 @@ export function BackupsView({ isAdmin = true, siteId, siteDomain, notify }: Prop
                       >
                         <Download className="w-3.5 h-3.5" /> {tx('İndir', 'Download')}
                       </a>
-                      {b.scope === 'site' && (
-                        <button
-                          onClick={() => {
-                            setRestoreTarget(b)
-                            setRestoreFiles(b.includes_files)
-                            setRestoreDB(b.includes_db)
-                          }}
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-medium mr-1.5"
-                          title={tx('Geri Yükle', 'Restore')}
-                        >
-                          <RotateCcw className="w-3.5 h-3.5" /> {tx('Geri Yükle', 'Restore')}
-                        </button>
-                      )}
+                      <button
+                        onClick={() => {
+                          setRestoreTarget(b)
+                          setRestoreFiles(b.includes_files)
+                          setRestoreDB(b.includes_db)
+                        }}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 font-medium mr-1.5"
+                        title={tx('Geri Yükle', 'Restore')}
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" /> {tx('Geri Yükle', 'Restore')}
+                      </button>
                       <button
                         onClick={() => removeBackup(b)}
                         className="p-1.5 rounded-lg hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"

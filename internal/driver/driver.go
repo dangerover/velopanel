@@ -336,10 +336,14 @@ type Driver interface {
 	CreateSiteBackup(site store.Site, dbNames []string, includeFiles, includeDB bool) (*BackupArchiveResult, error)
 	CreateFullBackup(sites []store.Site, dbs []store.Database, dataDir string) (*BackupArchiveResult, error)
 	RestoreSiteBackup(filePath string, site store.Site, restoreFiles, restoreDB bool) (string, error)
+	RestoreFullBackup(filePath string, sites []store.Site, restoreFiles, restoreDB bool) (string, error)
+	RestoreUploadedFile(filePath, origFilename string, site store.Site, dbName string, restoreFiles, restoreDB bool) (string, error)
 	DeleteBackupFile(filePath string) error
 	GetBackupStorageStats() (*BackupStorageStats, error)
 	TestRemoteSSHBackup(cfg store.RemoteSSHBackupConfig) (*RemoteSSHTestResult, error)
 	UploadAndPruneRemoteSSHBackup(cfg store.RemoteSSHBackupConfig, localFilePath, targetPrefix string) (*RemoteSSHUploadResult, error)
+	ListRemoteSSHBackups(cfg store.RemoteSSHBackupConfig) ([]RemoteSSHBackupFile, error)
+	DownloadRemoteSSHBackup(cfg store.RemoteSSHBackupConfig, filename string) (string, int64, error)
 
 	// Server Hostname Domain & Panel SSL
 	EnsureDefaultVHost(sites []store.Site) error
@@ -524,6 +528,12 @@ type RemoteSSHUploadResult struct {
 	SizeBytes   int64    `json:"size_bytes"`
 	PrunedFiles []string `json:"pruned_files"`
 	Message     string   `json:"message"`
+}
+
+type RemoteSSHBackupFile struct {
+	Filename   string `json:"filename"`
+	SizeBytes  int64  `json:"size_bytes"`
+	ModifiedAt string `json:"modified_at"`
 }
 
 type DNSStatus struct {

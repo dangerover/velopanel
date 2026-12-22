@@ -2,6 +2,7 @@ package api
 
 import (
 	"fmt"
+	"io"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -300,19 +301,6 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "Backup not found")
 		return
 	}
-	if rec.Scope != "site" {
-		writeError(w, http.StatusBadRequest, "Full server archives must be extracted manually or via site backups")
-		return
-	}
-	if !su.IsAdmin() && (!su.Permissions.Backups || rec.SiteID != su.SiteID) {
-		writeError(w, http.StatusForbidden, "Access denied")
-		return
-	}
-	site, ok := s.store.GetSite(rec.SiteID)
-	if !ok {
-		writeError(w, http.StatusNotFound, "Target site no longer exists")
-		return
-	}
 
 	var req struct {
 		RestoreFiles *bool `json:"restore_files"`
@@ -326,6 +314,33 @@ func (s *Server) handleRestoreBackup(w http.ResponseWriter, r *http.Request) {
 	rdb := true
 	if req.RestoreDB != nil {
 		rdb = *req.RestoreDB
+	}
+
+	if rec.Scope == "full" {
+		if !su.IsAdmin() {
+			writeError(w, http.StatusForbidden, "Full server restore is restricted to root admin")
+			return
+		}
+		sites := s.store.ListSites()
+		out, err := s.driver.RestoreFullBackup(rec.FilePath, sites, rf, rdb)
+		if err != nil {
+			s.store.LogActivity("backup_restore", "full-server", "error", err.Error())
+			writeError(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		s.store.LogActivity("backup_restore", "full-server", "ok", fmt.Sprintf("Restored full backup %s (files=%v, db=%v)", rec.Filename, rf, rdb))
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": out})
+		return
+	}
+
+	if !su.IsAdmin() && (!su.Permissions.Backups || rec.SiteID != su.SiteID) {
+		writeError(w, http.StatusForbidden, "Access denied")
+		return
+	}
+	site, ok := s.store.GetSite(rec.SiteID)
+	if !ok {
+		writeError(w, http.StatusNotFound, "Target site no longer exists")
+		return
 	}
 
 	out, err := s.driver.RestoreSiteBackup(rec.FilePath, site, rf, rdb)
@@ -571,4 +586,331 @@ func (s *Server) handleStopScheduledBackup(w http.ResponseWriter, r *http.Reques
 		"ok":      true,
 		"message": "Stop requested; backup job will stop cleanly after current step",
 	})
+}
+
+func (s *Server) handleUploadAndRestoreBackup(w http.ResponseWriter, r *http.Request) {
+	su := getSession(r)
+	if !su.IsAdmin() && !su.Permissions.Backups {
+		writeError(w, http.StatusForbidden, "Backup restore permission required")
+		return
+	}
+
+	// Allow up to 4GB backup archive uploads (streamed to disk via temp files beyond 32MB)
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<30)
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		writeError(w, http.StatusBadRequest, "Failed to read uploaded backup file: "+err.Error())
+		return
+	}
+	defer func() {
+		if r.MultipartForm != nil {
+			_ = r.MultipartForm.RemoveAll()
+		}
+	}()
+
+	file, header, err := r.FormFile("file")
+	if err != nil {
+		writeError(w, http.StatusBadRequest, "Backup file is required")
+		return
+	}
+	defer file.Close()
+
+	origName := filepath.Base(strings.TrimSpace(header.Filename))
+	lower := strings.ToLower(origName)
+	if !strings.HasSuffix(lower, ".tar.gz") && !strings.HasSuffix(lower, ".tgz") &&
+		!strings.HasSuffix(lower, ".zip") && !strings.HasSuffix(lower, ".sql") && !strings.HasSuffix(lower, ".sql.gz") {
+		writeError(w, http.StatusBadRequest, "Unsupported file format (supported: .tar.gz, .tgz, .zip, .sql, .sql.gz)")
+		return
+	}
+
+	scope := strings.ToLower(strings.TrimSpace(r.FormValue("scope")))
+	if scope == "" {
+		scope = "site"
+	}
+	if scope == "full" && !su.IsAdmin() {
+		writeError(w, http.StatusForbidden, "Full server restore is restricted to root admin")
+		return
+	}
+
+	rf := strings.ToLower(strings.TrimSpace(r.FormValue("restore_files"))) != "false"
+	rdb := strings.ToLower(strings.TrimSpace(r.FormValue("restore_db"))) != "false"
+	keepArchive := strings.ToLower(strings.TrimSpace(r.FormValue("keep_archive"))) == "true"
+	dbName := strings.TrimSpace(r.FormValue("db_name"))
+
+	var targetSite store.Site
+	if scope == "site" {
+		siteID := strings.TrimSpace(r.FormValue("site_id"))
+		if !su.IsAdmin() {
+			siteID = su.SiteID
+		}
+		st, ok := s.store.GetSite(siteID)
+		if !ok {
+			writeError(w, http.StatusNotFound, "Target site not found")
+			return
+		}
+		targetSite = st
+		// If restoring a .sql/.sql.gz and no db_name was provided, auto-pick first linked DB for this site
+		if (strings.HasSuffix(lower, ".sql") || strings.HasSuffix(lower, ".sql.gz")) && dbName == "" {
+			for _, db := range s.store.ListDatabases() {
+				if db.SiteID == targetSite.ID {
+					dbName = db.Name
+					break
+				}
+			}
+		}
+		// Enforce site ownership on SQL restore for non-admins
+		if !su.IsAdmin() && dbName != "" {
+			owned := false
+			for _, db := range s.store.ListDatabases() {
+				if db.SiteID == su.SiteID && db.Name == dbName {
+					owned = true
+					break
+				}
+			}
+			if !owned {
+				writeError(w, http.StatusForbidden, "Selected database does not belong to your site")
+				return
+			}
+		}
+	}
+
+	// Save uploaded file safely into backup dir (linux) or temp dir (mock)
+	destDir := driver.BackupRootDir
+	if s.driver.Mode() != "linux" {
+		destDir = filepath.Join(os.TempDir(), "velopanel-mock-backups")
+	}
+	_ = os.MkdirAll(destDir, 0700)
+
+	safeBase := strings.Map(func(c rune) rune {
+		if (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '.' || c == '_' || c == '-' {
+			return c
+		}
+		return '_'
+	}, origName)
+	storedName := fmt.Sprintf("upload_%d_%s", time.Now().Unix(), safeBase)
+	savedPath := filepath.Join(destDir, storedName)
+
+	dst, err := os.OpenFile(savedPath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0600)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "Failed to save uploaded backup: "+err.Error())
+		return
+	}
+	written, copyErr := io.Copy(dst, file)
+	dst.Close()
+	if copyErr != nil {
+		_ = os.Remove(savedPath)
+		writeError(w, http.StatusInternalServerError, "Upload stream error: "+copyErr.Error())
+		return
+	}
+
+	isTarGz := strings.HasSuffix(lower, ".tar.gz") || strings.HasSuffix(lower, ".tgz")
+	if !keepArchive || !isTarGz {
+		defer os.Remove(savedPath)
+	}
+
+	var restoreLog string
+	if scope == "full" {
+		restoreLog, err = s.driver.RestoreFullBackup(savedPath, s.store.ListSites(), rf, rdb)
+	} else {
+		restoreLog, err = s.driver.RestoreUploadedFile(savedPath, origName, targetSite, dbName, rf, rdb)
+	}
+	if err != nil {
+		targetLabel := targetSite.Domain
+		if scope == "full" {
+			targetLabel = "full-server"
+		}
+		s.store.LogActivity("backup_upload_restore", targetLabel, "error", err.Error())
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	if keepArchive && isTarGz {
+		rec := store.BackupRecord{
+			ID:             fmt.Sprintf("bak-%d", time.Now().UnixNano()),
+			Scope:          scope,
+			SiteID:         targetSite.ID,
+			SiteDomain:     targetSite.Domain,
+			Filename:       storedName,
+			FilePath:       savedPath,
+			SizeBytes:      written,
+			IncludesFiles:  rf,
+			IncludesDB:     rdb,
+			IncludesConfig: false,
+			Trigger:        "manual",
+			Status:         "ok",
+			Note:           "Uploaded: " + origName,
+			CreatedAt:      time.Now(),
+		}
+		if scope == "full" {
+			rec.SiteDomain = "full-server"
+		}
+		_ = s.store.AddBackup(rec)
+	}
+
+	targetLabel := targetSite.Domain
+	if scope == "full" {
+		targetLabel = "full-server"
+	}
+	s.store.LogActivity("backup_upload_restore", targetLabel, "ok", fmt.Sprintf("Uploaded & restored %s", origName))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": restoreLog})
+}
+
+func (s *Server) handleListRemoteSSHBackups(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.GetBackupSchedule().RemoteSSH
+	if strings.TrimSpace(cfg.Host) == "" {
+		writeError(w, http.StatusBadRequest, "Remote SSH backup server is not configured yet")
+		return
+	}
+	files, err := s.driver.ListRemoteSSHBackups(cfg)
+	if err != nil {
+		writeError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"files":      files,
+		"host":       cfg.Host,
+		"remote_dir": cfg.RemoteDir,
+	})
+}
+
+func (s *Server) handleRestoreRemoteSSHBackup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Filename     string `json:"filename"`
+		Action       string `json:"action"` // "restore" or "pull"
+		Scope        string `json:"scope"`  // "site" or "full"
+		SiteID       string `json:"site_id"`
+		RestoreFiles *bool  `json:"restore_files"`
+		RestoreDB    *bool  `json:"restore_db"`
+		KeepLocal    *bool  `json:"keep_local"`
+	}
+	if err := decodeJSON(r, &req); err != nil {
+		writeError(w, http.StatusBadRequest, "Invalid request format")
+		return
+	}
+	filename := filepath.Base(strings.TrimSpace(req.Filename))
+	if filename == "" {
+		writeError(w, http.StatusBadRequest, "Remote filename is required")
+		return
+	}
+
+	cfg := s.store.GetBackupSchedule().RemoteSSH
+	if strings.TrimSpace(cfg.Host) == "" {
+		writeError(w, http.StatusBadRequest, "Remote SSH backup server is not configured")
+		return
+	}
+
+	localPath, sizeBytes, err := s.driver.DownloadRemoteSSHBackup(cfg, filename)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+
+	scope := strings.ToLower(strings.TrimSpace(req.Scope))
+	if scope == "" {
+		if strings.HasPrefix(filename, "velopanel-full") {
+			scope = "full"
+		} else {
+			scope = "site"
+		}
+	}
+	action := strings.ToLower(strings.TrimSpace(req.Action))
+	if action == "" {
+		action = "restore"
+	}
+	keepLocal := true
+	if req.KeepLocal != nil {
+		keepLocal = *req.KeepLocal
+	}
+
+	var targetSite store.Site
+	if scope == "site" {
+		if st, ok := s.store.GetSite(strings.TrimSpace(req.SiteID)); ok {
+			targetSite = st
+		} else {
+			// Try auto-matching domain prefix from filename (<domain>_YYYYMMDD-HHMMSS.tar.gz)
+			for _, st := range s.store.ListSites() {
+				if strings.HasPrefix(filename, st.Domain+"_") {
+					targetSite = st
+					break
+				}
+			}
+		}
+		if action == "restore" && targetSite.ID == "" {
+			if !keepLocal {
+				_ = s.driver.DeleteBackupFile(localPath)
+			}
+			writeError(w, http.StatusBadRequest, "Please select a target site to restore this backup into")
+			return
+		}
+	}
+
+	if action == "pull" || keepLocal {
+		// Register in local backup archive table if not already present
+		exists := false
+		for _, b := range s.store.ListBackups("") {
+			if b.Filename == filename {
+				exists = true
+				break
+			}
+		}
+		if !exists {
+			dom := targetSite.Domain
+			if scope == "full" || dom == "" {
+				dom = "full-server"
+				if scope == "site" {
+					dom = strings.SplitN(filename, "_", 2)[0]
+				}
+			}
+			_ = s.store.AddBackup(store.BackupRecord{
+				ID:             fmt.Sprintf("bak-%d", time.Now().UnixNano()),
+				Scope:          scope,
+				SiteID:         targetSite.ID,
+				SiteDomain:     dom,
+				Filename:       filename,
+				FilePath:       localPath,
+				SizeBytes:      sizeBytes,
+				IncludesFiles:  true,
+				IncludesDB:     true,
+				IncludesConfig: true,
+				Trigger:        "manual",
+				Status:         "ok",
+				Note:           "Pulled from Remote SSH (" + cfg.Host + ")",
+				CreatedAt:      time.Now(),
+			})
+		}
+	}
+
+	if action == "pull" {
+		s.store.LogActivity("backup_remote_pull", filename, "ok", fmt.Sprintf("Downloaded %s from %s", filename, cfg.Host))
+		writeJSON(w, http.StatusOK, map[string]any{
+			"ok":  true,
+			"log": fmt.Sprintf("Downloaded %s (%d bytes) from %s into local backups.", filename, sizeBytes, cfg.Host),
+		})
+		return
+	}
+
+	rf := true
+	if req.RestoreFiles != nil {
+		rf = *req.RestoreFiles
+	}
+	rdb := true
+	if req.RestoreDB != nil {
+		rdb = *req.RestoreDB
+	}
+
+	var restoreLog string
+	if scope == "full" {
+		restoreLog, err = s.driver.RestoreFullBackup(localPath, s.store.ListSites(), rf, rdb)
+	} else {
+		restoreLog, err = s.driver.RestoreSiteBackup(localPath, targetSite, rf, rdb)
+	}
+	if !keepLocal {
+		_ = s.driver.DeleteBackupFile(localPath)
+	}
+	if err != nil {
+		s.store.LogActivity("backup_remote_restore", filename, "error", err.Error())
+		writeError(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.store.LogActivity("backup_remote_restore", filename, "ok", fmt.Sprintf("Pulled & restored %s from %s", filename, cfg.Host))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "log": restoreLog})
 }

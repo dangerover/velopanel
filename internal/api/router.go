@@ -198,6 +198,7 @@ func (s *Server) Routes() http.Handler {
 	// Backup & Restore Manager (Site-scoped for customers, Full + Schedule + Remote SSH for Admin)
 	mux.HandleFunc("GET /api/backups", s.requireAuth(s.handleListBackups))
 	mux.HandleFunc("POST /api/backups", s.requireAuth(s.handleCreateBackup))
+	mux.HandleFunc("POST /api/backups/upload-restore", s.requireAuth(s.handleUploadAndRestoreBackup))
 	mux.HandleFunc("GET /api/backups/{id}/download", s.requireAuth(s.handleDownloadBackup))
 	mux.HandleFunc("POST /api/backups/{id}/restore", s.requireAuth(s.handleRestoreBackup))
 	mux.HandleFunc("DELETE /api/backups/{id}", s.requireAuth(s.handleDeleteBackup))
@@ -205,6 +206,8 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("POST /api/backups/run-scheduled", s.requireAdmin(s.handleRunScheduledBackup))
 	mux.HandleFunc("POST /api/backups/stop-scheduled", s.requireAdmin(s.handleStopScheduledBackup))
 	mux.HandleFunc("POST /api/backups/remote/test", s.requireAdmin(s.handleTestRemoteSSHBackup))
+	mux.HandleFunc("GET /api/backups/remote/list", s.requireAdmin(s.handleListRemoteSSHBackups))
+	mux.HandleFunc("POST /api/backups/remote/restore", s.requireAdmin(s.handleRestoreRemoteSSHBackup))
 
 	// Cache Services (Redis & Memcached — Admin only)
 	mux.HandleFunc("GET /api/cache/status", s.requireAdmin(s.handleCacheStatus))
