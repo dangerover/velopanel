@@ -68,7 +68,7 @@
 Run the following commands as `root` on a fresh Ubuntu 24.04 server:
 
 ```bash
-git clone --branch feature/hosting-suite https://github.com/dangerover/velopanel.git /opt/velopanel-src
+git clone https://github.com/dangerover/velopanel.git /opt/velopanel-src
 cd /opt/velopanel-src
 sudo bash scripts/install-ubuntu.sh
 ```
