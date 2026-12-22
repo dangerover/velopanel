@@ -409,11 +409,14 @@ sysctl --system >/dev/null 2>&1 || true
 chmod 750 /var/lib/velopanel 2>/dev/null || true
 chmod 600 /var/lib/velopanel/state.json /var/lib/velopanel/session.secret /var/lib/velopanel/initial-credentials.txt 2>/dev/null || true
 
-# Ensure UFW is active with safe defaults (never lock out SSH 22 or Panel 8080)
+# Ensure UFW is active with safe defaults (never lock out SSH 22, Admin 8080/8443 or Hosting Panel 2082/2083)
 ufw default deny incoming || true
 ufw default allow outgoing || true
 ufw allow 22/tcp || true
 ufw allow 8080/tcp || true
+ufw allow 8443/tcp || true
+ufw allow 2082/tcp || true
+ufw allow 2083/tcp || true
 ufw --force enable || true
 
 echo "Fail2ban status:"

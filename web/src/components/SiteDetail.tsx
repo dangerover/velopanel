@@ -19,6 +19,8 @@ import {
   Cpu,
   Mail,
   LogIn,
+  Globe2,
+  Archive,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
@@ -30,21 +32,24 @@ import { PanelUsersView } from './PanelUsersView'
 import { DatabasesView } from './DatabasesView'
 import { NodeAppView } from './NodeAppView'
 import { MailView } from './MailView'
+import { DNSView } from './DNSView'
+import { BackupsView } from './BackupsView'
 
 interface Props {
   site: Site
   onBack: () => void
   onUpdated: (site: Site) => void
   onOpenHostingPanel?: (site: Site) => void
+  hostingPortLabel?: string
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
 const PHP_VERSIONS = ['8.6', '8.5', '8.4', '8.3', '8.2', '8.1', '7.4']
 
-export function SiteDetail({ site: initialSite, onBack, onUpdated, onOpenHostingPanel, notify }: Props) {
+export function SiteDetail({ site: initialSite, onBack, onUpdated, onOpenHostingPanel, hostingPortLabel, notify }: Props) {
   const { tx } = useI18n()
   const [site, setSite] = useState<Site>(initialSite)
-  const [tab, setTab] = useState<'general' | 'nodejs' | 'ssl' | 'files' | 'databases' | 'mail' | 'ftp' | 'crons' | 'users' | 'nginx' | 'logs'>(
+  const [tab, setTab] = useState<'general' | 'nodejs' | 'ssl' | 'dns' | 'mail' | 'backups' | 'files' | 'databases' | 'ftp' | 'crons' | 'users' | 'nginx' | 'logs'>(
     initialSite.preset === 'nodejs' ? 'nodejs' : 'general',
   )
 
@@ -246,12 +251,14 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, onOpenHosting
     { id: 'general', label: tx('Genel & PHP', 'Overview & PHP'), icon: Code2 },
     { id: 'nodejs', label: 'Node.js App', icon: Cpu },
     { id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck },
+    { id: 'dns', label: tx('DNS Kayıtları', 'DNS Records'), icon: Globe2 },
+    { id: 'mail', label: tx('E-posta', 'Email'), icon: Mail },
+    { id: 'backups', label: tx('Yedeklemeler', 'Backups'), icon: Archive },
     { id: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), icon: FolderOpen },
     { id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database },
-    { id: 'mail', label: tx('E-posta', 'Email'), icon: Mail },
     { id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), icon: HardDriveUpload },
     { id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock },
-    { id: 'users', label: tx('Panel Hesabı', 'Panel Users'), icon: Users },
+    { id: 'users', label: tx('Hosting Hesabı', 'Hosting Accounts'), icon: Users },
     { id: 'nginx', label: 'VHost Config', icon: FileCode2 },
     { id: 'logs', label: tx('Loglar', 'Logs'), icon: Terminal },
   ] as const
@@ -276,7 +283,8 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, onOpenHosting
                   onClick={() => onOpenHostingPanel(site)}
                   className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold transition"
                 >
-                  <LogIn className="w-3.5 h-3.5" /> {tx('Hosting Paneline Geç', 'Open Hosting Panel')}
+                  <LogIn className="w-3.5 h-3.5" /> {tx('Hosting Paneli', 'Hosting Panel')}
+                  {hostingPortLabel && <span className="font-mono text-[10px] opacity-80">{hostingPortLabel}</span>}
                 </button>
               )}
               {site.preset === 'nodejs' ? (
@@ -534,6 +542,10 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, onOpenHosting
             )}
           </div>
         )}
+
+        {tab === 'dns' && <DNSView isAdmin siteId={site.id} siteDomain={site.domain} notify={notify} />}
+
+        {tab === 'backups' && <BackupsView isAdmin={false} siteId={site.id} siteDomain={site.domain} notify={notify} />}
 
         {tab === 'files' && <FileManager site={site} notify={notify} />}
 

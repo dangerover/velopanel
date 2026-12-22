@@ -24,6 +24,7 @@ import type { Site } from '../types'
 interface Props {
   onSelectSite: (site: Site) => void
   onOpenHostingPanel?: (site: Site) => void
+  hostingPortLabel?: string
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
@@ -36,7 +37,7 @@ function generateStrongPassword(len = 14) {
   return Array.from(arr, (n) => chars[n % chars.length]).join('')
 }
 
-export function SitesView({ onSelectSite, onOpenHostingPanel, notify }: Props) {
+export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, notify }: Props) {
   const { tx } = useI18n()
   const PRESETS = [
     { id: 'php', label: tx('Genel PHP Script', 'General PHP Script'), desc: tx('Standart PHP uygulamaları (/public_html)', 'Standard PHP apps (/public_html)'), pub: 'public_html' },
@@ -348,10 +349,14 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, notify }: Props) {
                         e.stopPropagation()
                         onOpenHostingPanel(site)
                       }}
-                      title={tx('Bu sitenin hosting paneline tek tıkla geç', "Open this site's hosting panel with one click")}
+                      title={tx(
+                        `Bu sitenin özel Hosting Panelini (${hostingPortLabel || ':2082/:2083'}) aç`,
+                        `Open this site's dedicated Hosting Panel (${hostingPortLabel || ':2082/:2083'})`,
+                      )}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold transition"
                     >
                       <LogIn className="w-3.5 h-3.5" /> {tx('Hosting Paneli', 'Hosting Panel')}
+                      {hostingPortLabel && <span className="font-mono text-[10px] opacity-80">{hostingPortLabel}</span>}
                     </button>
                   )}
                   <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-400 group-hover:translate-x-0.5 transition">

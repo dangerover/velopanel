@@ -232,11 +232,21 @@ func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string
       <a id="cardPanelHttp" class="access-card" href="http://%s:8080">
         <div class="ac-top">
           <span class="ac-icon emerald">⚡</span>
-          <span class="ac-badge emerald">Port 8080</span>
+          <span class="ac-badge emerald">Port 8080 / 8443</span>
         </div>
-        <div class="ac-title" data-tr="VeloPanel (Yönetici & Müşteri)" data-en="VeloPanel (Admin & Customer)">VeloPanel (Admin &amp; Customer)</div>
+        <div class="ac-title" data-tr="Yönetim Paneli (Root / WHM)" data-en="Admin Panel (Root / WHM)">Admin Panel (Root / WHM)</div>
         <div id="urlPanelHttp" class="ac-url">http://%s:8080</div>
-        <div class="ac-desc" data-tr="Root yönetici ve site müşteri hesapları için ana panel girişi." data-en="Primary login portal for Root Admin and Site Customer accounts.">Primary login portal for Root Admin and Site Customer accounts.</div>
+        <div class="ac-desc" data-tr="Root yönetici için tam sunucu ve tüm domain yönetim paneli." data-en="Full server and all-domain management portal for Root Admin.">Full server and all-domain management portal for Root Admin.</div>
+      </a>
+
+      <a id="cardHostingHttp" class="access-card highlight" href="http://%s:2082">
+        <div class="ac-top">
+          <span class="ac-icon cyan">🧩</span>
+          <span class="ac-badge cyan">Port 2082 / 2083</span>
+        </div>
+        <div class="ac-title" data-tr="Hosting Paneli (cPanel Portu)" data-en="Hosting Panel (cPanel Port)">Hosting Panel (cPanel Port)</div>
+        <div id="urlHostingHttp" class="ac-url">http://%s:2082</div>
+        <div class="ac-desc" data-tr="Müşteri hosting hesapları ve domain araçları için özel 2082 (HTTP) / 2083 (HTTPS) portu." data-en="Dedicated cPanel-style port 2082 (HTTP) / 2083 (HTTPS) for hosting accounts and domain tools.">Dedicated cPanel-style port 2082 (HTTP) / 2083 (HTTPS) for hosting accounts and domain tools.</div>
       </a>
 
       <a id="cardPma" class="access-card" href="http://%s:8081" target="_blank" rel="noreferrer">
@@ -309,9 +319,15 @@ func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string
       var boundSSL = %t;
       if (host) {
         var httpUrl = 'http://' + host + ':8080';
+        var hostingUrl = (window.location.protocol === 'https:') ? ('https://' + host + ':2083') : ('http://' + host + ':2082');
         var pmaUrl = 'http://' + host + ':8081';
         document.getElementById('cardPanelHttp').href = httpUrl;
         document.getElementById('urlPanelHttp').textContent = httpUrl;
+        var hc = document.getElementById('cardHostingHttp');
+        if (hc) {
+          hc.href = hostingUrl;
+          document.getElementById('urlHostingHttp').textContent = hostingUrl;
+        }
         document.getElementById('cardPma').href = pmaUrl;
         document.getElementById('urlPma').textContent = pmaUrl;
         document.getElementById('urlFtp').textContent = 'ftps://' + host + ':21';
@@ -339,7 +355,7 @@ func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string
   </script>
 </body>
 </html>
-`, ipDisplay, ipDisplay, hostnameCard, ipDisplay, ipDisplay, ipDisplay, ipDisplay, ipDisplay, ipDisplay, ipDisplay, safeHost, hCfg.SSLEnabled)
+`, ipDisplay, ipDisplay, hostnameCard, ipDisplay, ipDisplay, ipDisplay, ipDisplay, ipDisplay, ipDisplay, ipDisplay, ipDisplay, ipDisplay, safeHost, hCfg.SSLEnabled)
 }
 
 // ensureDefaultVHostAssets prepares the fallback landing page and self-signed TLS certificate

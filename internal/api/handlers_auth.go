@@ -6,15 +6,30 @@ import (
 	"strings"
 
 	"velopanel/internal/auth"
+	"velopanel/internal/config"
 	"velopanel/internal/store"
 )
 
+func (s *Server) panelPortsPayload(r *http.Request) map[string]any {
+	return map[string]any{
+		"panel_mode":       panelModeFromRequest(r),
+		"admin_port":       config.PortFromAddr(s.cfg.Addr, 8080),
+		"admin_tls_port":   config.PortFromAddr(s.cfg.TLSAddr, 8443),
+		"hosting_port":     config.PortFromAddr(s.cfg.HostingAddr, 2082),
+		"hosting_tls_port": config.PortFromAddr(s.cfg.HostingTLSAddr, 2083),
+	}
+}
+
 func (s *Server) handleHealth(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"status":  "ok",
 		"version": s.cfg.Version,
 		"mode":    s.driver.Mode(),
-	})
+	}
+	for k, v := range s.panelPortsPayload(r) {
+		resp[k] = v
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func clientIP(r *http.Request) string {
@@ -62,7 +77,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 				s.auth.ClearFailures(ip)
 				s.auth.SetSessionCookie(w, r, "root", "admin", "")
 				s.store.LogActivity("login", "root", "ok", "Linux root admin login from "+ip)
-				writeJSON(w, http.StatusOK, map[string]any{
+				resp := map[string]any{
 					"username": "root",
 					"role":     "admin",
 					"mode":     s.driver.Mode(),
@@ -70,7 +85,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 					"permissions": store.SitePermissions{
 						PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true, Backups: true,
 					},
-				})
+				}
+				for k, v := range s.panelPortsPayload(r) {
+					resp[k] = v
+				}
+				writeJSON(w, http.StatusOK, resp)
 				return
 			}
 			s.auth.RecordFailure(ip)
@@ -82,7 +101,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		s.auth.ClearFailures(ip)
 		s.auth.SetSessionCookie(w, r, uname, "admin", "")
 		s.store.LogActivity("login", uname, "ok", "Admin login from "+ip)
-		writeJSON(w, http.StatusOK, map[string]any{
+		resp := map[string]any{
 			"username": uname,
 			"role":     "admin",
 			"mode":     s.driver.Mode(),
@@ -90,7 +109,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			"permissions": store.SitePermissions{
 				PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true, Backups: true,
 			},
-		})
+		}
+		for k, v := range s.panelPortsPayload(r) {
+			resp[k] = v
+		}
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
 
@@ -109,7 +132,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 			s.auth.ClearFailures(ip)
 			s.auth.SetSessionCookie(w, r, pu.Username, "site", st.ID)
 			s.store.LogActivity("site_login", pu.Username, "ok", "Site panel login ("+st.Domain+", "+ip+")")
-			writeJSON(w, http.StatusOK, map[string]any{
+			resp := map[string]any{
 				"username":    pu.Username,
 				"role":        "site",
 				"site_id":     st.ID,
@@ -117,7 +140,11 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 				"permissions": pu.Permissions,
 				"mode":        s.driver.Mode(),
 				"version":     s.cfg.Version,
-			})
+			}
+			for k, v := range s.panelPortsPayload(r) {
+				resp[k] = v
+			}
+			writeJSON(w, http.StatusOK, resp)
 			return
 		}
 	} else {
@@ -138,14 +165,18 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	su, ok := s.resolveSession(r)
 	if !ok {
-		writeJSON(w, http.StatusOK, map[string]any{
+		resp := map[string]any{
 			"authenticated": false,
 			"mode":          s.driver.Mode(),
 			"version":       s.cfg.Version,
-		})
+		}
+		for k, v := range s.panelPortsPayload(r) {
+			resp[k] = v
+		}
+		writeJSON(w, http.StatusOK, resp)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"authenticated": true,
 		"username":      su.Username,
 		"role":          su.Role,
@@ -154,7 +185,11 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		"permissions":   su.Permissions,
 		"mode":          s.driver.Mode(),
 		"version":       s.cfg.Version,
-	})
+	}
+	for k, v := range s.panelPortsPayload(r) {
+		resp[k] = v
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {

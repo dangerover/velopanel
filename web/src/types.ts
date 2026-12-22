@@ -30,6 +30,11 @@ export interface AuthMe {
   permissions?: SitePermissions
   mode: 'linux' | 'mock'
   version: string
+  panel_mode?: 'admin' | 'hosting'
+  admin_port?: number
+  admin_tls_port?: number
+  hosting_port?: number
+  hosting_tls_port?: number
 }
 
 export interface ServiceInfo {

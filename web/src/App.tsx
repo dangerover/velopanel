@@ -23,6 +23,7 @@ import {
   Archive,
   Layers,
   Mail,
+  ExternalLink,
 } from 'lucide-react'
 import { api } from './api'
 import { useI18n, LangSwitch } from './i18n'
@@ -55,9 +56,30 @@ export default function App() {
   const [tab, setTab] = useState<'dashboard' | 'monitor' | 'sites' | 'dns' | 'mail' | 'cache' | 'backups' | 'security' | 'users' | 'ftp' | 'php' | 'litespeed' | 'autossl' | 'databases' | 'crons' | 'updates' | 'settings'>('dashboard')
   const [selectedSite, setSelectedSite] = useState<Site | null>(null)
   const [impersonatedSite, setImpersonatedSite] = useState<Site | null>(null)
+  const [hostingSites, setHostingSites] = useState<Site[]>([])
+  const [hostingLoading, setHostingLoading] = useState(false)
   const [mobileMenu, setMobileMenu] = useState(false)
   const [toast, setToast] = useState<{ msg: string; type: 'ok' | 'err' } | null>(null)
   const [updateCount, setUpdateCount] = useState<number>(0)
+
+  const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:'
+  const hostName = typeof window !== 'undefined' ? window.location.hostname : 'localhost'
+  const adminPort = auth?.admin_port || 8080
+  const adminTlsPort = auth?.admin_tls_port || 8443
+  const hostingPort = auth?.hosting_port || 2082
+  const hostingTlsPort = auth?.hosting_tls_port || 2083
+  const activeHostingPort = isHttps ? hostingTlsPort : hostingPort
+  const hostingPortLabel = `:${activeHostingPort}`
+
+  const buildHostingUrl = (siteId?: string) =>
+    `${isHttps ? 'https' : 'http'}://${hostName}:${activeHostingPort}/${siteId ? `?site=${encodeURIComponent(siteId)}` : ''}`
+
+  const buildAdminUrl = () =>
+    `${isHttps ? 'https' : 'http'}://${hostName}:${isHttps ? adminTlsPort : adminPort}/`
+
+  const openDedicatedHostingPanel = (site?: Site) => {
+    window.open(buildHostingUrl(site?.id), '_blank', 'noopener')
+  }
 
   const notify = (msg: string, type: 'ok' | 'err' = 'ok') => {
     setToast({ msg, type })
@@ -71,12 +93,34 @@ export default function App() {
       .me()
       .then((res) => {
         setAuth(res)
-        if (res.authenticated && res.role === 'admin') {
+        if (res.authenticated && res.role === 'admin' && res.panel_mode !== 'hosting') {
           api.updatesStatus().then((u) => setUpdateCount(u.updates.total_available)).catch(() => {})
         }
       })
       .catch(() => setAuth({ authenticated: false, mode: 'mock', version: '1.0.0' }))
   }, [])
+
+  // On dedicated Hosting Panel port (:2082/:2083), when logged in as root admin, load all sites so root can switch any domain
+  useEffect(() => {
+    if (!auth?.authenticated || auth.role !== 'admin' || auth.panel_mode !== 'hosting') return
+    setHostingLoading(true)
+    api
+      .listSites()
+      .then((res) => {
+        const list = res.sites || []
+        setHostingSites(list)
+        if (list.length > 0) {
+          const params = new URLSearchParams(window.location.search)
+          const qSite = params.get('site') || ''
+          const match = list.find((s) => s.id === qSite || s.domain.toLowerCase() === qSite.toLowerCase()) || list[0]
+          setImpersonatedSite(match)
+        } else {
+          setImpersonatedSite(null)
+        }
+      })
+      .catch((e: any) => notify(e.message, 'err'))
+      .finally(() => setHostingLoading(false))
+  }, [auth?.authenticated, auth?.role, auth?.panel_mode])
 
   const logout = async () => {
     await api.logout()
@@ -98,9 +142,14 @@ export default function App() {
       <Login
         mode={auth.mode}
         version={auth.version}
+        panelMode={auth.panel_mode}
+        adminPort={adminPort}
+        adminTlsPort={adminTlsPort}
+        hostingPort={hostingPort}
+        hostingTlsPort={hostingTlsPort}
         onLogin={(nextAuth) => {
           setAuth(nextAuth)
-          if (nextAuth.role === 'admin') {
+          if (nextAuth.role === 'admin' && nextAuth.panel_mode !== 'hosting') {
             api.updatesStatus().then((u) => setUpdateCount(u.updates.total_available)).catch(() => {})
           }
         }}
@@ -108,8 +157,47 @@ export default function App() {
     )
   }
 
-  // Dedicated Site Hosting Panel (non-root OR root admin 1-click switch into a site's hosting panel)
-  if (auth.role === 'site' || impersonatedSite) {
+  // Dedicated Hosting Panel Port (:2082/:2083) OR site user session
+  const onHostingPort = auth.panel_mode === 'hosting'
+  if (auth.role === 'site' || onHostingPort || impersonatedSite) {
+    if (onHostingPort && auth.role === 'admin' && hostingLoading) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[#090d16] text-slate-400 text-sm">
+          {tx('Hosting paneli ve domainler yükleniyor...', 'Loading hosting panel and domains...')}
+        </div>
+      )
+    }
+    if (onHostingPort && auth.role === 'admin' && !impersonatedSite) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-[#090d16] text-slate-200 p-6">
+          <div className="max-w-md w-full bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 text-center space-y-4">
+            <Globe className="w-10 h-10 text-cyan-400 mx-auto" />
+            <h2 className="text-lg font-bold text-white">{tx('Henüz Barındırılan Domain Yok', 'No Hosted Domains Yet')}</h2>
+            <p className="text-xs text-slate-400">
+              {tx(
+                'Hosting Panelini (cPanel portu) kullanmak için önce Yönetim Panelinden (WHM) en az bir domain oluşturun.',
+                'Create at least one domain in the Admin Panel (WHM) before using the dedicated Hosting Panel.',
+              )}
+            </p>
+            <div className="flex items-center justify-center gap-2 pt-2">
+              <a
+                href={buildAdminUrl()}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs"
+              >
+                {tx('Yönetim Paneli (WHM)', 'Open Admin Panel (WHM)')} <ExternalLink className="w-3.5 h-3.5" />
+              </a>
+              <button
+                onClick={logout}
+                className="px-4 py-2 rounded-xl bg-[#161f30] text-slate-300 text-xs font-medium"
+              >
+                {tx('Çıkış Yap', 'Sign Out')}
+              </button>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
     const panelAuth: AuthMe = impersonatedSite
       ? {
           ...auth,
@@ -133,7 +221,21 @@ export default function App() {
       <>
         <CustomerPanel
           auth={panelAuth}
-          onReturnToAdmin={impersonatedSite ? () => setImpersonatedSite(null) : undefined}
+          sites={onHostingPort && auth.role === 'admin' ? hostingSites : undefined}
+          onSwitchSite={
+            onHostingPort && auth.role === 'admin'
+              ? (next) => {
+                  setImpersonatedSite(next)
+                  try {
+                    const u = new URL(window.location.href)
+                    u.searchParams.set('site', next.id)
+                    window.history.replaceState({}, '', u.toString())
+                  } catch {}
+                }
+              : undefined
+          }
+          onReturnToAdmin={!onHostingPort && impersonatedSite ? () => setImpersonatedSite(null) : undefined}
+          adminUrl={onHostingPort && auth.role === 'admin' ? buildAdminUrl() : undefined}
           onLogout={logout}
           notify={notify}
         />
@@ -240,6 +342,19 @@ export default function App() {
         </nav>
 
         <div className="p-3 border-t border-[#1a253b] space-y-2">
+          <a
+            href={buildHostingUrl()}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-semibold transition"
+          >
+            <span className="inline-flex items-center gap-2">
+              <Layers className="w-3.5 h-3.5" /> {tx('Hosting Paneli', 'Hosting Panel')}
+            </span>
+            <span className="inline-flex items-center gap-1 font-mono text-[10px] opacity-90">
+              {hostingPortLabel} <ExternalLink className="w-3 h-3" />
+            </span>
+          </a>
           <div className="flex items-center justify-between px-2">
             <span className="text-[11px] text-slate-500 font-medium">{tx('Tema', 'Theme')}</span>
             <ThemeSwitch compact />
@@ -290,7 +405,8 @@ export default function App() {
           {tab === 'sites' && !selectedSite && (
             <SitesView
               onSelectSite={(s) => setSelectedSite(s)}
-              onOpenHostingPanel={(s) => setImpersonatedSite(s)}
+              onOpenHostingPanel={(s) => openDedicatedHostingPanel(s)}
+              hostingPortLabel={hostingPortLabel}
               notify={notify}
             />
           )}
@@ -299,7 +415,8 @@ export default function App() {
               site={selectedSite}
               onBack={() => setSelectedSite(null)}
               onUpdated={(s) => setSelectedSite(s)}
-              onOpenHostingPanel={(s) => setImpersonatedSite(s)}
+              onOpenHostingPanel={(s) => openDedicatedHostingPanel(s)}
+              hostingPortLabel={hostingPortLabel}
               notify={notify}
             />
           )}

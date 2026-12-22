@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -85,33 +86,39 @@ func main() {
 	authMgr := auth.NewManager(cfg.SessionSecret)
 	srv := api.NewServer(cfg, st, authMgr, drv, autoSSL, backupSched, uiFS)
 
-	handler := srv.Routes()
+	baseHandler := srv.Routes()
+	adminHandler := api.WithPanelMode("admin", baseHandler)
+	hostingHandler := api.WithPanelMode("hosting", baseHandler)
+
 	httpSrv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           handler,
+		Handler:           adminHandler,
 		ReadHeaderTimeout: 15 * time.Second,
 	}
 
-	// Companion Direct HTTPS Server (:8443) with zero-downtime Let's Encrypt cert hot-reload
-	var certMu sync.RWMutex
-	var cachedDomain string
-	var cachedModTime time.Time
-	var cachedCert *tls.Certificate
+	hostingHTTPSrv := &http.Server{
+		Addr:              cfg.HostingAddr,
+		Handler:           hostingHandler,
+		ReadHeaderTimeout: 15 * time.Second,
+	}
 
-	getHostnameCert := func(*tls.ClientHelloInfo) (*tls.Certificate, error) {
-		hCfg := st.GetHostnameConfig()
-		if hCfg.Domain == "" || !hCfg.SSLEnabled {
-			return nil, errors.New("hostname SSL is not configured")
-		}
-		certPath := fmt.Sprintf("/etc/letsencrypt/live/%s/fullchain.pem", hCfg.Domain)
-		keyPath := fmt.Sprintf("/etc/letsencrypt/live/%s/privkey.pem", hCfg.Domain)
+	// SNI-aware Direct HTTPS Certificate Resolver (supports per-domain Let's Encrypt on :2083/:8443,
+	// server Hostname Let's Encrypt cert, and fallback self-signed /etc/velopanel/ssl/default.crt)
+	type cachedCertEntry struct {
+		modTime time.Time
+		cert    *tls.Certificate
+	}
+	var certMu sync.RWMutex
+	certCache := map[string]cachedCertEntry{}
+
+	loadCachedCert := func(certPath, keyPath string) (*tls.Certificate, error) {
 		fi, err := os.Stat(certPath)
 		if err != nil {
 			return nil, err
 		}
 		certMu.RLock()
-		if cachedCert != nil && cachedDomain == hCfg.Domain && fi.ModTime().Equal(cachedModTime) {
-			c := cachedCert
+		if entry, ok := certCache[certPath]; ok && fi.ModTime().Equal(entry.modTime) && entry.cert != nil {
+			c := entry.cert
 			certMu.RUnlock()
 			return c, nil
 		}
@@ -122,39 +129,97 @@ func main() {
 			return nil, err
 		}
 		certMu.Lock()
-		cachedDomain = hCfg.Domain
-		cachedModTime = fi.ModTime()
-		cachedCert = &pair
+		certCache[certPath] = cachedCertEntry{modTime: fi.ModTime(), cert: &pair}
 		certMu.Unlock()
 		return &pair, nil
 	}
 
+	getTLSCert := func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		// 1. Per-domain SNI Let's Encrypt cert (e.g. https://customerdomain.com:2083)
+		if hello != nil {
+			sni := strings.ToLower(strings.TrimSpace(hello.ServerName))
+			sni = strings.TrimPrefix(sni, "www.")
+			if sni != "" && !strings.Contains(sni, "..") && !strings.ContainsAny(sni, "/\\") {
+				leCert := fmt.Sprintf("/etc/letsencrypt/live/%s/fullchain.pem", sni)
+				leKey := fmt.Sprintf("/etc/letsencrypt/live/%s/privkey.pem", sni)
+				if c, err := loadCachedCert(leCert, leKey); err == nil {
+					return c, nil
+				}
+			}
+		}
+		// 2. Server Hostname Let's Encrypt cert
+		hCfg := st.GetHostnameConfig()
+		if hCfg.Domain != "" && hCfg.SSLEnabled {
+			certPath := fmt.Sprintf("/etc/letsencrypt/live/%s/fullchain.pem", hCfg.Domain)
+			keyPath := fmt.Sprintf("/etc/letsencrypt/live/%s/privkey.pem", hCfg.Domain)
+			if c, err := loadCachedCert(certPath, keyPath); err == nil {
+				return c, nil
+			}
+		}
+		// 3. Fallback default self-signed certificate so IP-based HTTPS (:2083/:8443) always works
+		if c, err := loadCachedCert("/etc/velopanel/ssl/default.crt", "/etc/velopanel/ssl/default.key"); err == nil {
+			return c, nil
+		}
+		return nil, errors.New("no TLS certificate available")
+	}
+
+	tlsCfg := &tls.Config{
+		MinVersion:     tls.VersionTLS12,
+		GetCertificate: getTLSCert,
+	}
+
 	httpsSrv := &http.Server{
 		Addr:              cfg.TLSAddr,
-		Handler:           handler,
+		Handler:           adminHandler,
 		ReadHeaderTimeout: 15 * time.Second,
-		TLSConfig: &tls.Config{
-			MinVersion:     tls.VersionTLS12,
-			GetCertificate: getHostnameCert,
-		},
+		TLSConfig:         tlsCfg,
+	}
+
+	hostingHTTPSSrv := &http.Server{
+		Addr:              cfg.HostingTLSAddr,
+		Handler:           hostingHandler,
+		ReadHeaderTimeout: 15 * time.Second,
+		TLSConfig:         tlsCfg,
 	}
 
 	go func() {
-		log.Printf("VeloPanel v%s started | mode=%s | http=%s | https=%s", cfg.Version, cfg.Mode, cfg.Addr, cfg.TLSAddr)
+		log.Printf("VeloPanel v%s started | mode=%s | admin=%s/%s | hosting=%s/%s",
+			cfg.Version, cfg.Mode, cfg.Addr, cfg.TLSAddr, cfg.HostingAddr, cfg.HostingTLSAddr)
 		if err := httpSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("listen error: %v", err)
+			log.Fatalf("admin listen error: %v", err)
 		}
 	}()
+
+	if cfg.HostingAddr != "" && cfg.HostingAddr != cfg.Addr {
+		go func() {
+			if err := hostingHTTPSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+				log.Printf("Hosting Panel HTTP listener (%s) error: %v", cfg.HostingAddr, err)
+			}
+		}()
+	}
 
 	if cfg.Mode == "linux" && cfg.TLSAddr != "" {
 		go func() {
 			ln, err := tls.Listen("tcp", cfg.TLSAddr, httpsSrv.TLSConfig)
 			if err != nil {
-				log.Printf("Direct HTTPS listener (%s) skipped: %v", cfg.TLSAddr, err)
+				log.Printf("Admin Direct HTTPS listener (%s) skipped: %v", cfg.TLSAddr, err)
 				return
 			}
 			if err := httpsSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
-				log.Printf("Direct HTTPS server error: %v", err)
+				log.Printf("Admin Direct HTTPS server error: %v", err)
+			}
+		}()
+	}
+
+	if cfg.Mode == "linux" && cfg.HostingTLSAddr != "" && cfg.HostingTLSAddr != cfg.TLSAddr {
+		go func() {
+			ln, err := tls.Listen("tcp", cfg.HostingTLSAddr, hostingHTTPSSrv.TLSConfig)
+			if err != nil {
+				log.Printf("Hosting Panel HTTPS listener (%s) skipped: %v", cfg.HostingTLSAddr, err)
+				return
+			}
+			if err := hostingHTTPSSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
+				log.Printf("Hosting Panel HTTPS server error: %v", err)
 			}
 		}()
 	}
@@ -167,5 +232,7 @@ func main() {
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
 	_ = httpsSrv.Shutdown(ctx)
+	_ = hostingHTTPSrv.Shutdown(ctx)
+	_ = hostingHTTPSSrv.Shutdown(ctx)
 	log.Println("VeloPanel stopped.")
 }

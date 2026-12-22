@@ -85,8 +85,9 @@ export function DNSView({ isAdmin = true, siteId, siteDomain, notify }: Props) {
   }
 
   useEffect(() => {
+    setNewDomain(siteDomain || '')
     load()
-  }, [])
+  }, [siteDomain])
 
   useEffect(() => {
     if (!status?.install_running) return

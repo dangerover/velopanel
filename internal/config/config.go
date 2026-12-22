@@ -3,22 +3,44 @@ package config
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"net"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 )
 
 type Config struct {
-	Addr          string
-	TLSAddr       string
-	Mode          string // "linux" or "mock"
-	DataDir       string
-	WWWRoot       string
-	AdminUser     string
-	AdminPassword string
-	SessionSecret string
-	Version       string
+	Addr           string
+	TLSAddr        string
+	HostingAddr    string
+	HostingTLSAddr string
+	Mode           string // "linux" or "mock"
+	DataDir        string
+	WWWRoot        string
+	AdminUser      string
+	AdminPassword  string
+	SessionSecret  string
+	Version        string
+}
+
+func PortFromAddr(addr string, fallback int) int {
+	addr = strings.TrimSpace(addr)
+	if addr == "" {
+		return fallback
+	}
+	if _, portStr, err := net.SplitHostPort(addr); err == nil {
+		if p, err := strconv.Atoi(portStr); err == nil && p > 0 {
+			return p
+		}
+	}
+	if strings.HasPrefix(addr, ":") {
+		if p, err := strconv.Atoi(strings.TrimPrefix(addr, ":")); err == nil && p > 0 {
+			return p
+		}
+	}
+	return fallback
 }
 
 func Load() *Config {
@@ -59,6 +81,16 @@ func Load() *Config {
 		tlsAddr = ":8443"
 	}
 
+	hostingAddr := strings.TrimSpace(os.Getenv("VELOPANEL_HOSTING_ADDR"))
+	if hostingAddr == "" {
+		hostingAddr = ":2082"
+	}
+
+	hostingTLSAddr := strings.TrimSpace(os.Getenv("VELOPANEL_HOSTING_TLS_ADDR"))
+	if hostingTLSAddr == "" {
+		hostingTLSAddr = ":2083"
+	}
+
 	adminUser := strings.TrimSpace(os.Getenv("VELOPANEL_ADMIN_USER"))
 	if adminUser == "" {
 		adminUser = "admin"
@@ -71,15 +103,17 @@ func Load() *Config {
 	}
 
 	return &Config{
-		Addr:          addr,
-		TLSAddr:       tlsAddr,
-		Mode:          mode,
-		DataDir:       dataDir,
-		WWWRoot:       wwwRoot,
-		AdminUser:     adminUser,
-		AdminPassword: adminPass,
-		SessionSecret: secret,
-		Version:       "1.0.0",
+		Addr:           addr,
+		TLSAddr:        tlsAddr,
+		HostingAddr:    hostingAddr,
+		HostingTLSAddr: hostingTLSAddr,
+		Mode:           mode,
+		DataDir:        dataDir,
+		WWWRoot:        wwwRoot,
+		AdminUser:      adminUser,
+		AdminPassword:  adminPass,
+		SessionSecret:  secret,
+		Version:        "1.0.0",
 	}
 }
 

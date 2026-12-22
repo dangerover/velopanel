@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"net/http"
@@ -16,6 +17,26 @@ import (
 	"velopanel/internal/driver"
 	"velopanel/internal/store"
 )
+
+type panelModeCtxKey struct{}
+
+// WithPanelMode tags requests arriving on a specific listener as "admin" (WHM :8080/:8443)
+// or "hosting" (cPanel-style dedicated Hosting Panel :2082/:2083).
+func WithPanelMode(mode string, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := context.WithValue(r.Context(), panelModeCtxKey{}, mode)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+func panelModeFromRequest(r *http.Request) string {
+	if r != nil {
+		if v, ok := r.Context().Value(panelModeCtxKey{}).(string); ok && (v == "hosting" || v == "admin") {
+			return v
+		}
+	}
+	return "admin"
+}
 
 type Server struct {
 	cfg     *config.Config

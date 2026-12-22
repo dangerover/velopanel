@@ -26,6 +26,9 @@ import {
   Mail,
   ArrowLeft,
   Users,
+  LayoutGrid,
+  Search,
+  Server,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
@@ -43,14 +46,17 @@ import { PanelUsersView } from './PanelUsersView'
 
 interface Props {
   auth: AuthMe
+  sites?: Site[]
+  onSwitchSite?: (site: Site) => void
   onReturnToAdmin?: () => void
+  adminUrl?: string
   onLogout: () => void
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
 const PHP_VERSIONS = ['8.6', '8.5', '8.4', '8.3', '8.2', '8.1', '7.4']
 
-export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props) {
+export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, adminUrl, onLogout, notify }: Props) {
   const { tx } = useI18n()
   const perms = auth.permissions || {
     php: false,
@@ -67,24 +73,9 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
 
   const [site, setSite] = useState<Site | null>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
+  const [toolSearch, setToolSearch] = useState('')
 
-  // Determine first permitted tab
-  const defaultTab = perms.php
-    ? 'overview'
-    : perms.files
-      ? 'files'
-      : perms.databases
-        ? 'databases'
-        : perms.ftp
-          ? 'ftp'
-          : perms.ssl
-            ? 'ssl'
-            : perms.crons
-              ? 'crons'
-              : perms.logs
-                ? 'logs'
-                : 'password'
-
+  const defaultTab = 'tools'
   const [tab, setTab] = useState<string>(defaultTab)
 
   // PHP/Site form
@@ -149,7 +140,10 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
     }
   }, [tab, logType, site?.id])
 
-  const isAdminMode = Boolean(onReturnToAdmin)
+  const isAdminMode = Boolean(onReturnToAdmin || adminUrl || auth.role === 'admin')
+  const hostingPort = auth.hosting_port || 2082
+  const hostingTlsPort = auth.hosting_tls_port || 2083
+  const pmaUrl = typeof window !== 'undefined' ? `http://${window.location.hostname}:8081` : 'http://127.0.0.1:8081'
 
   if (!site) {
     return (
@@ -160,6 +154,7 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
   }
 
   const navItems = [
+    { id: 'tools', label: tx('Araçlar (cPanel)', 'Tools (cPanel)'), icon: LayoutGrid },
     ...(perms.php ? [{ id: 'overview', label: tx('Genel & PHP', 'Overview & PHP'), icon: Code2 }] : []),
     ...(perms.php ? [{ id: 'nodejs', label: 'Node.js App', icon: Cpu }] : []),
     ...(perms.ssl ? [{ id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck }] : []),
@@ -175,6 +170,103 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
     ...(isAdminMode ? [{ id: 'users', label: tx('Hosting Hesapları', 'Hosting Accounts'), icon: Users }] : []),
     ...(!isAdminMode ? [{ id: 'password', label: tx('Şifre Değiştir', 'Change Password'), icon: KeyRound }] : []),
   ]
+
+  type ToolCard = {
+    id: string
+    label: string
+    desc: string
+    icon: any
+    color: string
+    action: () => void
+  }
+
+  const toolGroups: { title: string; items: ToolCard[] }[] = [
+    {
+      title: tx('Dosyalar & Yedekleme', 'Files & Backups'),
+      items: [
+        ...(perms.files
+          ? [{ id: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), desc: tx('Dosya yükle, düzenle, ZIP aç', 'Upload, edit code, unzip'), icon: FolderOpen, color: 'text-amber-400 bg-amber-500/15 border-amber-500/25', action: () => setTab('files') }]
+          : []),
+        ...(perms.ftp
+          ? [{ id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), desc: tx('Pure-FTPd / FTPS kullanıcıları', 'Pure-FTPd / FTPS accounts'), icon: HardDriveUpload, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('ftp') }]
+          : []),
+        ...(perms.backups
+          ? [{ id: 'backups', label: tx('Yedekleme & Geri Yükleme', 'Backup & Restore'), desc: tx('Site dosyaları + DB yedeği al', 'Archive & restore files + DB'), icon: Archive, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('backups') }]
+          : []),
+      ],
+    },
+    {
+      title: tx('Veritabanları', 'Databases'),
+      items: [
+        ...(perms.databases
+          ? [
+              { id: 'mysql', label: tx('MySQL / MariaDB', 'MySQL / MariaDB'), desc: tx('Veritabanı, kullanıcı, SQL dışa aktarma', 'Databases, users, SQL export'), icon: Database, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('databases') },
+              { id: 'postgres', label: 'PostgreSQL', desc: tx('PostgreSQL DB & rol yönetimi', 'PostgreSQL DB & role management'), icon: Database, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('databases') },
+              { id: 'pma', label: 'phpMyAdmin', desc: tx('Web tabanlı SQL arayüzü (:8081)', 'Web SQL administration (:8081)'), icon: ExternalLink, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => window.open(pmaUrl, '_blank', 'noreferrer') },
+            ]
+          : []),
+      ],
+    },
+    {
+      title: tx('Alan Adları, DNS & Güvenlik', 'Domains, DNS & Security'),
+      items: [
+        ...(perms.dns
+          ? [{ id: 'dns', label: tx('DNS Bölge Editörü', 'DNS Zone Editor'), desc: tx('A, AAAA, CNAME, MX, TXT, NS kayıtları', 'A, AAAA, CNAME, MX, TXT, NS records'), icon: Globe2, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('dns') }]
+          : []),
+        ...(perms.ssl
+          ? [{ id: 'ssl', label: 'SSL / TLS (AutoSSL)', desc: tx("Ücretsiz Let's Encrypt & HTTPS Zorunlu", "Free Let's Encrypt & Force HTTPS"), icon: ShieldCheck, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('ssl') }]
+          : []),
+        ...(perms.php
+          ? [{ id: 'aliases', label: tx('Alias & Document Root', 'Aliases & Document Root'), desc: tx('Ek domainler ve kök dizin ayarları', 'Addon aliases & public directory'), icon: Globe, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => setTab('overview') }]
+          : []),
+        ...(perms.vhost
+          ? [{ id: 'vhost', label: 'VHost Config', desc: tx('LiteSpeed / OpenLiteSpeed / Nginx config', 'LiteSpeed / OpenLiteSpeed / Nginx config'), icon: FileCode2, color: 'text-amber-400 bg-amber-500/15 border-amber-500/25', action: () => setTab('vhost') }]
+          : []),
+      ],
+    },
+    {
+      title: tx('E-posta', 'Email'),
+      items: [
+        { id: 'mail', label: tx('E-posta Hesapları', 'Email Accounts'), desc: tx(`@${site.domain} posta kutuları, IMAP/SMTP`, `@${site.domain} mailboxes, IMAP/SMTP`), icon: Mail, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('mail') },
+        { id: 'mail_alias', label: tx('Yönlendirmeler & DKIM', 'Forwarders & DKIM'), desc: tx('E-posta yönlendirme, MX/SPF/DKIM/DMARC', 'Aliases, MX/SPF/DKIM/DMARC DNS'), icon: ShieldCheck, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('mail') },
+      ],
+    },
+    {
+      title: tx('Yazılım & Performans', 'Software & Performance'),
+      items: [
+        ...(perms.php
+          ? [
+              { id: 'php', label: tx('Multi-PHP Sürüm Seçici', 'Multi-PHP Selector'), desc: tx('PHP 7.4 – 8.6 anlık geçiş & LSCache', 'Instant PHP 7.4 – 8.6 & LSCache'), icon: Code2, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => setTab('overview') },
+              { id: 'nodejs', label: tx('Node.js Uygulaması', 'Node.js App Manager'), desc: tx('Reverse Proxy, systemd, npm & loglar', 'Reverse Proxy, systemd, npm & logs'), icon: Cpu, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('nodejs') },
+              { id: 'wp', label: tx('1-Tık WordPress', '1-Click WordPress'), desc: tx('Son sürüm WordPress hızlı kurulum', 'Latest WordPress instant installer'), icon: Download, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('overview') },
+            ]
+          : []),
+      ],
+    },
+    {
+      title: tx('Gelişmiş & Hesap', 'Advanced & Account'),
+      items: [
+        ...(perms.crons
+          ? [{ id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), desc: tx('Zamanlanmış PHP, Laravel, WP-Cron görevleri', 'Scheduled PHP, Laravel, WP-Cron tasks'), icon: Clock, color: 'text-amber-400 bg-amber-500/15 border-amber-500/25', action: () => setTab('crons') }]
+          : []),
+        ...(perms.logs
+          ? [{ id: 'logs', label: tx('Hata & Erişim Logları', 'Error & Access Logs'), desc: tx('Canlı web sunucusu log inceleme', 'Live web server log viewer'), icon: Terminal, color: 'text-rose-400 bg-rose-500/15 border-rose-500/25', action: () => setTab('logs') }]
+          : []),
+        ...(isAdminMode
+          ? [{ id: 'users', label: tx('Hosting Hesapları', 'Hosting Accounts'), desc: tx('Bu siteye erişen panel kullanıcıları', 'Panel accounts assigned to this site'), icon: Users, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('users') }]
+          : [{ id: 'password', label: tx('Şifre & Güvenlik', 'Password & Security'), desc: tx('Panel ve FTP şifresini değiştir', 'Change panel & FTP password'), icon: KeyRound, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('password') }]),
+      ],
+    },
+  ]
+    .map((g) => ({
+      ...g,
+      items: g.items.filter((it) => {
+        if (!toolSearch.trim()) return true
+        const q = toolSearch.toLowerCase()
+        return it.label.toLowerCase().includes(q) || it.desc.toLowerCase().includes(q) || g.title.toLowerCase().includes(q)
+      }),
+    }))
+    .filter((g) => g.items.length > 0)
 
   const quickPHP = async (ver: string) => {
     try {
@@ -270,7 +362,7 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate">{site.domain}</div>
-              <div className="text-[10px] text-cyan-400 font-mono">{tx('Hosting Paneli', 'Hosting Panel')}</div>
+              <div className="text-[10px] text-cyan-400 font-mono">{tx('Hosting Paneli', 'Hosting Panel')} :{hostingPort}/:{hostingTlsPort}</div>
             </div>
           </button>
           <button onClick={() => setMobileMenu(false)} className="lg:hidden text-slate-400">
@@ -278,15 +370,24 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
           </button>
         </div>
 
-        {onReturnToAdmin && (
+        {(onReturnToAdmin || adminUrl) && (
           <div className="p-3 pb-0">
-            <button
-              type="button"
-              onClick={onReturnToAdmin}
-              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" /> {tx('Root Admin Paneline Dön', 'Back to Root Admin')}
-            </button>
+            {adminUrl ? (
+              <a
+                href={adminUrl}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> {tx('Yönetim Paneli (WHM)', 'Admin Panel (WHM)')}
+              </a>
+            ) : (
+              <button
+                type="button"
+                onClick={onReturnToAdmin}
+                className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> {tx('Yönetim Paneli (WHM)', 'Admin Panel (WHM)')}
+              </button>
+            )}
           </div>
         )}
 
@@ -342,13 +443,30 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
       </aside>
 
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-14 px-4 sm:px-6 flex items-center justify-between bg-[#0c1220] border-b border-[#1a253b]">
-          <div className="flex items-center gap-3 min-w-0">
+        <header className="h-14 px-4 sm:px-6 flex items-center justify-between gap-2 bg-[#0c1220] border-b border-[#1a253b]">
+          <div className="flex items-center gap-2.5 min-w-0">
             <button onClick={() => setMobileMenu(true)} className="lg:hidden p-1.5 text-slate-300">
               <Menu className="w-5 h-5" />
             </button>
             <Globe className="w-4 h-4 text-emerald-400 shrink-0" />
-            <span className="font-bold text-sm text-white truncate">{site.domain}</span>
+            {sites && sites.length > 1 && onSwitchSite ? (
+              <select
+                value={site.id}
+                onChange={(e) => {
+                  const next = sites.find((s) => s.id === e.target.value)
+                  if (next) onSwitchSite(next)
+                }}
+                className="bg-[#090d16] border border-[#24334d] rounded-lg px-2.5 py-1 text-xs sm:text-sm font-bold text-white max-w-[220px] truncate focus:outline-none focus:border-cyan-500"
+              >
+                {sites.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.domain}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <span className="font-bold text-sm text-white truncate">{site.domain}</span>
+            )}
             {site.preset === 'nodejs' ? (
               <span className="hidden sm:inline-block text-xs px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 font-semibold font-mono">
                 Node.js :{site.node?.port || 3000}
@@ -364,16 +482,23 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
               </span>
             )}
           </div>
-          <div className="flex items-center gap-2">
-            {onReturnToAdmin && (
+          <div className="flex items-center gap-2 shrink-0">
+            {adminUrl ? (
+              <a
+                href={adminUrl}
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 border border-emerald-500/35"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> {tx('Yönetim Paneli (WHM)', 'Admin Panel (WHM)')}
+              </a>
+            ) : onReturnToAdmin ? (
               <button
                 type="button"
                 onClick={onReturnToAdmin}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 border border-emerald-500/35"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 border border-emerald-500/35"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> {tx('Admin Paneline Dön', 'Back to Admin')}
+                <ArrowLeft className="w-3.5 h-3.5" /> {tx('Yönetim Paneli (WHM)', 'Admin Panel (WHM)')}
               </button>
-            )}
+            ) : null}
             <a
               href={`${site.ssl_enabled ? 'https' : 'http'}://${site.domain}`}
               target="_blank"
@@ -386,6 +511,120 @@ export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
+          {tab === 'tools' && (
+            <div className="grid grid-cols-1 xl:grid-cols-4 gap-6">
+              <div className="xl:col-span-3 space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div>
+                    <h1 className="text-xl font-bold text-white flex items-center gap-2">
+                      <LayoutGrid className="w-5 h-5 text-cyan-400" />
+                      {tx('Hosting Araçları', 'Hosting Tools')} — <span className="text-cyan-300">{site.domain}</span>
+                    </h1>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      {tx('cPanel tarzı tüm domain, dosya, veritabanı, e-posta, DNS ve yazılım araçları tek ekranda.', 'All cPanel-style domain, file, database, email, DNS, and software tools in one place.')}
+                    </p>
+                  </div>
+                  <div className="relative w-full sm:w-64">
+                    <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={toolSearch}
+                      onChange={(e) => setToolSearch(e.target.value)}
+                      placeholder={tx('Araç ara (FTP, SSL, DNS...)', 'Search tools (FTP, SSL, DNS...)')}
+                      className="w-full pl-9 pr-3 py-2 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-xs text-white focus:outline-none focus:border-cyan-500"
+                    />
+                  </div>
+                </div>
+
+                {toolGroups.map((group) => (
+                  <div key={group.title} className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-3.5">
+                    <h2 className="text-xs font-bold uppercase tracking-wider text-slate-400 border-b border-[#1a253b] pb-2">
+                      {group.title}
+                    </h2>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {group.items.map((item) => {
+                        const Icon = item.icon
+                        return (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={item.action}
+                            className="group text-left p-3.5 rounded-xl bg-[#090d16] hover:bg-[#131c2e] border border-[#1a253b] hover:border-cyan-500/40 transition flex items-start gap-3"
+                          >
+                            <div className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${item.color}`}>
+                              <Icon className="w-4 h-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white group-hover:text-cyan-300 transition truncate">
+                                {item.label}
+                              </div>
+                              <div className="text-[11px] text-slate-400 mt-0.5 line-clamp-2">{item.desc}</div>
+                            </div>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Right-hand cPanel Account Information Sidebar */}
+              <div className="space-y-4">
+                <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-4">
+                  <div className="flex items-center gap-2 border-b border-[#1a253b] pb-3">
+                    <Server className="w-4 h-4 text-cyan-400" />
+                    <h3 className="text-xs font-bold uppercase tracking-wider text-white">
+                      {tx('Genel Hosting Bilgileri', 'General Information')}
+                    </h3>
+                  </div>
+                  <div className="space-y-3 text-xs">
+                    <div>
+                      <div className="text-[11px] text-slate-500">{tx('Birincil Alan Adı', 'Primary Domain')}</div>
+                      <div className="font-mono font-semibold text-white mt-0.5 break-all">{site.domain}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">{tx('Kullanıcı', 'Current User')}</div>
+                      <div className="font-mono text-cyan-300 mt-0.5">{auth.username}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">{tx('Özel Hosting Portu', 'Dedicated Hosting Port')}</div>
+                      <div className="font-mono text-emerald-300 mt-0.5">HTTP :{hostingPort} • HTTPS :{hostingTlsPort}</div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">{tx('Ana Dizin (Document Root)', 'Document Root')}</div>
+                      <div className="font-mono text-slate-300 text-[11px] mt-0.5 break-all">
+                        {site.root_dir}/{site.public_subdir}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">{tx('Çalışma Ortamı', 'Runtime / Preset')}</div>
+                      <div className="font-semibold text-indigo-300 mt-0.5">
+                        {site.preset === 'nodejs'
+                          ? `Node.js (:${site.node?.port || 3000})`
+                          : site.php_version === 'none'
+                            ? tx('Statik HTML', 'Static HTML')
+                            : `PHP ${site.php_version} • ${site.preset}`}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-[11px] text-slate-500">SSL / HTTPS</div>
+                      <div className={`font-semibold mt-0.5 ${site.ssl_enabled ? 'text-emerald-300' : 'text-amber-300'}`}>
+                        {site.ssl_enabled ? tx("Let's Encrypt Aktif", "Let's Encrypt Active") : tx('Kurulu Değil', 'Not Installed')}
+                      </div>
+                    </div>
+                    {(site.aliases || []).length > 0 && (
+                      <div>
+                        <div className="text-[11px] text-slate-500">{tx('Alias Domainler', 'Aliases')}</div>
+                        <div className="font-mono text-[11px] text-slate-300 mt-0.5 break-all">
+                          {(site.aliases || []).join(', ')}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
           {tab === 'nodejs' && perms.php && (
             <NodeAppView
               site={site}
