@@ -54,6 +54,7 @@ export default function App() {
   const [auth, setAuth] = useState<AuthMe | null>(null)
   const [tab, setTab] = useState<'dashboard' | 'monitor' | 'sites' | 'dns' | 'mail' | 'cache' | 'backups' | 'security' | 'users' | 'ftp' | 'php' | 'litespeed' | 'autossl' | 'databases' | 'crons' | 'updates' | 'settings'>('dashboard')
   const [selectedSite, setSelectedSite] = useState<Site | null>(null)
+  const [impersonatedSite, setImpersonatedSite] = useState<Site | null>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
   const [toast, setToast] = useState<{ msg: string; type: 'ok' | 'err' } | null>(null)
   const [updateCount, setUpdateCount] = useState<number>(0)
@@ -81,6 +82,7 @@ export default function App() {
     await api.logout()
     setAuth((a) => (a ? { ...a, authenticated: false } : null))
     setSelectedSite(null)
+    setImpersonatedSite(null)
   }
 
   if (!auth) {
@@ -106,11 +108,35 @@ export default function App() {
     )
   }
 
-  // Dedicated Site Customer Panel (non-root)
-  if (auth.role === 'site') {
+  // Dedicated Site Customer Panel (non-root OR root admin 1-click switch into a domain's panel)
+  if (auth.role === 'site' || impersonatedSite) {
+    const panelAuth: AuthMe = impersonatedSite
+      ? {
+          ...auth,
+          site_id: impersonatedSite.id,
+          site_domain: impersonatedSite.domain,
+          permissions: {
+            php: true,
+            ssl: true,
+            files: true,
+            databases: true,
+            ftp: true,
+            crons: true,
+            logs: true,
+            vhost: true,
+            dns: true,
+            backups: true,
+          },
+        }
+      : auth
     return (
       <>
-        <CustomerPanel auth={auth} onLogout={logout} notify={notify} />
+        <CustomerPanel
+          auth={panelAuth}
+          onReturnToAdmin={impersonatedSite ? () => setImpersonatedSite(null) : undefined}
+          onLogout={logout}
+          notify={notify}
+        />
         {toast && (
           <div
             className={`fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-2xl text-sm font-medium max-w-md ${
@@ -262,13 +288,18 @@ export default function App() {
           {tab === 'dashboard' && <Dashboard onNavigate={navigate} notify={notify} />}
           {tab === 'monitor' && <MonitorView notify={notify} />}
           {tab === 'sites' && !selectedSite && (
-            <SitesView onSelectSite={(s) => setSelectedSite(s)} notify={notify} />
+            <SitesView
+              onSelectSite={(s) => setSelectedSite(s)}
+              onOpenDomainPanel={(s) => setImpersonatedSite(s)}
+              notify={notify}
+            />
           )}
           {tab === 'sites' && selectedSite && (
             <SiteDetail
               site={selectedSite}
               onBack={() => setSelectedSite(null)}
               onUpdated={(s) => setSelectedSite(s)}
+              onOpenDomainPanel={(s) => setImpersonatedSite(s)}
               notify={notify}
             />
           )}

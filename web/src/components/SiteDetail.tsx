@@ -18,6 +18,7 @@ import {
   Database,
   Cpu,
   Mail,
+  LogIn,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
@@ -34,12 +35,13 @@ interface Props {
   site: Site
   onBack: () => void
   onUpdated: (site: Site) => void
+  onOpenDomainPanel?: (site: Site) => void
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
 const PHP_VERSIONS = ['8.6', '8.5', '8.4', '8.3', '8.2', '8.1', '7.4']
 
-export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Props) {
+export function SiteDetail({ site: initialSite, onBack, onUpdated, onOpenDomainPanel, notify }: Props) {
   const { tx } = useI18n()
   const [site, setSite] = useState<Site>(initialSite)
   const [tab, setTab] = useState<'general' | 'nodejs' | 'ssl' | 'files' | 'databases' | 'mail' | 'ftp' | 'crons' | 'users' | 'nginx' | 'logs'>(
@@ -268,6 +270,15 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
           <div>
             <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-lg font-bold text-white">{site.domain}</h2>
+              {onOpenDomainPanel && (
+                <button
+                  type="button"
+                  onClick={() => onOpenDomainPanel(site)}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold transition"
+                >
+                  <LogIn className="w-3.5 h-3.5" /> {tx('Domain Paneline Geç', 'Open Domain Panel')}
+                </button>
+              )}
               {site.preset === 'nodejs' ? (
                 <span className="text-xs px-2 py-0.5 rounded-md bg-emerald-500/15 text-emerald-300 font-semibold font-mono">
                   Node.js :{site.node?.port || 3000}

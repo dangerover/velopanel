@@ -24,6 +24,7 @@ import {
   Archive,
   Cpu,
   Mail,
+  ArrowLeft,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
@@ -40,13 +41,14 @@ import { MailView } from './MailView'
 
 interface Props {
   auth: AuthMe
+  onReturnToAdmin?: () => void
   onLogout: () => void
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
 const PHP_VERSIONS = ['8.6', '8.5', '8.4', '8.3', '8.2', '8.1', '7.4']
 
-export function CustomerPanel({ auth, onLogout, notify }: Props) {
+export function CustomerPanel({ auth, onReturnToAdmin, onLogout, notify }: Props) {
   const { tx } = useI18n()
   const perms = auth.permissions || {
     php: false,
@@ -166,7 +168,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
     ...(perms.crons ? [{ id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock }] : []),
     ...(perms.logs ? [{ id: 'logs', label: tx('Loglar', 'Logs'), icon: Terminal }] : []),
     ...(perms.vhost ? [{ id: 'vhost', label: 'VHost Config', icon: FileCode2 }] : []),
-    { id: 'password', label: tx('Şifre Değiştir', 'Change Password'), icon: KeyRound },
+    ...(!onReturnToAdmin ? [{ id: 'password', label: tx('Şifre Değiştir', 'Change Password'), icon: KeyRound }] : []),
   ]
 
   const quickPHP = async (ver: string) => {
@@ -251,6 +253,18 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
           </button>
         </div>
 
+        {onReturnToAdmin && (
+          <div className="p-3 pb-0">
+            <button
+              type="button"
+              onClick={onReturnToAdmin}
+              className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> {tx('Root Admin Paneline Dön', 'Back to Root Admin')}
+            </button>
+          </div>
+        )}
+
         <nav className="flex-1 p-3 space-y-1">
           {navItems.map((item) => {
             const Icon = item.icon
@@ -323,14 +337,25 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
               </span>
             )}
           </div>
-          <a
-            href={`${site.ssl_enabled ? 'https' : 'http'}://${site.domain}`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-emerald-300 border border-[#24334d]"
-          >
-            {tx('Siteyi Aç', 'Open Site')} <ExternalLink className="w-3.5 h-3.5" />
-          </a>
+          <div className="flex items-center gap-2">
+            {onReturnToAdmin && (
+              <button
+                type="button"
+                onClick={onReturnToAdmin}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 border border-emerald-500/35"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" /> {tx('Admin Paneline Dön', 'Back to Admin')}
+              </button>
+            )}
+            <a
+              href={`${site.ssl_enabled ? 'https' : 'http'}://${site.domain}`}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-medium text-emerald-300 border border-[#24334d]"
+            >
+              {tx('Siteyi Aç', 'Open Site')} <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          </div>
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">

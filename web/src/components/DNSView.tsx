@@ -63,13 +63,16 @@ export function DNSView({ isAdmin = true, siteId, siteDomain, notify }: Props) {
     if (!silent) setLoading(true)
     try {
       const res = await api.dnsStatus()
+      const scopedZones = siteDomain
+        ? (res.zones || []).filter((z) => z.domain.toLowerCase() === siteDomain.toLowerCase())
+        : res.zones || []
       setStatus(res.status)
-      setZones(res.zones || [])
+      setZones(scopedZones)
       if (!newIP && res.status.server_ip) setNewIP(res.status.server_ip)
-      if (!selectedId && res.zones.length > 0) {
-        setSelectedId(res.zones[0].id)
-      } else if (selectedId && !res.zones.some((z) => z.id === selectedId)) {
-        setSelectedId(res.zones[0]?.id || '')
+      if (!selectedId && scopedZones.length > 0) {
+        setSelectedId(scopedZones[0].id)
+      } else if (selectedId && !scopedZones.some((z) => z.id === selectedId)) {
+        setSelectedId(scopedZones[0]?.id || '')
       }
       if (isAdmin) {
         api.listSites().then((r) => setSites(r.sites || [])).catch(() => {})
