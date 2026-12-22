@@ -17,6 +17,7 @@ import {
   Users,
   Database,
   Cpu,
+  Mail,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
@@ -27,6 +28,7 @@ import { FTPView } from './FTPView'
 import { PanelUsersView } from './PanelUsersView'
 import { DatabasesView } from './DatabasesView'
 import { NodeAppView } from './NodeAppView'
+import { MailView } from './MailView'
 
 interface Props {
   site: Site
@@ -40,7 +42,7 @@ const PHP_VERSIONS = ['8.6', '8.5', '8.4', '8.3', '8.2', '8.1', '7.4']
 export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Props) {
   const { tx } = useI18n()
   const [site, setSite] = useState<Site>(initialSite)
-  const [tab, setTab] = useState<'general' | 'nodejs' | 'ssl' | 'files' | 'databases' | 'ftp' | 'crons' | 'users' | 'nginx' | 'logs'>(
+  const [tab, setTab] = useState<'general' | 'nodejs' | 'ssl' | 'files' | 'databases' | 'mail' | 'ftp' | 'crons' | 'users' | 'nginx' | 'logs'>(
     initialSite.preset === 'nodejs' ? 'nodejs' : 'general',
   )
 
@@ -244,6 +246,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
     { id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck },
     { id: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), icon: FolderOpen },
     { id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database },
+    { id: 'mail', label: tx('E-posta', 'Email'), icon: Mail },
     { id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), icon: HardDriveUpload },
     { id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock },
     { id: 'users', label: tx('Panel Hesabı', 'Panel Users'), icon: Users },
@@ -524,6 +527,8 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, notify }: Pro
         {tab === 'files' && <FileManager site={site} notify={notify} />}
 
         {tab === 'databases' && <DatabasesView fixedSiteId={site.id} isAdmin notify={notify} />}
+
+        {tab === 'mail' && <MailView isAdmin fixedDomain={site.domain} notify={notify} />}
 
         {tab === 'ftp' && <FTPView fixedSite={site} notify={notify} />}
 

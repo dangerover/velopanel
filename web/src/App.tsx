@@ -273,7 +273,7 @@ export default function App() {
             />
           )}
           {tab === 'dns' && <DNSView isAdmin notify={notify} />}
-          {tab === 'mail' && <MailView notify={notify} />}
+          {tab === 'mail' && <MailView isAdmin notify={notify} />}
           {tab === 'cache' && <CacheView notify={notify} />}
           {tab === 'backups' && <BackupsView isAdmin notify={notify} />}
           {tab === 'security' && <SecurityView notify={notify} />}

@@ -23,6 +23,7 @@ import {
   Globe2,
   Archive,
   Cpu,
+  Mail,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n, LangSwitch } from '../i18n'
@@ -35,6 +36,7 @@ import { CronJobsView } from './CronJobsView'
 import { DNSView } from './DNSView'
 import { BackupsView } from './BackupsView'
 import { NodeAppView } from './NodeAppView'
+import { MailView } from './MailView'
 
 interface Props {
   auth: AuthMe
@@ -156,6 +158,7 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
     ...(perms.php ? [{ id: 'nodejs', label: 'Node.js App', icon: Cpu }] : []),
     ...(perms.ssl ? [{ id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck }] : []),
     ...(perms.dns ? [{ id: 'dns', label: tx('DNS Kayıtları', 'DNS Records'), icon: Globe2 }] : []),
+    { id: 'mail', label: tx('E-posta Hesapları', 'Email Accounts'), icon: Mail },
     ...(perms.backups ? [{ id: 'backups', label: tx('Yedeklemeler', 'Backups'), icon: Archive }] : []),
     ...(perms.files ? [{ id: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), icon: FolderOpen }] : []),
     ...(perms.databases ? [{ id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database }] : []),
@@ -517,6 +520,10 @@ export function CustomerPanel({ auth, onLogout, notify }: Props) {
 
           {tab === 'databases' && perms.databases && (
             <DatabasesView fixedSiteId={site.id} notify={notify} />
+          )}
+
+          {tab === 'mail' && (
+            <MailView fixedDomain={site.domain} notify={notify} />
           )}
 
           {tab === 'ftp' && perms.ftp && (

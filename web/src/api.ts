@@ -564,7 +564,10 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ action }),
     }),
-  listMailAccounts: () => req<{ accounts: MailAccount[]; aliases: MailAlias[] }>('/api/mail/accounts'),
+  listMailAccounts: (domain?: string) =>
+    req<{ accounts: MailAccount[]; aliases: MailAlias[]; domains?: string[] }>(
+      `/api/mail/accounts${domain ? `?domain=${encodeURIComponent(domain)}` : ''}`,
+    ),
   createMailAccount: (payload: { local_part: string; domain: string; password: string; quota_mb?: number }) =>
     req<{ account: MailAccount }>('/api/mail/accounts', {
       method: 'POST',

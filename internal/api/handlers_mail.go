@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 
@@ -14,11 +15,58 @@ import (
 var mailLocalRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._\-]{0,62}$`)
 var emailSimpleRe = regexp.MustCompile(`^[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}$`)
 
+func (s *Server) allowedMailDomainForSession(r *http.Request) (isAdmin bool, fixedDomain string) {
+	su := getSession(r)
+	if su == nil {
+		return false, ""
+	}
+	if su.IsAdmin() {
+		return true, ""
+	}
+	return false, strings.ToLower(strings.TrimSpace(su.SiteDomain))
+}
+
+func (s *Server) collectAdminMailDomains(accs []store.MailAccount, aliases []store.MailAlias) []string {
+	set := map[string]bool{}
+	for _, st := range s.store.ListSites() {
+		if d := strings.ToLower(strings.TrimSpace(st.Domain)); d != "" {
+			set[d] = true
+		}
+	}
+	for _, z := range s.store.ListDNSZones("") {
+		if d := strings.ToLower(strings.TrimSpace(z.Domain)); d != "" {
+			set[d] = true
+		}
+	}
+	for _, a := range accs {
+		if d := strings.ToLower(strings.TrimSpace(a.Domain)); d != "" {
+			set[d] = true
+		}
+	}
+	for _, al := range aliases {
+		if d := strings.ToLower(strings.TrimSpace(al.Domain)); d != "" {
+			set[d] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for d := range set {
+		out = append(out, d)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (s *Server) handleMailStatus(w http.ResponseWriter, r *http.Request) {
 	st, err := s.driver.GetMailStatus()
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	// Hide admin install log from site users
+	if isAdmin, _ := s.allowedMailDomainForSession(r); !isAdmin {
+		cp := *st
+		cp.InstallLog = ""
+		st = &cp
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"mail": st})
 }
@@ -57,20 +105,52 @@ func (s *Server) handleMailControl(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListMailAccounts(w http.ResponseWriter, r *http.Request) {
-	accs := s.store.ListMailAccounts()
-	// Strip password hashes from API responses
-	sanitized := make([]store.MailAccount, 0, len(accs))
-	for _, a := range accs {
+	isAdmin, fixedDomain := s.allowedMailDomainForSession(r)
+	filterDomain := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("domain")))
+	if !isAdmin {
+		if fixedDomain == "" {
+			writeError(w, http.StatusForbidden, "Domain yetkiniz bulunamadi")
+			return
+		}
+		filterDomain = fixedDomain
+	}
+
+	allAccs := s.store.ListMailAccounts()
+	allAliases := s.store.ListMailAliases()
+
+	sanitized := make([]store.MailAccount, 0, len(allAccs))
+	for _, a := range allAccs {
+		if filterDomain != "" && !strings.EqualFold(a.Domain, filterDomain) {
+			continue
+		}
 		a.PasswordHash = ""
 		sanitized = append(sanitized, a)
 	}
+
+	filteredAliases := make([]store.MailAlias, 0, len(allAliases))
+	for _, al := range allAliases {
+		if filterDomain != "" && !strings.EqualFold(al.Domain, filterDomain) {
+			continue
+		}
+		filteredAliases = append(filteredAliases, al)
+	}
+
+	var domains []string
+	if isAdmin {
+		domains = s.collectAdminMailDomains(allAccs, allAliases)
+	} else {
+		domains = []string{fixedDomain}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"accounts": sanitized,
-		"aliases":  s.store.ListMailAliases(),
+		"aliases":  filteredAliases,
+		"domains":  domains,
 	})
 }
 
 func (s *Server) handleCreateMailAccount(w http.ResponseWriter, r *http.Request) {
+	isAdmin, fixedDomain := s.allowedMailDomainForSession(r)
 	var req struct {
 		LocalPart string `json:"local_part"`
 		Domain    string `json:"domain"`
@@ -83,6 +163,13 @@ func (s *Server) handleCreateMailAccount(w http.ResponseWriter, r *http.Request)
 	}
 	local := strings.ToLower(strings.TrimSpace(req.LocalPart))
 	domain := strings.ToLower(strings.TrimSpace(req.Domain))
+	if !isAdmin {
+		if fixedDomain == "" {
+			writeError(w, http.StatusForbidden, "Domain yetkiniz yok")
+			return
+		}
+		domain = fixedDomain
+	}
 	if !mailLocalRe.MatchString(local) {
 		writeError(w, http.StatusBadRequest, "Gecersiz e-posta kullanici adi (sadece harf, rakam, nokta, tire, alt cizgi)")
 		return
@@ -124,10 +211,15 @@ func (s *Server) handleCreateMailAccount(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleUpdateMailPassword(w http.ResponseWriter, r *http.Request) {
+	isAdmin, fixedDomain := s.allowedMailDomainForSession(r)
 	id := r.PathValue("id")
 	acc, ok := s.store.GetMailAccount(id)
 	if !ok {
 		writeError(w, http.StatusNotFound, "E-posta hesabi bulunamadi")
+		return
+	}
+	if !isAdmin && !strings.EqualFold(acc.Domain, fixedDomain) {
+		writeError(w, http.StatusForbidden, "Yalnizca kendi alan adiniza ait hesaplari duzenleyebilirsiniz")
 		return
 	}
 	var req struct {
@@ -162,7 +254,17 @@ func (s *Server) handleUpdateMailPassword(w http.ResponseWriter, r *http.Request
 }
 
 func (s *Server) handleDeleteMailAccount(w http.ResponseWriter, r *http.Request) {
+	isAdmin, fixedDomain := s.allowedMailDomainForSession(r)
 	id := r.PathValue("id")
+	existing, ok := s.store.GetMailAccount(id)
+	if !ok {
+		writeError(w, http.StatusNotFound, "E-posta hesabi bulunamadi")
+		return
+	}
+	if !isAdmin && !strings.EqualFold(existing.Domain, fixedDomain) {
+		writeError(w, http.StatusForbidden, "Yalnizca kendi alan adiniza ait hesaplari silebilirsiniz")
+		return
+	}
 	acc, err := s.store.DeleteMailAccount(id)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
@@ -174,6 +276,7 @@ func (s *Server) handleDeleteMailAccount(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *Server) handleCreateMailAlias(w http.ResponseWriter, r *http.Request) {
+	isAdmin, fixedDomain := s.allowedMailDomainForSession(r)
 	var req struct {
 		Source      string `json:"source"`
 		Destination string `json:"destination"`
@@ -189,6 +292,10 @@ func (s *Server) handleCreateMailAlias(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := strings.SplitN(src, "@", 2)
+	if !isAdmin && !strings.EqualFold(parts[1], fixedDomain) {
+		writeError(w, http.StatusForbidden, "Yalnizca kendi alan adiniz ("+fixedDomain+") icin yonlendirme ekleyebilirsiniz")
+		return
+	}
 	al := store.MailAlias{
 		ID:          fmt.Sprintf("alias_%d", time.Now().UnixNano()),
 		Source:      src,
@@ -209,7 +316,25 @@ func (s *Server) handleCreateMailAlias(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleDeleteMailAlias(w http.ResponseWriter, r *http.Request) {
+	isAdmin, fixedDomain := s.allowedMailDomainForSession(r)
 	id := r.PathValue("id")
+	if !isAdmin {
+		found := false
+		for _, a := range s.store.ListMailAliases() {
+			if a.ID == id {
+				if !strings.EqualFold(a.Domain, fixedDomain) {
+					writeError(w, http.StatusForbidden, "Yalnizca kendi alan adiniza ait yonlendirmeleri silebilirsiniz")
+					return
+				}
+				found = true
+				break
+			}
+		}
+		if !found {
+			writeError(w, http.StatusNotFound, "Yonlendirme bulunamadi")
+			return
+		}
+	}
 	al, err := s.store.DeleteMailAlias(id)
 	if err != nil {
 		writeError(w, http.StatusNotFound, err.Error())
@@ -221,7 +346,12 @@ func (s *Server) handleDeleteMailAlias(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleMailDomainDNS(w http.ResponseWriter, r *http.Request) {
+	isAdmin, fixedDomain := s.allowedMailDomainForSession(r)
 	domain := strings.ToLower(strings.TrimSpace(r.PathValue("domain")))
+	if !isAdmin && !strings.EqualFold(domain, fixedDomain) {
+		writeError(w, http.StatusForbidden, "Yalnizca kendi alan adinizin e-posta DNS kayitlarini gorebilirsiniz")
+		return
+	}
 	if err := driver.ValidateDomain(domain); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -243,15 +373,20 @@ func (s *Server) handleMailDomainDNS(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"domain":         domain,
-		"server_ip":      ip,
-		"has_bind_zone":  hasZone,
-		"records":        records,
+		"domain":        domain,
+		"server_ip":     ip,
+		"has_bind_zone": hasZone,
+		"records":       records,
 	})
 }
 
 func (s *Server) handleApplyMailDomainDNS(w http.ResponseWriter, r *http.Request) {
+	isAdmin, fixedDomain := s.allowedMailDomainForSession(r)
 	domain := strings.ToLower(strings.TrimSpace(r.PathValue("domain")))
+	if !isAdmin && !strings.EqualFold(domain, fixedDomain) {
+		writeError(w, http.StatusForbidden, "Yalnizca kendi alan adinizin DNS kayitlarini uygulayabilirsiniz")
+		return
+	}
 	if err := driver.ValidateDomain(domain); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -276,7 +411,6 @@ func (s *Server) handleApplyMailDomainDNS(w http.ResponseWriter, r *http.Request
 		})
 	}
 
-	// Upsert each mail DNS record cleanly (replace matching type+name, keep other TXT records if different prefix)
 	for _, want := range desired {
 		updated := false
 		for i, cur := range zone.Records {

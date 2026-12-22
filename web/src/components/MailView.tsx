@@ -15,58 +15,74 @@ import {
   ShieldCheck,
   Send,
   Sparkles,
+  Globe,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
-import type { MailAccount, MailAlias, MailDNSRecord, MailStatus, Site } from '../types'
+import type { MailAccount, MailAlias, MailDNSRecord, MailStatus } from '../types'
 
 interface Props {
+  isAdmin?: boolean
+  fixedDomain?: string
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-export function MailView({ notify }: Props) {
+export function MailView({ isAdmin = false, fixedDomain, notify }: Props) {
   const { tx } = useI18n()
+  const isScoped = Boolean(fixedDomain)
   const [status, setStatus] = useState<MailStatus | null>(null)
   const [accounts, setAccounts] = useState<MailAccount[]>([])
   const [aliases, setAliases] = useState<MailAlias[]>([])
-  const [sites, setSites] = useState<Site[]>([])
+  const [domains, setDomains] = useState<string[]>(fixedDomain ? [fixedDomain] : [])
+  const [filterDomain, setFilterDomain] = useState<string>(fixedDomain || '')
   const [subTab, setSubTab] = useState<'accounts' | 'aliases' | 'dns'>('accounts')
 
-  // Install form
+  // Install form (admin only)
   const [mailHostname, setMailHostname] = useState('')
   const [busy, setBusy] = useState(false)
 
   // New account form
   const [localPart, setLocalPart] = useState('')
-  const [domain, setDomain] = useState('')
+  const [domain, setDomain] = useState(fixedDomain || '')
+  const [customDomainMode, setCustomDomainMode] = useState(false)
+  const [customDomain, setCustomDomain] = useState('')
   const [password, setPassword] = useState('')
   const [quotaMB, setQuotaMB] = useState(1024)
 
   // New alias form
-  const [aliasSrc, setAliasSrc] = useState('')
+  const [aliasLocal, setAliasLocal] = useState('')
+  const [aliasDomain, setAliasDomain] = useState(fixedDomain || '')
   const [aliasDst, setAliasDst] = useState('')
 
   // DNS records tab
-  const [dnsDomain, setDnsDomain] = useState('')
+  const [dnsDomain, setDnsDomain] = useState(fixedDomain || '')
   const [dnsRecords, setDnsRecords] = useState<MailDNSRecord[]>([])
   const [hasBindZone, setHasBindZone] = useState(false)
   const [dnsLoading, setDnsLoading] = useState(false)
 
   const load = async () => {
     try {
-      const [stRes, accRes, siteRes] = await Promise.all([
+      const [stRes, accRes] = await Promise.all([
         api.mailStatus(),
-        api.listMailAccounts(),
-        api.listSites(),
+        api.listMailAccounts(fixedDomain),
       ])
       setStatus(stRes.mail)
       if (!mailHostname && stRes.mail.mail_hostname) setMailHostname(stRes.mail.mail_hostname)
       setAccounts(accRes.accounts || [])
       setAliases(accRes.aliases || [])
-      const siteList = siteRes.sites || []
-      setSites(siteList)
-      if (!domain && siteList.length > 0) setDomain(siteList[0].domain)
-      if (!dnsDomain && siteList.length > 0) setDnsDomain(siteList[0].domain)
+
+      const domList = fixedDomain ? [fixedDomain] : accRes.domains || []
+      setDomains(domList)
+      if (fixedDomain) {
+        setDomain(fixedDomain)
+        setAliasDomain(fixedDomain)
+        setDnsDomain(fixedDomain)
+        setFilterDomain(fixedDomain)
+      } else if (domList.length > 0) {
+        if (!domain) setDomain(domList[0])
+        if (!aliasDomain) setAliasDomain(domList[0])
+        if (!dnsDomain) setDnsDomain(domList[0])
+      }
     } catch (e: any) {
       notify(e.message, 'err')
     }
@@ -74,7 +90,7 @@ export function MailView({ notify }: Props) {
 
   useEffect(() => {
     load()
-  }, [])
+  }, [fixedDomain])
 
   useEffect(() => {
     if (!status?.install_running) return
@@ -135,19 +151,29 @@ export function MailView({ notify }: Props) {
     }
   }
 
+  const resolvedDomain = fixedDomain || (customDomainMode ? customDomain.trim().toLowerCase() : domain.trim().toLowerCase())
+
   const createAccount = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!resolvedDomain) {
+      notify(tx('Lütfen bir alan adı seçin veya girin', 'Please select or enter a domain'), 'err')
+      return
+    }
     setBusy(true)
     try {
       await api.createMailAccount({
         local_part: localPart.trim(),
-        domain: domain.trim(),
+        domain: resolvedDomain,
         password,
         quota_mb: quotaMB,
       })
-      notify(tx(`${localPart.trim()}@${domain.trim()} oluşturuldu!`, `${localPart.trim()}@${domain.trim()} created!`))
+      notify(tx(`${localPart.trim()}@${resolvedDomain} oluşturuldu!`, `${localPart.trim()}@${resolvedDomain} created!`))
       setLocalPart('')
       setPassword('')
+      if (customDomainMode) {
+        setCustomDomain('')
+        setCustomDomainMode(false)
+      }
       await load()
     } catch (e: any) {
       notify(e.message, 'err')
@@ -180,11 +206,13 @@ export function MailView({ notify }: Props) {
 
   const createAlias = async (e: React.FormEvent) => {
     e.preventDefault()
+    const dom = fixedDomain || aliasDomain
+    const src = aliasLocal.includes('@') ? aliasLocal.trim() : `${aliasLocal.trim()}@${dom}`
     setBusy(true)
     try {
-      await api.createMailAlias(aliasSrc.trim(), aliasDst.trim())
+      await api.createMailAlias(src, aliasDst.trim())
       notify(tx('E-posta yönlendirmesi eklendi', 'Email forwarder added'))
-      setAliasSrc('')
+      setAliasLocal('')
       setAliasDst('')
       await load()
     } catch (e: any) {
@@ -206,10 +234,11 @@ export function MailView({ notify }: Props) {
   }
 
   const applyDNS = async () => {
-    if (!dnsDomain) return
+    const d = fixedDomain || dnsDomain
+    if (!d) return
     setBusy(true)
     try {
-      const res = await api.applyMailDomainDNS(dnsDomain)
+      const res = await api.applyMailDomainDNS(d)
       notify(tx(`${res.records_applied} e-posta DNS kaydı (MX/SPF/DKIM/DMARC) BIND9 bölgesine eklendi!`, `Applied ${res.records_applied} mail DNS records (MX/SPF/DKIM/DMARC) to BIND9 zone!`))
     } catch (e: any) {
       notify(e.message, 'err')
@@ -222,16 +251,30 @@ export function MailView({ notify }: Props) {
     return <div className="h-64 rounded-2xl bg-[#0f1623] border border-[#1e2b45] animate-pulse" />
   }
 
+  const visibleAccounts = !isScoped && filterDomain ? accounts.filter((a) => a.domain === filterDomain) : accounts
+  const visibleAliases = !isScoped && filterDomain ? aliases.filter((a) => a.domain === filterDomain) : aliases
+
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5">
         <div>
-          <h2 className="text-xl font-bold text-white flex items-center gap-2">
-            <Mail className="w-5 h-5 text-emerald-400" /> {tx('Email Sunucusu (Postfix + Dovecot + OpenDKIM)', 'Email Server (Postfix + Dovecot + OpenDKIM)')}
+          <h2 className={`${isScoped ? 'text-base sm:text-lg' : 'text-xl'} font-bold text-white flex items-center gap-2 flex-wrap`}>
+            <Mail className="w-5 h-5 text-emerald-400" />
+            {isScoped
+              ? tx(`E-posta Yönetimi — ${fixedDomain}`, `Email Management — ${fixedDomain}`)
+              : tx('Email Sunucusu (Postfix + Dovecot + OpenDKIM)', 'Email Server (Postfix + Dovecot + OpenDKIM)')}
           </h2>
           <p className="text-xs text-slate-400 mt-1">
-            {tx('Alan adlarınız için IMAP/POP3/SMTP posta kutuları, yönlendirmeler, otomatik 2048-bit DKIM imzalama ve Fail2ban koruması.', 'Host IMAP/POP3/SMTP mailboxes, forwarders, automated 2048-bit DKIM signing, and Fail2ban mail protection.')}
+            {isScoped
+              ? tx(
+                  `${fixedDomain} alan adınıza özel e-posta hesapları, yönlendirmeler ve MX/SPF/DKIM/DMARC kayıtları.`,
+                  `Manage mailboxes, forwarders, and MX/SPF/DKIM/DMARC records dedicated to ${fixedDomain}.`,
+                )
+              : tx(
+                  `Sistemde ekli tüm alan adları (${domains.length} domain) için IMAP/POP3/SMTP posta kutuları, yönlendirmeler ve 2048-bit DKIM yönetimi.`,
+                  `Manage IMAP/POP3/SMTP mailboxes, forwarders, and 2048-bit DKIM across all server domains (${domains.length} domains).`,
+                )}
           </p>
           <div className="flex flex-wrap items-center gap-2 mt-2.5 text-[11px] font-mono">
             <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border ${status.postfix_active ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300' : 'bg-slate-800 border-slate-700 text-slate-400'}`}>
@@ -248,7 +291,7 @@ export function MailView({ notify }: Props) {
                 <ShieldCheck className="w-3 h-3" /> Fail2ban Mail Jails
               </span>
             )}
-            {status.installed && (
+            {isAdmin && status.installed && (
               <span className="px-2 py-0.5 rounded-md bg-[#161f30] border border-[#24334d] text-slate-300">
                 {tx('Kuyruk', 'Queue')}: {status.queue_count}
               </span>
@@ -256,7 +299,7 @@ export function MailView({ notify }: Props) {
           </div>
         </div>
 
-        {status.installed && (
+        {isAdmin && !isScoped && status.installed && (
           <div className="flex items-center gap-2 flex-wrap">
             <button onClick={() => control('restart')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-semibold text-slate-200 border border-[#24334d]">
               <RefreshCw className="w-3.5 h-3.5" /> {tx('Yeniden Başlat', 'Restart')}
@@ -268,8 +311,8 @@ export function MailView({ notify }: Props) {
         )}
       </div>
 
-      {/* Live Install Log */}
-      {(status.install_running || status.install_log) && (
+      {/* Live Install Log (Admin only) */}
+      {isAdmin && (status.install_running || status.install_log) && (
         <div className="bg-[#0f1623] border border-emerald-500/35 rounded-2xl p-5 space-y-2.5">
           <div className="flex items-center justify-between text-xs">
             <span className="inline-flex items-center gap-2 font-semibold text-emerald-300">
@@ -284,69 +327,94 @@ export function MailView({ notify }: Props) {
         </div>
       )}
 
-      {/* One-Click Installer if Not Installed */}
+      {/* Not Installed notice */}
       {!status.installed && (
-        <div className="bg-[#0f1623] border border-emerald-500/30 rounded-2xl p-6 space-y-4">
-          <h3 className="text-base font-bold text-white">{tx('Tek Tıkla Email Sunucusu Kurulumu', 'One-Click Email Server Setup')}</h3>
-          <p className="text-xs text-slate-400">
-            {tx(
-              'Postfix (SMTP :25, Submission :587, SMTPS :465), Dovecot (IMAP :993, POP3 :995), OpenDKIM (2048-bit RSA) ve Fail2ban mail korumalarını otomatik kurar ve yapılandırır.',
-              'Automatically installs and configures Postfix (SMTP :25, Submission :587, SMTPS :465), Dovecot (IMAP :993, POP3 :995), OpenDKIM (2048-bit RSA), and Fail2ban mail jails.',
-            )}
-          </p>
-          <div className="flex flex-col sm:flex-row gap-3 max-w-xl">
-            <input
-              type="text"
-              value={mailHostname}
-              onChange={(e) => setMailHostname(e.target.value)}
-              placeholder="mail.yourdomain.com"
-              className="flex-1 px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
-            />
-            <button
-              onClick={installMail}
-              disabled={busy || status.install_running}
-              className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition"
-            >
-              <Download className="w-4 h-4" /> {tx('Email Sunucusunu Kur', 'Install Email Server')}
-            </button>
+        isAdmin ? (
+          <div className="bg-[#0f1623] border border-emerald-500/30 rounded-2xl p-6 space-y-4">
+            <h3 className="text-base font-bold text-white">{tx('Tek Tıkla Email Sunucusu Kurulumu', 'One-Click Email Server Setup')}</h3>
+            <p className="text-xs text-slate-400">
+              {tx(
+                'Postfix (SMTP :25, Submission :587, SMTPS :465), Dovecot (IMAP :993, POP3 :995), OpenDKIM (2048-bit RSA) ve Fail2ban mail korumalarını otomatik kurar ve yapılandırır.',
+                'Automatically installs and configures Postfix (SMTP :25, Submission :587, SMTPS :465), Dovecot (IMAP :993, POP3 :995), OpenDKIM (2048-bit RSA), and Fail2ban mail jails.',
+              )}
+            </p>
+            <div className="flex flex-col sm:flex-row gap-3 max-w-xl">
+              <input
+                type="text"
+                value={mailHostname}
+                onChange={(e) => setMailHostname(e.target.value)}
+                placeholder="mail.yourdomain.com"
+                className="flex-1 px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+              />
+              <button
+                onClick={installMail}
+                disabled={busy || status.install_running}
+                className="inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 font-semibold text-sm transition"
+              >
+                <Download className="w-4 h-4" /> {tx('Email Sunucusunu Kur', 'Install Email Server')}
+              </button>
+            </div>
           </div>
-        </div>
+        ) : (
+          <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-8 text-center text-sm text-slate-400">
+            {tx('Email sunucusu henüz yönetici tarafından kurulmamış.', 'The email server has not been installed by the administrator yet.')}
+          </div>
+        )
       )}
 
       {/* Management Tabs */}
       {status.installed && (
         <>
-          <div className="flex items-center gap-2 flex-wrap">
-            <button
-              onClick={() => setSubTab('accounts')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
-                subTab === 'accounts'
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
-              }`}
-            >
-              <Mail className="w-3.5 h-3.5" /> {tx('E-posta Hesapları', 'Mailboxes')} ({accounts.length})
-            </button>
-            <button
-              onClick={() => setSubTab('aliases')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
-                subTab === 'aliases'
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
-              }`}
-            >
-              <Forward className="w-3.5 h-3.5" /> {tx('Yönlendirmeler (Aliases)', 'Forwarders & Aliases')} ({aliases.length})
-            </button>
-            <button
-              onClick={() => setSubTab('dns')}
-              className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
-                subTab === 'dns'
-                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                  : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
-              }`}
-            >
-              <Globe2 className="w-3.5 h-3.5" /> {tx('MX / SPF / DKIM / DMARC DNS', 'MX / SPF / DKIM / DMARC DNS')}
-            </button>
+          <div className="flex items-center justify-between gap-3 flex-wrap">
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                onClick={() => setSubTab('accounts')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+                  subTab === 'accounts'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
+                }`}
+              >
+                <Mail className="w-3.5 h-3.5" /> {tx('E-posta Hesapları', 'Mailboxes')} ({visibleAccounts.length})
+              </button>
+              <button
+                onClick={() => setSubTab('aliases')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+                  subTab === 'aliases'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
+                }`}
+              >
+                <Forward className="w-3.5 h-3.5" /> {tx('Yönlendirmeler (Aliases)', 'Forwarders & Aliases')} ({visibleAliases.length})
+              </button>
+              <button
+                onClick={() => setSubTab('dns')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold border transition ${
+                  subTab === 'dns'
+                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                    : 'bg-[#0f1623] border-[#1e2b45] text-slate-400 hover:text-white'
+                }`}
+              >
+                <Globe2 className="w-3.5 h-3.5" /> {tx('MX / SPF / DKIM / DMARC DNS', 'MX / SPF / DKIM / DMARC DNS')}
+              </button>
+            </div>
+
+            {/* Admin Domain Filter Dropdown */}
+            {!isScoped && domains.length > 1 && subTab !== 'dns' && (
+              <div className="flex items-center gap-2 text-xs">
+                <Globe className="w-3.5 h-3.5 text-slate-400" />
+                <select
+                  value={filterDomain}
+                  onChange={(e) => setFilterDomain(e.target.value)}
+                  className="px-3 py-1.5 bg-[#0f1623] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                >
+                  <option value="">{tx(`Tüm Alan Adları (${domains.length})`, `All Domains (${domains.length})`)}</option>
+                  {domains.map((d) => (
+                    <option key={d} value={d}>{d}</option>
+                  ))}
+                </select>
+              </div>
+            )}
           </div>
 
           {subTab === 'accounts' && (
@@ -358,19 +426,43 @@ export function MailView({ notify }: Props) {
                 </h3>
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">{tx('Domain', 'Domain')}</label>
-                  <input
-                    list="mail-domains"
-                    required
-                    value={domain}
-                    onChange={(e) => setDomain(e.target.value)}
-                    placeholder="example.com"
-                    className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
-                  />
-                  <datalist id="mail-domains">
-                    {sites.map((s) => (
-                      <option key={s.id} value={s.domain} />
-                    ))}
-                  </datalist>
+                  {isScoped ? (
+                    <div className="px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-emerald-300 font-semibold flex items-center gap-2">
+                      <Globe className="w-3.5 h-3.5 shrink-0" /> {fixedDomain}
+                    </div>
+                  ) : (
+                    <div className="space-y-2">
+                      <select
+                        value={customDomainMode ? '__custom__' : domain}
+                        onChange={(e) => {
+                          if (e.target.value === '__custom__') {
+                            setCustomDomainMode(true)
+                          } else {
+                            setCustomDomainMode(false)
+                            setDomain(e.target.value)
+                          }
+                        }}
+                        className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+                      >
+                        {domains.map((d) => (
+                          <option key={d} value={d}>
+                            {d}
+                          </option>
+                        ))}
+                        <option value="__custom__">{tx('+ Farklı / Özel domain yaz...', '+ Enter custom domain...')}</option>
+                      </select>
+                      {customDomainMode && (
+                        <input
+                          type="text"
+                          required
+                          value={customDomain}
+                          onChange={(e) => setCustomDomain(e.target.value)}
+                          placeholder="example.com"
+                          className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+                        />
+                      )}
+                    </div>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">{tx('Kullanıcı Adı', 'Username')}</label>
@@ -381,10 +473,10 @@ export function MailView({ notify }: Props) {
                       value={localPart}
                       onChange={(e) => setLocalPart(e.target.value)}
                       placeholder="info"
-                      className="flex-1 px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-l-xl text-sm font-mono text-white"
+                      className="flex-1 min-w-0 px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-l-xl text-sm font-mono text-white"
                     />
-                    <span className="px-3 py-2 bg-[#161f30] border border-l-0 border-[#1e2b45] rounded-r-xl text-xs font-mono text-slate-400 truncate max-w-[140px]">
-                      @{domain || 'domain'}
+                    <span className="px-3 py-2 bg-[#161f30] border border-l-0 border-[#1e2b45] rounded-r-xl text-xs font-mono text-slate-400 truncate max-w-[160px]">
+                      @{resolvedDomain || 'domain'}
                     </span>
                   </div>
                 </div>
@@ -426,7 +518,7 @@ export function MailView({ notify }: Props) {
                 {/* Client settings cheat sheet */}
                 <div className="p-3.5 rounded-xl bg-[#090d16] border border-[#1a253b] text-[11px] font-mono space-y-1 text-slate-400">
                   <div className="font-sans font-semibold text-slate-300 mb-1">{tx('İstemci Bağlantı Ayarları (Outlook / Apple Mail)', 'Mail Client Settings (IMAP / SMTP)')}</div>
-                  <div>Host: <span className="text-emerald-300">{status.mail_hostname || status.server_ip}</span></div>
+                  <div>Host: <span className="text-emerald-300">{isScoped ? `mail.${fixedDomain}` : (status.mail_hostname || status.server_ip)}</span></div>
                   <div>IMAP (SSL/TLS): <span className="text-white">993</span> • POP3: <span className="text-white">995</span></div>
                   <div>SMTP (STARTTLS): <span className="text-white">587</span> • SMTPS: <span className="text-white">465</span></div>
                 </div>
@@ -434,16 +526,23 @@ export function MailView({ notify }: Props) {
 
               {/* Accounts List */}
               <div className="lg:col-span-2 bg-[#0f1623] border border-[#1e2b45] rounded-2xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-[#1a253b] font-semibold text-sm text-white">
-                  {tx('Aktif Posta Kutuları', 'Active Mailboxes')}
+                <div className="px-5 py-4 border-b border-[#1a253b] flex items-center justify-between gap-2">
+                  <span className="font-semibold text-sm text-white">
+                    {isScoped
+                      ? tx(`${fixedDomain} Posta Kutuları`, `${fixedDomain} Mailboxes`)
+                      : filterDomain
+                        ? tx(`${filterDomain} Posta Kutuları`, `${filterDomain} Mailboxes`)
+                        : tx('Tüm Posta Kutuları', 'All Mailboxes')}
+                  </span>
+                  <span className="text-xs font-mono text-slate-500">{visibleAccounts.length} {tx('hesap', 'accounts')}</span>
                 </div>
-                {accounts.length === 0 ? (
+                {visibleAccounts.length === 0 ? (
                   <div className="p-10 text-center text-xs text-slate-500">
                     {tx('Henüz e-posta hesabı oluşturulmadı. Soldaki formdan ilk hesabınızı açabilirsiniz.', 'No email accounts yet. Create your first mailbox from the form on the left.')}
                   </div>
                 ) : (
                   <div className="divide-y divide-[#1a253b]">
-                    {accounts.map((acc) => (
+                    {visibleAccounts.map((acc) => (
                       <div key={acc.id} className="px-5 py-3.5 flex items-center justify-between gap-3">
                         <div className="min-w-0">
                           <div className="font-mono text-sm font-semibold text-white truncate">{acc.email}</div>
@@ -482,14 +581,32 @@ export function MailView({ notify }: Props) {
                 </h3>
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">{tx('Kaynak Adres', 'Source Address')}</label>
-                  <input
-                    type="email"
-                    required
-                    value={aliasSrc}
-                    onChange={(e) => setAliasSrc(e.target.value)}
-                    placeholder="info@yourdomain.com"
-                    className="w-full px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
-                  />
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      required
+                      value={aliasLocal}
+                      onChange={(e) => setAliasLocal(e.target.value)}
+                      placeholder="info"
+                      className="w-32 sm:flex-1 px-3 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+                    />
+                    <span className="text-slate-500 font-mono">@</span>
+                    {isScoped ? (
+                      <span className="px-2.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs font-mono text-emerald-300 truncate max-w-[160px]">
+                        {fixedDomain}
+                      </span>
+                    ) : (
+                      <select
+                        value={aliasDomain}
+                        onChange={(e) => setAliasDomain(e.target.value)}
+                        className="flex-1 px-2.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-xs font-mono text-white"
+                      >
+                        {domains.map((d) => (
+                          <option key={d} value={d}>{d}</option>
+                        ))}
+                      </select>
+                    )}
+                  </div>
                 </div>
                 <div>
                   <label className="block text-xs text-slate-400 mb-1">{tx('Hedef Adres', 'Destination Address')}</label>
@@ -515,13 +632,13 @@ export function MailView({ notify }: Props) {
                 <div className="px-5 py-4 border-b border-[#1a253b] font-semibold text-sm text-white">
                   {tx('Aktif E-posta Yönlendirmeleri', 'Active Forwarders & Aliases')}
                 </div>
-                {aliases.length === 0 ? (
+                {visibleAliases.length === 0 ? (
                   <div className="p-10 text-center text-xs text-slate-500">
                     {tx('Tanımlı yönlendirme yok.', 'No forwarders configured yet.')}
                   </div>
                 ) : (
                   <div className="divide-y divide-[#1a253b]">
-                    {aliases.map((al) => (
+                    {visibleAliases.map((al) => (
                       <div key={al.id} className="px-5 py-3.5 flex items-center justify-between gap-3">
                         <div className="font-mono text-xs sm:text-sm text-slate-200 truncate">
                           <span className="text-emerald-300">{al.source}</span> → <span className="text-cyan-300">{al.destination}</span>
@@ -541,19 +658,27 @@ export function MailView({ notify }: Props) {
             <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <input
-                    list="mail-domains"
-                    value={dnsDomain}
-                    onChange={(e) => setDnsDomain(e.target.value)}
-                    placeholder="yourdomain.com"
-                    className="px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
-                  />
+                  {isScoped ? (
+                    <span className="px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-emerald-300 font-semibold">
+                      {fixedDomain}
+                    </span>
+                  ) : (
+                    <select
+                      value={dnsDomain}
+                      onChange={(e) => setDnsDomain(e.target.value)}
+                      className="px-3.5 py-2 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm font-mono text-white"
+                    >
+                      {domains.map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </select>
+                  )}
                   <button
-                    onClick={() => loadDNS(dnsDomain)}
-                    disabled={dnsLoading || !dnsDomain}
+                    onClick={() => loadDNS(fixedDomain || dnsDomain)}
+                    disabled={dnsLoading || !(fixedDomain || dnsDomain)}
                     className="px-3.5 py-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-semibold text-slate-200 border border-[#24334d]"
                   >
-                    {dnsLoading ? tx('Yükleniyor...', 'Loading...') : tx('DKIM / SPF Kayıtlarını Getir', 'Load DKIM / SPF Records')}
+                    {dnsLoading ? tx('Yükleniyor...', 'Loading...') : tx('DKIM / SPF Kayıtlarını Yenile', 'Refresh DKIM / SPF Records')}
                   </button>
                 </div>
                 {hasBindZone && (
