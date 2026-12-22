@@ -14,6 +14,7 @@ fleet.json
 mfa-*.json
 git-*.json
 alerts.json
+audit-*.jsonl
 subscriptions.json
 .env.*
 !.env.example

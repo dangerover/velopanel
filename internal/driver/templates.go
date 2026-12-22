@@ -74,6 +74,10 @@ func RenderNginxConfig(site *store.Site) string {
 		b.WriteString("    ssl_session_timeout 1d;\n")
 	}
 
+	if site.Isolated {
+		b.WriteString("    disable_symlinks if_not_owner;\n")
+		b.WriteString("    if (-f " + TrafficMarker(site.ID) + ") { return 429; }\n")
+	}
 	if site.Status == "suspended" {
 		b.WriteString("    return 503;\n")
 	}

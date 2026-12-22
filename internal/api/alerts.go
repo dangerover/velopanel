@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"velopanel/internal/driver"
 )
 
 type AlertState struct {
@@ -19,6 +20,7 @@ type AlertState struct {
 	Channels []string
 	Failed   []string
 	Checked  time.Time
+	Pending  map[string][]string
 }
 type NotifyService struct {
 	mu    sync.RWMutex
@@ -71,6 +73,11 @@ func (s *Server) checkAlerts(ctx context.Context) {
 			return
 		}
 		u, p := s.usage(st), h.plan(st.ID)
+		if st.Isolated && s.store.GetWebEngine() == "nginx" {
+			if err := driver.ApplyTrafficLimit(st.ID, trafficExceeded(p, u)); err != nil {
+				active[st.Domain+"/enforcement"] = st.Domain + " cannot update traffic limit"
+			}
+		}
 		for k, v := range map[string][2]int64{"disk": {u.DiskMB, p.DiskMB}, "inodes": {u.Inodes, p.Inodes}, "traffic": {u.TrafficMB, p.TrafficMB}, "mail": {u.Mail, p.Mail}, "databases": {u.Databases, p.Databases}} {
 			if v[1] > 0 && v[0] >= v[1] {
 				active[st.Domain+"/"+k] = st.Domain + " " + k + " quota reached"
@@ -103,7 +110,7 @@ func (s *Server) checkAlerts(ctx context.Context) {
 	if s.readPrivate("alerts", &old) != nil {
 		return
 	}
-	next := AlertState{Active: active, Checked: now}
+	next := AlertState{Active: active, Checked: now, Pending: map[string][]string{}}
 	changes := []string{}
 	for k, v := range active {
 		if old.Active[k] != v {
@@ -115,15 +122,20 @@ func (s *Server) checkAlerts(ctx context.Context) {
 			changes = append(changes, "RESOLVED "+v)
 		}
 	}
-	if len(old.Failed) > 0 && len(changes) == 0 {
-		for _, v := range active {
-			changes = append(changes, "OPEN "+v)
-		}
-	}
 	for name, send := range channels(ctx) {
 		next.Channels = append(next.Channels, name)
-		if len(changes) > 0 && !send(strings.Join(changes, "\n")) {
-			next.Failed = append(next.Failed, name)
+		msgs := append(old.Pending[name], changes...)
+		if len(msgs) > 100 {
+			msgs = msgs[len(msgs)-100:]
+		}
+		for len(msgs) > 0 {
+			n := min(len(msgs), 10)
+			if !send(strings.Join(msgs[:n], "\n")) {
+				next.Failed = append(next.Failed, name)
+				next.Pending[name] = msgs
+				break
+			}
+			msgs = msgs[n:]
 		}
 	}
 	if len(changes) > 0 {
@@ -173,4 +185,8 @@ func channels(ctx context.Context) map[string]func(string) bool {
 		}
 	}
 	return senders
+}
+
+func trafficExceeded(p Plan, u Resources) bool {
+	return p.LimitTraffic && p.TrafficMB > 0 && !u.Partial && u.TrafficMB >= p.TrafficMB
 }

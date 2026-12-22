@@ -48,6 +48,10 @@ func (s *Server) handleGetSite(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
+	if r.Context().Value(provisionKey{}) != true {
+		s.hosting.mu.Lock()
+		defer s.hosting.mu.Unlock()
+	}
 	var req struct {
 		Isolated         bool     `json:"isolated"`
 		Domain           string   `json:"domain"`
@@ -230,6 +234,14 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 		if dbPass == "" {
 			dbPass = auth.GenerateRandomPassword(16)
 		}
+		for _, db := range s.store.ListDatabases() {
+			if db.Name == dbName || db.Username == dbUser {
+				suffix := digest(site.ID)[:8]
+				dbName = "db_" + base + "_" + suffix
+				dbUser = "u_" + base + "_" + suffix
+				break
+			}
+		}
 		if err := s.driver.CreateDatabase(dbName, dbUser, dbPass); err == nil {
 			dbRec := store.Database{
 				ID:        fmt.Sprintf("db_%d", time.Now().UnixNano()),
@@ -340,7 +352,7 @@ func (s *Server) handleUpdateSite(w http.ResponseWriter, r *http.Request) {
 
 	su := getSession(r)
 	if !su.IsAdmin() {
-		if req.Preset != nil && *req.Preset == "nodejs" && !su.CanSite(site.ID, "node") {
+		if req.Preset != nil && (site.Preset == "nodejs" || *req.Preset == "nodejs") && !su.CanSite(site.ID, "node") {
 			writeError(w, 403, "Node.js permission required")
 			return
 		}

@@ -2,7 +2,7 @@
 
 > **1.1.0-beta.1** · [Yeni özellikler ve kurulum notları](docs/hosting-suite.tr.md)
 >
-> This branch adds plans, delegated site access, optional dedicated Nginx pools, MFA, revocable sessions, alerts, site tools, fleet metrics and a WHMCS module. Validate on a disposable Linux host first. Existing sites keep their runtime users. FTP credentials are independent. Backup and restore behavior is unchanged.
+> This branch adds plans, delegated site access, optional dedicated Nginx pools, MFA, revocable sessions, alerts, site tools, cPanel file and MariaDB migration, reseller accounts, fleet operations and a WHMCS module. Validate on a disposable Linux host first. Existing sites keep their runtime users. FTP credentials are independent. Backup and restore behavior is unchanged.
 
 **VeloPanel** is a modern, ultra-fast, single-binary **cPanel / WHM alternative** purpose-built for PHP applications (WordPress, Laravel, CodeIgniter, and custom PHP scripts). Powered by a **Go backend** with an embedded **React + TypeScript** UI, VeloPanel consumes **~2–8 MB RAM** at idle while providing full Linux server automation.
 
@@ -68,7 +68,7 @@
 Run the following commands as `root` on a fresh Ubuntu 24.04 server:
 
 ```bash
-git clone https://github.com/dangerover/velopanel.git /opt/velopanel-src
+git clone --branch feature/hosting-suite https://github.com/dangerover/velopanel.git /opt/velopanel-src
 cd /opt/velopanel-src
 sudo bash scripts/install-ubuntu.sh
 ```

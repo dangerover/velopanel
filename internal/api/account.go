@@ -46,11 +46,11 @@ func (su *SessionUser) account() string {
 	}
 	return su.UserID
 }
-func (s *Server) validDevice(r *http.Request) bool {
+func (s *Server) validDevice(r *http.Request, account string) bool {
 	s.access.mu.Lock()
 	defer s.access.mu.Unlock()
 	d, ok := s.access.devices[deviceID(r)]
-	return ok && time.Since(d.Since) < 24*time.Hour
+	return ok && d.Account == account && time.Since(d.Since) < 24*time.Hour
 }
 func (s *Server) revoke(r *http.Request) {
 	s.access.mu.Lock()
@@ -180,7 +180,7 @@ func (s *Server) accountView(w http.ResponseWriter, r *http.Request) {
 			}
 			valid := false
 			if su.IsAdmin() {
-				if s.driver.Mode() == "linux" && su.Username == "root" {
+				if s.driver.Mode() == "linux" && !panelAdminOnly() && su.Username == "root" {
 					valid = s.driver.VerifySystemRootPassword(in.Password)
 				} else {
 					valid = auth.CheckPassword(s.store.GetAdmin().PasswordHash, in.Password)
@@ -271,3 +271,14 @@ func (s *Server) enrolled(account string) bool {
 	return s.readPrivate("mfa-"+digest(account), &f) == nil && f.Secret != ""
 }
 func panelAdminOnly() bool { return os.Getenv("VP_PANEL_ADMIN_ONLY") == "1" }
+
+func (s *Server) dropDevices(account string) {
+	s.access.mu.Lock()
+	defer s.access.mu.Unlock()
+	for id, d := range s.access.devices {
+		if d.Account == account {
+			delete(s.access.devices, id)
+			delete(s.access.pending, id)
+		}
+	}
+}

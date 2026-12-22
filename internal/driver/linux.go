@@ -77,6 +77,9 @@ func (d *LinuxDriver) Mode() string { return "linux" }
 
 func runCmd(timeout time.Duration, name string, args ...string) (string, error) {
 	cmd := exec.Command(name, args...)
+	if name == "su" || name == "runuser" {
+		cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "LANG=C.UTF-8"}
+	}
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -535,6 +538,7 @@ func (d *LinuxDriver) DeleteSite(site *store.Site, deleteFiles bool) error {
 		return err
 	}
 	if site.Isolated {
+		_ = ApplyTrafficLimit(site.ID, false)
 		_ = tenantCommand("systemctl", "disable", "--now", fpmUnit(site))
 	}
 	_ = d.RemoveNodeService(site)

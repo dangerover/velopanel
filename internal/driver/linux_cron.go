@@ -40,7 +40,7 @@ func (d *LinuxDriver) SyncCronJobs(jobs []store.CronJob) error {
 		if err := ValidateCronCommand(job.Command); err != nil {
 			continue
 		}
-		label := job.Name
+		label := strings.NewReplacer("\n", " ", "\r", " ").Replace(job.Name)
 		if job.SiteDomain != "" {
 			label += " (" + job.SiteDomain + ")"
 		} else {

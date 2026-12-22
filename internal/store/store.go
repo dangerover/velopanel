@@ -116,6 +116,7 @@ func DefaultSitePermissions() SitePermissions {
 }
 
 type PanelUser struct {
+	ClientOf     string          `json:"client_of,omitempty"`
 	ID           string          `json:"id"`
 	Username     string          `json:"username"`
 	PasswordHash string          `json:"password_hash"`
@@ -705,6 +706,9 @@ func (s *Store) UpsertPanelUser(u PanelUser) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for i := range s.state.PanelUsers {
+		if s.state.PanelUsers[i].ID != u.ID && strings.EqualFold(s.state.PanelUsers[i].Username, u.Username) {
+			return errors.New("username already in use")
+		}
 		if s.state.PanelUsers[i].ID == u.ID {
 			u.UpdatedAt = time.Now()
 			s.state.PanelUsers[i] = u

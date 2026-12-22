@@ -30,27 +30,28 @@ import { useI18n, LangSwitch } from './i18n'
 import { ThemeSwitch } from './theme'
 import type { AuthMe, Site } from './types'
 import { Login } from './components/Login'
-import { Dashboard } from './components/Dashboard'
-import { SitesView } from './components/SitesView'
-import { SiteDetail } from './components/SiteDetail'
-import { PhpManager } from './components/PhpManager'
-import { DatabasesView } from './components/DatabasesView'
-import { SettingsView } from './components/SettingsView'
-import { LiteSpeedView } from './components/LiteSpeedView'
-import { CronJobsView } from './components/CronJobsView'
-import { UpdatesView } from './components/UpdatesView'
-import { AutoSSLView } from './components/AutoSSLView'
 import { MonitorView } from './components/MonitorView'
+import { Dashboard } from './components/Dashboard'
+import { DatabasesView } from './components/DatabasesView'
+import { CronJobsView } from './components/CronJobsView'
 import { FTPView } from './components/FTPView'
 import { PanelUsersView } from './components/PanelUsersView'
 import { CustomerPanel } from './components/CustomerPanel'
 import { DNSView } from './components/DNSView'
-import { SecurityView } from './components/SecurityView'
 import { BackupsView } from './components/BackupsView'
-import { CacheView } from './components/CacheView'
-import { Operations } from './components/Operations'
-import { AccountSecurity, Plans, AlertCenter } from './components/HostingSuite'
+import { AccountSecurity, Plans, AlertCenter, Audit } from './components/HostingSuite'
 import { MailView } from './components/MailView'
+
+const SitesView = React.lazy(() => import('./components/SitesView').then(m => ({ default: m.SitesView })))
+const SettingsView = React.lazy(() => import('./components/SettingsView').then(m => ({ default: m.SettingsView })))
+const LiteSpeedView = React.lazy(() => import('./components/LiteSpeedView').then(m => ({ default: m.LiteSpeedView })))
+const UpdatesView = React.lazy(() => import('./components/UpdatesView').then(m => ({ default: m.UpdatesView })))
+const AutoSSLView = React.lazy(() => import('./components/AutoSSLView').then(m => ({ default: m.AutoSSLView })))
+const SecurityView = React.lazy(() => import('./components/SecurityView').then(m => ({ default: m.SecurityView })))
+const CacheView = React.lazy(() => import('./components/CacheView').then(m => ({ default: m.CacheView })))
+const Operations = React.lazy(() => import('./components/Operations').then(m => ({ default: m.Operations })))
+const PhpManager = React.lazy(() => import('./components/PhpManager').then(m => ({ default: m.PhpManager })))
+const SiteDetail = React.lazy(() => import('./components/SiteDetail').then(m => ({ default: m.SiteDetail })))
 
 export default function App() {
   const { tx } = useI18n()
@@ -427,10 +428,11 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          <React.Suspense fallback={<div role="status" className="text-slate-400 text-sm">{tx('Yükleniyor…','Loading…')}</div>}>
           {tab === 'dashboard' && <><AlertCenter/><Dashboard onNavigate={navigate} notify={notify} /></>}
           {tab === 'operations' && <Operations/>}
           {tab === 'plans' && <Plans/>}
-          {tab === 'security' && <AccountSecurity/>}
+          {tab === 'security' && <><AccountSecurity/><Audit/></>}
           {tab === 'monitor' && <MonitorView notify={notify} />}
           {tab === 'sites' && !selectedSite && (
             <SitesView
@@ -471,6 +473,7 @@ export default function App() {
               notify={notify}
             />
           )}
+          </React.Suspense>
         </main>
       </div>
 

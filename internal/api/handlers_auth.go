@@ -125,7 +125,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Check Site Customer Panel User
 	if pu, exists := s.store.GetPanelUserByUsername(uname); exists {
-		if !pu.Active {
+		if !pu.Active || !s.clientActive(pu) {
 			writeError(w, http.StatusForbidden, "This site panel account is disabled")
 			return
 		}
@@ -144,7 +144,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 				"role":        "site",
 				"site_id":     st.ID,
 				"site_domain": st.Domain,
-				"permissions": pu.Permissions,
+				"permissions": s.userPermissions(pu),
 				"mode":        s.driver.Mode(),
 				"version":     s.cfg.Version,
 			}
@@ -218,7 +218,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 
 	if su.IsAdmin() {
 		admin := s.store.GetAdmin()
-		if s.driver.Mode() == "linux" && su.Username == "root" {
+		if s.driver.Mode() == "linux" && !panelAdminOnly() && su.Username == "root" {
 			if !s.driver.VerifySystemRootPassword(req.CurrentPassword) {
 				writeError(w, http.StatusBadRequest, "Mevcut Linux root sifresi hatali")
 				return

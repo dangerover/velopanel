@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 	"velopanel/internal/driver"
@@ -19,6 +20,12 @@ type provisionKey struct{}
 func scopedToken(name string, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		key := os.Getenv(name)
+		for _, other := range []string{"VP_FLEET_TOKEN", "VP_METRICS_TOKEN", "VP_BILLING_TOKEN"} {
+			if other != name && key == os.Getenv(other) {
+				writeError(w, 401, "Distinct service tokens required")
+				return
+			}
+		}
 		provided := r.Header.Get("Authorization")
 		if len(key) < 32 || subtle.ConstantTimeCompare([]byte(provided), []byte("Bearer "+key)) != 1 {
 			writeError(w, 401, "Invalid service token")
@@ -114,8 +121,9 @@ func (*provisionResult) Header() http.Header         { return http.Header{} }
 func (p *provisionResult) WriteHeader(code int)      { p.status = code }
 func (*provisionResult) Write(b []byte) (int, error) { return len(b), nil }
 
-type peer struct{ Name, URL, Token string }
+type peer struct{ Name, URL, Token, ControlToken string }
 type peerInfo struct {
+	CanReload         bool
 	Name, URL, Status string
 	CPU, Disk         float64
 	Sites             int
@@ -140,7 +148,7 @@ func (s *Server) fleet(w http.ResponseWriter, r *http.Request) {
 		if r.Context().Err() != nil {
 			return
 		}
-		row := peerInfo{Name: p.Name, URL: p.URL, Status: "offline"}
+		row := peerInfo{CanReload: len(p.ControlToken) >= 32 && p.ControlToken != p.Token, Name: p.Name, URL: p.URL, Status: "offline"}
 		u, e := url.Parse(p.URL)
 		if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(p.Token) < 32 {
 			writeError(w, 400, "Invalid fleet entry")
@@ -165,4 +173,63 @@ func (s *Server) fleet(w http.ResponseWriter, r *http.Request) {
 		rows = append(rows, row)
 	}
 	writeJSON(w, 200, rows)
+}
+
+// Fleet actions deliberately use a separate credential from monitoring.
+func (s *Server) reloadNginx(w http.ResponseWriter, r *http.Request) {
+	if s.store.GetWebEngine() != "nginx" || s.driver.Mode() != "linux" {
+		writeError(w, 409, "Linux Nginx required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if exec.CommandContext(ctx, "nginx", "-t").Run() != nil {
+		writeError(w, 409, "Invalid Nginx configuration")
+		return
+	}
+	if exec.CommandContext(ctx, "systemctl", "reload", "nginx").Run() != nil {
+		writeError(w, 500, "Reload failed")
+		return
+	}
+	s.store.LogActivity("fleet_reload", "nginx", "ok", "Fleet API")
+	writeJSON(w, 200, map[string]bool{"ok": true})
+}
+func (s *Server) fleetReload(w http.ResponseWriter, r *http.Request) {
+	var in struct{ Name string }
+	var peers []peer
+	if decodeJSON(r, &in) != nil || s.readPrivate("fleet", &peers) != nil {
+		writeError(w, 400, "Invalid request")
+		return
+	}
+	for _, p := range peers {
+		if p.Name != in.Name || len(p.ControlToken) < 32 || p.ControlToken == p.Token {
+			continue
+		}
+		u, e := url.Parse(p.URL)
+		if e != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+			break
+		}
+		req, e := http.NewRequestWithContext(r.Context(), "POST", strings.TrimRight(p.URL, "/")+"/api/v1/nginx/reload", nil)
+		if e != nil {
+			break
+		}
+		req.Header.Set("Authorization", "Bearer "+p.ControlToken)
+		client := *deliveryClient
+		client.Timeout = 20 * time.Second
+		res, err := client.Do(req)
+		if err != nil {
+			writeError(w, 502, "Remote request failed")
+			return
+		}
+		defer res.Body.Close()
+		var result struct{ OK bool }
+		if res.StatusCode != 200 || json.NewDecoder(io.LimitReader(res.Body, 2048)).Decode(&result) != nil || !result.OK {
+			writeError(w, 502, "Remote reload failed")
+			return
+		}
+		s.store.LogActivity("fleet_reload", p.Name, "ok", getSession(r).Username)
+		writeJSON(w, 200, result)
+		return
+	}
+	writeError(w, 400, "Control disabled")
 }

@@ -81,10 +81,13 @@ func getSession(r *http.Request) *SessionUser {
 
 func (s *Server) resolveSession(r *http.Request) (*SessionUser, bool) {
 	claims, ok := s.auth.AuthenticateRequest(r)
-	if !ok || !s.validDevice(r) {
+	if !ok {
 		return nil, false
 	}
 	if claims.Role == "admin" {
+		if !s.validDevice(r, "admin") {
+			return nil, false
+		}
 		admin := s.store.GetAdmin()
 		expectedUser := admin.Username
 		if s.driver.Mode() == "linux" && !panelAdminOnly() {
@@ -106,7 +109,7 @@ func (s *Server) resolveSession(r *http.Request) (*SessionUser, bool) {
 	}
 	// Site customer user — live check against store so disabling or perm edits apply immediately
 	pu, exists := s.store.GetPanelUserByUsername(claims.Username)
-	if !exists || !pu.Active {
+	if !exists || !pu.Active || !s.validDevice(r, pu.ID) || !s.clientActive(pu) {
 		return nil, false
 	}
 	if claims.IssuedAt > 0 && !pu.UpdatedAt.IsZero() && claims.IssuedAt+2 < pu.UpdatedAt.Unix() {
@@ -125,7 +128,7 @@ func (s *Server) resolveSession(r *http.Request) (*SessionUser, bool) {
 		UserID:      pu.ID,
 		SiteID:      st.ID,
 		SiteDomain:  st.Domain,
-		Permissions: pu.Permissions,
+		Permissions: s.userPermissions(pu),
 	}, true
 }
 
@@ -145,7 +148,7 @@ func (s *Server) requireAuth(h http.HandlerFunc) http.HandlerFunc {
 			return
 		}
 		ctx := context.WithValue(r.Context(), sessionCtxKey, su)
-		h(w, r.WithContext(ctx))
+		s.track(h, w, r.WithContext(ctx), su)
 	}
 }
 
@@ -217,6 +220,8 @@ func (s *Server) handleListPanelUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleCreatePanelUser(w http.ResponseWriter, r *http.Request) {
+	s.hosting.mu.Lock()
+	defer s.hosting.mu.Unlock()
 	var req struct {
 		Username    string                 `json:"username"`
 		Password    string                 `json:"password"`
@@ -325,6 +330,9 @@ func (s *Server) handleUpdatePanelUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if !u.Active || newPassPlain != "" {
+		s.dropDevices(u.ID)
+	}
 	s.store.LogActivity("panel_user_update", u.Username, "ok", "Site kullanici yetkileri/sifresi guncellendi")
 	resp := map[string]any{"user": toPublicPanelUser(u)}
 	if newPassPlain != "" {
@@ -343,6 +351,7 @@ func (s *Server) handleDeletePanelUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	s.dropDevices(u.ID)
 	s.store.LogActivity("panel_user_delete", u.Username, "ok", "Site panel kullanicisi silindi")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

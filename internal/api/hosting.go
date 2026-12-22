@@ -23,6 +23,7 @@ import (
 
 // Zero means unlimited. Values are integral to avoid rounding at a quota boundary.
 type Plan struct {
+	LimitTraffic                                                  bool
 	Name                                                          string
 	DiskMB, Inodes, TrafficMB, CPU, RAM, Domains, Databases, Mail int64
 }
@@ -276,7 +277,11 @@ func (s *Server) hostingView(w http.ResponseWriter, r *http.Request) {
 			if !exists || st.ID != primary.SiteID && sub.Reseller != su.UserID && sub.Owner != su.UserID {
 				continue
 			}
-			result.Sites[st.ID] = Subscription{Plan: sub.Plan}
+			safe := Subscription{Plan: sub.Plan}
+			if sub.Reseller == su.UserID {
+				safe.Reseller = su.UserID
+			}
+			result.Sites[st.ID] = safe
 			if sub.Plan != "" {
 				result.Plans[sub.Plan] = h.plan(st.ID)
 			}
@@ -347,7 +352,7 @@ func (s *Server) hostingEdit(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, uid := range []string{sub.Owner, sub.Reseller} {
 			if uid != "" {
-				if _, ok := s.store.GetPanelUser(uid); !ok {
+				if u, ok := s.store.GetPanelUser(uid); !ok || u.ClientOf != "" {
 					writeError(w, 400, "Unknown user")
 					return
 				}
