@@ -1,6 +1,6 @@
 # VeloPanel — Fast, Lightweight PHP Hosting Control Panel
 
-> **1.1.0-beta.1** · [Yeni özellikler ve kurulum notları](docs/hosting-suite.tr.md)
+> **1.1.0-beta.1** · [New features and installation notes](docs/hosting-suite.tr.md)
 >
 > This branch adds plans, delegated site access, optional dedicated Nginx pools, MFA, revocable sessions, alerts, site tools, cPanel file and MariaDB migration, reseller accounts, fleet operations and a WHMCS module. Validate on a disposable Linux host first. Existing sites keep their runtime users. FTP credentials are independent. Backup and restore behavior is unchanged.
 
