@@ -234,7 +234,7 @@ func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string
           <span class="ac-icon emerald">⚡</span>
           <span class="ac-badge emerald">Port 8080 / 8443</span>
         </div>
-        <div class="ac-title" data-tr="Yönetim Paneli (Root / WHM)" data-en="Admin Panel (Root / WHM)">Admin Panel (Root / WHM)</div>
+        <div class="ac-title" data-tr="VeloPanel — Yönetim Paneli" data-en="VeloPanel — Admin Panel">VeloPanel — Admin Panel</div>
         <div id="urlPanelHttp" class="ac-url">http://%s:8080</div>
         <div class="ac-desc" data-tr="Root yönetici için tam sunucu ve tüm domain yönetim paneli." data-en="Full server and all-domain management portal for Root Admin.">Full server and all-domain management portal for Root Admin.</div>
       </a>
@@ -244,9 +244,9 @@ func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string
           <span class="ac-icon cyan">🧩</span>
           <span class="ac-badge cyan">Port 2082 / 2083</span>
         </div>
-        <div class="ac-title" data-tr="Hosting Paneli (cPanel Portu)" data-en="Hosting Panel (cPanel Port)">Hosting Panel (cPanel Port)</div>
+        <div class="ac-title" data-tr="VeloHost — Hosting Paneli" data-en="VeloHost — Hosting Panel">VeloHost — Hosting Panel</div>
         <div id="urlHostingHttp" class="ac-url">http://%s:2082</div>
-        <div class="ac-desc" data-tr="Müşteri hosting hesapları ve domain araçları için özel 2082 (HTTP) / 2083 (HTTPS) portu." data-en="Dedicated cPanel-style port 2082 (HTTP) / 2083 (HTTPS) for hosting accounts and domain tools.">Dedicated cPanel-style port 2082 (HTTP) / 2083 (HTTPS) for hosting accounts and domain tools.</div>
+        <div class="ac-desc" data-tr="Müşteri hosting hesapları ve domain araçları için özel 2082 (HTTP) / 2083 (HTTPS) portu." data-en="Dedicated port 2082 (HTTP) / 2083 (HTTPS) for hosting accounts and domain tools.">Dedicated port 2082 (HTTP) / 2083 (HTTPS) for hosting accounts and domain tools.</div>
       </a>
 
       <a id="cardPma" class="access-card" href="http://%s:8081" target="_blank" rel="noreferrer">

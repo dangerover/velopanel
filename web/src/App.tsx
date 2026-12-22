@@ -89,6 +89,18 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (auth?.panel_mode === 'hosting') {
+      document.title = impersonatedSite?.domain
+        ? `VeloHost — ${impersonatedSite.domain}`
+        : auth?.site_domain
+          ? `VeloHost — ${auth.site_domain}`
+          : 'VeloHost — Hosting Panel'
+    } else {
+      document.title = 'VeloPanel — Server Control Panel'
+    }
+  }, [auth?.panel_mode, auth?.site_domain, impersonatedSite?.domain])
+
+  useEffect(() => {
     api
       .me()
       .then((res) => {
@@ -175,8 +187,8 @@ export default function App() {
             <h2 className="text-lg font-bold text-white">{tx('Henüz Barındırılan Domain Yok', 'No Hosted Domains Yet')}</h2>
             <p className="text-xs text-slate-400">
               {tx(
-                'Hosting Panelini (cPanel portu) kullanmak için önce Yönetim Panelinden (WHM) en az bir domain oluşturun.',
-                'Create at least one domain in the Admin Panel (WHM) before using the dedicated Hosting Panel.',
+                'VeloHost Hosting Panelini kullanmak için önce VeloPanel Yönetim ekranından en az bir domain oluşturun.',
+                'Create at least one domain in VeloPanel Admin before using the VeloHost Hosting Panel.',
               )}
             </p>
             <div className="flex items-center justify-center gap-2 pt-2">
@@ -184,7 +196,7 @@ export default function App() {
                 href={buildAdminUrl()}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs"
               >
-                {tx('Yönetim Paneli (WHM)', 'Open Admin Panel (WHM)')} <ExternalLink className="w-3.5 h-3.5" />
+                {tx('VeloPanel Yönetim', 'Open VeloPanel Admin')} <ExternalLink className="w-3.5 h-3.5" />
               </a>
               <button
                 onClick={logout}
@@ -349,7 +361,7 @@ export default function App() {
             className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-500/30 text-cyan-300 text-xs font-semibold transition"
           >
             <span className="inline-flex items-center gap-2">
-              <Layers className="w-3.5 h-3.5" /> {tx('Hosting Paneli', 'Hosting Panel')}
+              <Layers className="w-3.5 h-3.5" /> VeloHost
             </span>
             <span className="inline-flex items-center gap-1 font-mono text-[10px] opacity-90">
               {hostingPortLabel} <ExternalLink className="w-3 h-3" />

@@ -350,12 +350,12 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, 
                         onOpenHostingPanel(site)
                       }}
                       title={tx(
-                        `Bu sitenin özel Hosting Panelini (${hostingPortLabel || ':2082/:2083'}) aç`,
-                        `Open this site's dedicated Hosting Panel (${hostingPortLabel || ':2082/:2083'})`,
+                        `Bu sitenin VeloHost Hosting Panelini (${hostingPortLabel || ':2082/:2083'}) aç`,
+                        `Open this site's VeloHost Hosting Panel (${hostingPortLabel || ':2082/:2083'})`,
                       )}
                       className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 text-xs font-semibold transition"
                     >
-                      <LogIn className="w-3.5 h-3.5" /> {tx('Hosting Paneli', 'Hosting Panel')}
+                      <LogIn className="w-3.5 h-3.5" /> VeloHost
                       {hostingPortLabel && <span className="font-mono text-[10px] opacity-80">{hostingPortLabel}</span>}
                     </button>
                   )}

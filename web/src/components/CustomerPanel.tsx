@@ -154,7 +154,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
   }
 
   const navItems = [
-    { id: 'tools', label: tx('Araçlar (cPanel)', 'Tools (cPanel)'), icon: LayoutGrid },
+    { id: 'tools', label: tx('VeloHost Araçları', 'VeloHost Tools'), icon: LayoutGrid },
     ...(perms.php ? [{ id: 'overview', label: tx('Genel & PHP', 'Overview & PHP'), icon: Code2 }] : []),
     ...(perms.php ? [{ id: 'nodejs', label: 'Node.js App', icon: Cpu }] : []),
     ...(perms.ssl ? [{ id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck }] : []),
@@ -362,7 +362,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
             </div>
             <div className="min-w-0">
               <div className="text-sm font-bold text-white group-hover:text-cyan-300 transition-colors truncate">{site.domain}</div>
-              <div className="text-[10px] text-cyan-400 font-mono">{tx('Hosting Paneli', 'Hosting Panel')} :{hostingPort}/:{hostingTlsPort}</div>
+              <div className="text-[10px] text-cyan-400 font-mono">VeloHost :{hostingPort}/:{hostingTlsPort}</div>
             </div>
           </button>
           <button onClick={() => setMobileMenu(false)} className="lg:hidden text-slate-400">
@@ -377,7 +377,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
                 href={adminUrl}
                 className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> {tx('Yönetim Paneli (WHM)', 'Admin Panel (WHM)')}
+                <ArrowLeft className="w-3.5 h-3.5" /> {tx('VeloPanel Yönetim', 'VeloPanel Admin')}
               </a>
             ) : (
               <button
@@ -385,7 +385,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
                 onClick={onReturnToAdmin}
                 className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/35 text-emerald-300 text-xs font-semibold transition"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> {tx('Yönetim Paneli (WHM)', 'Admin Panel (WHM)')}
+                <ArrowLeft className="w-3.5 h-3.5" /> {tx('VeloPanel Yönetim', 'VeloPanel Admin')}
               </button>
             )}
           </div>
@@ -488,7 +488,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
                 href={adminUrl}
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 border border-emerald-500/35"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> {tx('Yönetim Paneli (WHM)', 'Admin Panel (WHM)')}
+                <ArrowLeft className="w-3.5 h-3.5" /> {tx('VeloPanel Yönetim', 'VeloPanel Admin')}
               </a>
             ) : onReturnToAdmin ? (
               <button
@@ -496,7 +496,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
                 onClick={onReturnToAdmin}
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-xs font-semibold text-emerald-300 border border-emerald-500/35"
               >
-                <ArrowLeft className="w-3.5 h-3.5" /> {tx('Yönetim Paneli (WHM)', 'Admin Panel (WHM)')}
+                <ArrowLeft className="w-3.5 h-3.5" /> {tx('VeloPanel Yönetim', 'VeloPanel Admin')}
               </button>
             ) : null}
             <a
@@ -518,10 +518,10 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
                   <div>
                     <h1 className="text-xl font-bold text-white flex items-center gap-2">
                       <LayoutGrid className="w-5 h-5 text-cyan-400" />
-                      {tx('Hosting Araçları', 'Hosting Tools')} — <span className="text-cyan-300">{site.domain}</span>
+                      {tx('VeloHost Araçları', 'VeloHost Tools')} — <span className="text-cyan-300">{site.domain}</span>
                     </h1>
                     <p className="text-xs text-slate-400 mt-0.5">
-                      {tx('cPanel tarzı tüm domain, dosya, veritabanı, e-posta, DNS ve yazılım araçları tek ekranda.', 'All cPanel-style domain, file, database, email, DNS, and software tools in one place.')}
+                      {tx('VeloHost ile tüm domain, dosya, veritabanı, e-posta, DNS ve yazılım araçları tek ekranda.', 'All domain, file, database, email, DNS, and software tools in one VeloHost dashboard.')}
                     </p>
                   </div>
                   <div className="relative w-full sm:w-64">
@@ -568,7 +568,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
                 ))}
               </div>
 
-              {/* Right-hand cPanel Account Information Sidebar */}
+              {/* Right-hand VeloHost Account Information Sidebar */}
               <div className="space-y-4">
                 <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-5 space-y-4">
                   <div className="flex items-center gap-2 border-b border-[#1a253b] pb-3">

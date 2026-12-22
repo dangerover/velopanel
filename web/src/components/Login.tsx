@@ -86,7 +86,7 @@ export function Login({
           </div>
           <div className="flex items-center justify-center gap-2">
             <h1 className="text-2xl font-bold tracking-tight text-white">
-              {isHosting ? tx('VeloPanel Hosting', 'VeloPanel Hosting') : 'VeloPanel'}
+              {isHosting ? 'VeloHost' : 'VeloPanel'}
             </h1>
             <span
               className={`px-2 py-0.5 rounded-full text-[11px] font-mono font-semibold border ${
@@ -95,13 +95,13 @@ export function Login({
                   : 'bg-emerald-500/15 border-emerald-500/35 text-emerald-300'
               }`}
             >
-              {isHosting ? `:${hostingPort} / :${hostingTlsPort}` : `WHM :${adminPort} / :${adminTlsPort}`}
+              {isHosting ? `:${hostingPort} / :${hostingTlsPort}` : `:${adminPort} / :${adminTlsPort}`}
             </span>
           </div>
           <p className="text-sm text-slate-400 mt-1">
             {isHosting
-              ? tx('cPanel Tarzı Özel Hosting Paneli Girişi', 'Dedicated cPanel-Style Hosting Panel Login')
-              : tx('Root Yönetim Paneli (WHM) Girişi', 'Root Server Management Panel (WHM) Login')}
+              ? tx('VeloHost — Özel Hosting Paneli Girişi', 'VeloHost — Dedicated Hosting Panel Login')
+              : tx('VeloPanel — Root Sunucu Yönetim Paneli', 'VeloPanel — Root Server Management Panel')}
           </p>
         </div>
 
@@ -182,8 +182,8 @@ export function Login({
               className="inline-flex items-center gap-1 text-cyan-400 hover:text-cyan-300 font-medium transition"
             >
               {isHosting
-                ? tx(`Yönetim Paneli (:${isHttps ? adminTlsPort : adminPort})`, `Admin Panel (:${isHttps ? adminTlsPort : adminPort})`)
-                : tx(`Hosting Paneli (:${isHttps ? hostingTlsPort : hostingPort})`, `Hosting Panel (:${isHttps ? hostingTlsPort : hostingPort})`)}
+                ? tx(`VeloPanel Yönetim (:${isHttps ? adminTlsPort : adminPort})`, `VeloPanel Admin (:${isHttps ? adminTlsPort : adminPort})`)
+                : tx(`VeloHost (:${isHttps ? hostingTlsPort : hostingPort})`, `VeloHost (:${isHttps ? hostingTlsPort : hostingPort})`)}
               <ExternalLink className="w-3 h-3" />
             </a>
           </div>

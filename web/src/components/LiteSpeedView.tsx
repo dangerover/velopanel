@@ -371,7 +371,7 @@ export function LiteSpeedView({ notify }: Props) {
             </div>
             <ul className="mt-4 space-y-1.5 text-xs text-slate-300">
               <li className="flex items-center gap-2">
-                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" /> {tx('%100 cPanel/Apache', '100% cPanel/Apache')} <code className="text-amber-300">.htaccess</code> {tx('uyumu', 'compatibility')}
+                <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" /> {tx('%100 Apache', '100% Apache')} <code className="text-amber-300">.htaccess</code> {tx('uyumu', 'compatibility')}
               </li>
               <li className="flex items-center gap-2">
                 <CheckCircle2 className="w-3.5 h-3.5 text-amber-400 shrink-0" /> {tx('Kurumsal', 'Enterprise')} <b>LSCache</b> + <b>HTTP/3</b> + ModSecurity

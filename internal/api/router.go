@@ -20,8 +20,8 @@ import (
 
 type panelModeCtxKey struct{}
 
-// WithPanelMode tags requests arriving on a specific listener as "admin" (WHM :8080/:8443)
-// or "hosting" (cPanel-style dedicated Hosting Panel :2082/:2083).
+// WithPanelMode tags requests arriving on a specific listener as "admin" (VeloPanel :8080/:8443)
+// or "hosting" (VeloHost dedicated Hosting Panel :2082/:2083).
 func WithPanelMode(mode string, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), panelModeCtxKey{}, mode)
