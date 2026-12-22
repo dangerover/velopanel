@@ -1,10 +1,10 @@
 # VeloPanel 1.1.0-beta.1
 
-Bu dalı önce ayrı bir Linux test makinesinde deneyin. Mevcut siteler otomatik taşınmaz. Harici servisler için kendi erişim bilgilerinizi sunucuda yapılandırın. Gizli değerleri Git'e eklemeyin.
+Test this release on a separate Linux host before deploying it to production. Existing sites keep their current settings and runtime users. Configure credentials for external services on the server and keep secrets out of Git.
 
-## Yerel kontrol
+## Build and test locally
 
-Go 1.23 veya yeni bir sürüm, Node.js 22 veya üzeri ve npm kullanın. Ön yüz, Go uygulamasının içine gömülür.
+Use Go 1.23 or later, Node.js 22 or later, and npm. Build the frontend first because the Go binary embeds the compiled web assets. The last command uses the PHP CLI to check the WHMCS module’s syntax.
 
 ```sh
 cd web
@@ -17,7 +17,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o velopanel .
 php -l integrations/whmcs/velopanel/velopanel.php
 ```
 
-Aşağıdaki komutlar yalnızca yerel deneme içindir. İlk giriş bilgilerini deneme veri dizinindeki `initial-credentials.txt` dosyasından okuyun. Linux'ta root olarak çalıştırırken deneme modunu açıkça seçin.
+For local testing, run the panel in mock mode. Set the mode explicitly when running as root on Linux. Find the initial sign-in credentials in `initial-credentials.txt` in the test data directory.
 
 ```sh
 export VELOPANEL_MODE=mock
@@ -26,60 +26,102 @@ export VELOPANEL_HOSTING_ADDR=127.0.0.1:2082
 go run .
 ```
 
-## Müşteri ve bayi yönetimi
+## Customers and resellers
 
-1. Paketler ve Bayiler ekranından bir paket tanımlayın. Sıfır değeri sınırsız anlamına gelir. CPU değeri yüzde olarak girilir. Örneğin 100, bir mantıksal işlemciye karşılık gelir.
-2. Siteyi pakete bağlayın. Sınırlar her site için ayrı hesaplanır. Veritabanı kotasına MariaDB ve PostgreSQL birlikte sayılır. Birincil alan adı ve ek alan adları kotaya dahildir. Birincil adın www takma adı hariçtir.
-3. Ek müşteri veya bayi olarak bir panel kullanıcısı seçin. VeloHost kullanıcısı kendisine atanmış siteler arasında geçiş yapabilir. Yetkiler kullanıcının mevcut izinlerinden gelir. Bu sürümde bayi kendi başına yeni abonelik açamaz.
-4. Panel parolası FTP hesabı oluşturmaz ve FTP parolalarını değiştirmez. Önceki kurulumlarda aynı parolayı kullanan mevcut hesaplar için FTP parolasını ayrıca yenileyin.
-5. Kullanım ekranı site dizinindeki dosyaların boyutunu ve dizin girdilerini ölçer. Trafik bilgisi o aya ait mevcut Nginx erişim kayıtlarındaki yanıt gövdesi boyutlarının toplamıdır. Silinmiş kayıtlar, FTP ve posta trafiği dahil değildir. Trafik sınırı uyarı üretir.
+1. **Create a plan** in **Plans & Resellers**. A limit of zero means unlimited. Enter CPU capacity as a percentage. For example, 100% represents one logical CPU.
+2. **Assign the plan to a site.** Limits apply separately to each site. MariaDB and PostgreSQL databases count toward the same quota. The domain quota includes the primary domain and additional domains. It excludes the primary domain’s `www` alias.
+3. **Grant access** by selecting a panel user as an additional owner or reseller. VeloHost users can switch between assigned sites with their existing permissions. Resellers cannot create subscriptions in this release.
+4. **Manage FTP credentials separately.** Creating a panel account no longer creates an FTP account. Changing a panel password leaves FTP passwords unchanged. If an existing account uses the same password for both services, change its FTP password separately.
+5. **Review site usage.** The panel measures file sizes and counts entries in the site directory. Monthly traffic is the sum of response body sizes in the available Nginx access logs for the current month. It excludes deleted logs, FTP transfers, and email traffic. Reaching the traffic limit triggers an alert.
 
-## Nginx ve Linux kaynak sınırları
+## Nginx and Linux resource limits
 
-Yeni site formunda ayrı kullanıcı seçeneğini etkinleştirin. Linux sürücüsü siteye özel bir Linux hesabı, gerektiğinde PHP-FPM servisi ve Unix soketi oluşturur. PHP-FPM havuzları istek üzerine işçi başlatır. İlgili PHP sürümü sunucuda kurulu olmalıdır. Yeni siteler için önerilen sürüm 8.5'tir. [PHP destek takvimi](https://www.php.net/supported-versions.php) uygulamanızın uyumluluk testinin yerini tutmaz.
+Select **Dedicated Linux user and application pool (Nginx)** when creating a site. The Linux driver creates a dedicated account and, when needed, a PHP-FPM service and Unix socket. PHP-FPM starts workers on demand.
 
-- Siteye bağlı cron, FTP ve Node.js görevleri ilgili hesapla çalışır. Ayrı kullanıcı kullanan siteler varken LiteSpeed geçişi kapalıdır. Ortak kullanıcıyla çalışan eski siteleri güvenilmeyen müşterilerle aynı ortamda çalıştırmayın.
-- **Uygulama Araçları → Kaynaklar** ekranında paket sınırlarını uygulayın. PHP-FPM veya Node.js servisine systemd CPU ve bellek sınırları atanır. Statik sitelerde uygulama servisi yoktur. Disk ve inode için kullanıcı kotaları desteklenen bir dosya sistemi, `setquota` ve `VP_QUOTA_MOUNT` gerekir. Bu değişkeni ilgili bağlama noktasına ayarlayın. Dosya sistemi kotası uygulanamazsa servis sınırları uygulanmış olabilir. Paket değişince işlemi tekrarlayın.
-- Site silindiğinde ayrı Linux kullanıcısı otomatik silinmez. Artık ihtiyaç duyulmayan hesapları ve Supervisor görevlerini yönetici kontrol etmelidir.
-- Yedekleme ve geri yükleme kodu bu çalışmanın dışındadır. Mevcut geri yükleme işlemi sahipliği `www-data` olarak ayarlayabilir. Ayrı kullanıcı kullanan bir siteyi geri yüklediğinizde trafiği açmadan önce **Dosya sahipliğini onar** işlemini uygulayın ve sahipliği doğrulayın. Yeni ayar dosyalarının eski arşivlerde bulunacağını varsaymayın.
+Install the selected PHP version on the server first. VeloPanel recommends PHP 8.5 for new sites. Check the [PHP support schedule](https://www.php.net/supported-versions.php) and test your application for compatibility.
 
-## Giriş ve oturumlar
+- **Runtime users.** Site-specific cron jobs, FTP accounts, and Node.js applications run under the site’s Linux account. You cannot switch to LiteSpeed while any site uses a dedicated account. Keep legacy sites that share a runtime user separate from untrusted customers.
+- **CPU and memory.** Go to **App Tools → Resources** and select **Apply plan limits**. VeloPanel uses systemd to limit the PHP-FPM or Node.js service. Static sites have no application service. Reapply limits whenever you change the plan.
+- **Disk space and inodes.** Use a filesystem that supports user quotas, install `setquota`, and set `VP_QUOTA_MOUNT` to the filesystem’s mount point. If the filesystem quota fails, CPU and memory limits may already be in effect.
+- **Site removal.** Deleting a site leaves its dedicated Linux account in place. Review any remaining accounts and Supervisor jobs and remove them when no longer needed.
+- **Restoring sites.** Backup and restore behavior is unchanged in this release. A restore may set file ownership to `www-data`. For a site with a dedicated account, run **Repair file ownership** and verify the owner before reopening traffic. Older archives may lack the new configuration files.
 
-Güvenlik Merkezi'nde veya müşteri parola ekranında iki aşamalı girişi açın. Uygulamaya kurulum anahtarını girip altı haneli kodu doğrulayın. Sekiz tek kullanımlık kurtarma kodunu güvenli bir yerde saklayın. Oturum listesi bellekte tutulur. Paneli yeniden başlatmak tüm tarayıcı oturumlarını sonlandırır.
+## Sign-in and sessions
 
-- `VP_REQUIRE_ADMIN_MFA=1` yönetici için ilk girişte 2FA kurulumunu zorunlu tutar. İlk kurulumu yalnızca güvendiğiniz bir ağdan HTTPS üzerinden yapın.
-- `VP_PANEL_ADMIN_ONLY=1` Linux sistem parolası ile web girişini kapatıp panelin kayıtlı yönetici hesabını kullanır. Önce kayıtlı yönetici hesabını ve konsol erişiminizi doğrulayın. Mevcut kurulumların kayıtlı yönetici adı değişmiş olabilir.
-- MFA bilgileri ve kurtarma kodlarının özetleri panel veri dizininde yalnızca servis hesabının okuyabileceği dosyalarda tutulur. Sunucu yöneticisi bu dizini korumalıdır.
+Enable two-factor authentication in **Security Center** or on the customer password page. Enter the setup key in your authenticator app, then confirm the six-digit code. Store the eight single-use recovery codes securely.
 
-## Bildirimler ve entegrasyonlar
+VeloPanel keeps the session list in memory. Restarting the panel signs everyone out of their browser sessions.
 
-Ayarları doğrudan hizmetin ortamına veya erişimi kısıtlı bir systemd EnvironmentFile dosyasına ekleyin. Hizmet yeniden başlatılınca okunurlar. Deneme modunda Linux işlemleri ve bildirimler çalışmaz.
+- `VP_REQUIRE_ADMIN_MFA=1` requires administrators to set up two-factor authentication at first sign-in. Complete setup over HTTPS from a trusted network.
+- `VP_PANEL_ADMIN_ONLY=1` disables web sign-in with the Linux system password and uses the panel’s stored administrator account. Before enabling it, verify the administrator credentials and confirm that you have console access. The stored administrator name may differ on older installations.
+- VeloPanel stores MFA settings and recovery code hashes in the panel data directory. Only the service account can read these files. Restrict access to the directory.
 
-| Değişken | Kullanım |
+## Notifications and integrations
+
+Set these variables in the service environment or in a systemd `EnvironmentFile` with restricted permissions. Restart the service to load the changes. Mock mode disables Linux operations and notifications.
+
+| Variable | Purpose |
 | --- | --- |
-| `VP_WEBHOOK` | HTTPS adresine text alanlı JSON gönderir. |
-| `VP_TELEGRAM_TOKEN` ve `VP_TELEGRAM_CHAT` | [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage) ile bildirim gönderir. |
-| `VP_MAIL_TO` | Yerel sendmail ile e-posta gönderir. |
-| `VP_MONITOR_HTTP=1` | Yerel web sunucusunda alan adıyla HTTP HEAD kontrolü yapar. İnternet üzerinden uçtan uca erişimi ölçmez. |
-| `VP_CF_TOKEN` ve `VP_CF_ZONE` | [Cloudflare DNS](https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/create/) üzerinde tek bir bölgeye A veya AAAA kaydı ekler. İlgili bölgeye özel DNS düzenleme yetkisi verin. |
-| `VP_METRICS_TOKEN` | Uzak sunucuda salt okunur ölçüm erişimi sağlar. |
-| `VP_BILLING_TOKEN` | WHMCS hesap işlemleri için ayrı anahtardır. |
+| `VP_WEBHOOK` | Sends JSON with a `text` field to an HTTPS endpoint. |
+| `VP_TELEGRAM_TOKEN` and `VP_TELEGRAM_CHAT` | Send notifications through the [Telegram Bot API](https://core.telegram.org/bots/api#sendmessage). |
+| `VP_MAIL_TO` | Sets the recipient for email alerts sent through the local `sendmail` service. |
+| `VP_MONITOR_HTTP=1` | Sends an HTTP `HEAD` request to the local web server using the site’s domain. This check covers the local server only. |
+| `VP_CF_TOKEN` and `VP_CF_ZONE` | Create A or AAAA records in one [Cloudflare DNS zone](https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/create/). Grant DNS editing permissions only for that zone. |
+| `VP_METRICS_TOKEN` | Grants read-only access to metrics on a remote server. |
+| `VP_BILLING_TOKEN` | Authenticates WHMCS account operations. |
 
-Sunucu yaklaşık beş dakikada bir disk, hizmet, kota, PHP ve sertifika durumlarını değerlendirir. Bildirimler durum değişiminde gönderilir. Her API anahtarı için en az 32 karakter uzunluğunda farklı rastgele değerler kullanın. Uzak uçlarda doğrulanabilir HTTPS sertifikası gerekir.
+VeloPanel checks disk usage, services, quotas, PHP versions, and certificates about every five minutes. It sends notifications when a status changes. Use a different random value of at least 32 characters for each panel API token. Remote endpoints must present a valid HTTPS certificate.
 
-**Çoklu sunucu görünümü** için yönetici panelinin veri dizinine izinleri 0600 olan `fleet.json` dosyası yerleştirin. Dizi içindeki her kayıtta Name, URL ve Token alanları bulunur. URL diğer panelin HTTPS ana adresidir. Token alanı o sunucunun ölçüm anahtarıdır. Uzak sunucunun yükünü, disk kullanımını ve site sayısını görebilir, kendi panelini açabilirsiniz.
+### Monitor multiple servers
 
-**WHMCS** için [modül dizinini](../integrations/whmcs/velopanel) WHMCS içindeki `modules/servers/velopanel` dizinine kopyalayın. Sunucu adı alanına panelin sertifikalı ana bilgisayar adını, sunucu parolasına faturalama anahtarını, Plan alanına mevcut paket adını girin. HTTPS bağlantısı 8443 portunu kullanır. [Desteklenen modül işlevleri](https://developers.whmcs.com/provisioning-modules/supported-functions/) arasında hesap açma, paket değiştirme, askıya alma ve yeniden etkinleştirme uygulanmıştır. Askıya alma, web ve panel erişimini etkiler. FTP, cron ve posta hizmetlerini ayrı yönetin. Hesap silme otomasyonu yoktur.
+Create `fleet.json` in the administrator panel’s data directory and set its permissions to `0600`. Use a JSON array with one object per remote server.
 
-## Uygulama araçları
+| Field | Value |
+| --- | --- |
+| `Name` | Display name for the server |
+| `URL` | HTTPS base URL of the remote panel |
+| `Token` | Metrics token for that server |
 
-- WordPress için [WP-CLI](https://developer.wordpress.org/cli/commands/plugin/update/) gerekir. Çekirdek doğrulama, bakım modu, tema ve eklenti listeleri, güncellemeler ve otomatik güncelleme seçenekleri vardır.
-- Laravel işçileri için PHP CLI ile Supervisor ve `/etc/supervisor/conf.d` gerekir. Artisan eylemleri izin verilen komutlarla sınırlıdır.
-- ClamAV için `clamscan` ve güncel imza verisi gerekir. Tarama dosya silmez.
-- Git dağıtımı için Git ve rsync kurun. Herkese açık GitHub veya GitLab HTTPS deposunu ve dalı seçin. İlk dağıtım hemen yapılır. Otomatik mod dalın sonraki değişikliklerini denetler. Dosyalar yerinde eşitlenir, eski dosyalar silinmez. Derleme ve bağımlılık kurulumu ayrı adımlardır.
-- Staging için boş ve ayrı kullanıcılı bir hedef site oluşturun. Web dosyalarını kaynak siteden kopyalayın. Gizli uygulama ayarlarını ve veritabanını test ortamına özel oluşturun. Kopyalamadan önce özel verileri kontrol edin.
-- cPanel aktarımı önceden açılmış `/var/lib/velopanel-import/KULLANICI/homedir/public_html` dizinini okur. Önizlemede dosya sayısı ve boyut görünür. Web dosyalarını yeni hedef siteye kopyalar. SQL, posta, DNS ve uygulama sırları ayrı taşınmalıdır. DNS'i değiştirmeden önce hedef sitede test yapın.
+The **Servers** view shows CPU usage, disk usage, and site count. Select a server’s name to open its panel.
 
-## Yayın öncesi kontroller
+### Connect WHMCS
 
-Go testleri sahte sürücü ile hesap geçişlerini, kullanıcı yetkilerini, kota uygulamasını, MFA ve cihaz iptalini, WHMCS işlemlerini, trafik sayımını ve havuz ayarlarını kontrol eder. Ayrı Linux deneme ortamında servislerin gerçekten başladığını, dosya izinlerini, ağ bağlantılarını, sertifikaları ve müşteri ayrımını doğrulayın. Gerçek API anahtarlarıyla harici yazma işlemlerini önce test hesaplarında deneyin.
+Copy the [VeloPanel module directory](../integrations/whmcs/velopanel) to `modules/servers/velopanel` in your WHMCS installation.
+
+1. Set the server hostname to the hostname covered by the panel’s HTTPS certificate.
+2. Enter the billing token as the server password.
+3. In **Plan**, enter the exact name of an existing VeloPanel plan.
+
+The module connects over HTTPS on port 8443. It implements the [WHMCS provisioning functions](https://developers.whmcs.com/provisioning-modules/supported-functions/) for account creation, plan changes, suspension, and reactivation. Suspension affects website and panel access. Manage FTP, cron, and email separately. Account deletion is manual.
+
+## Application tools
+
+### WordPress
+
+Install [WP-CLI](https://developer.wordpress.org/cli/commands/plugin/update/) to verify core files, toggle maintenance mode, list themes and plugins, install updates, and configure automatic updates.
+
+### Laravel
+
+Queue workers require the PHP CLI, Supervisor, and the `/etc/supervisor/conf.d` directory. The panel offers a fixed set of Artisan commands.
+
+### ClamAV
+
+Install `clamscan` and keep its signature database up to date. Scans leave files in place.
+
+### Git deployment
+
+Install Git and rsync, then select a public GitHub or GitLab repository using its HTTPS URL and choose a branch. The first deployment runs immediately. Automatic deployment checks the branch for subsequent changes. VeloPanel updates files in place and retains old files. Run builds and install dependencies separately.
+
+### Staging
+
+Create an empty destination site with a dedicated Linux user. Check the source files for sensitive data before copying the public web files. Use separate application secrets and a dedicated database for the staging environment.
+
+### cPanel migration
+
+Extract the account archive so that the web files are in `/var/lib/velopanel-import/USER/homedir/public_html`. Replace `USER` with the cPanel username. Preview the file count and total size, then copy the web files to the new destination site. Migrate SQL data, mail, DNS records, and application secrets separately. Test the destination before changing DNS.
+
+## Pre-release checks
+
+The Go tests use a mock driver to check site switching, user permissions, quotas, MFA, session revocation, WHMCS operations, traffic accounting, and pool configuration.
+
+On a separate Linux host, verify that services start and check file permissions, network connectivity, certificates, and isolation between customers. Use test accounts when first trying external write operations with real API credentials.
