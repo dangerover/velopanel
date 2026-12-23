@@ -5,13 +5,14 @@ import { useI18n } from '../i18n'
 import type { PHPIni, PHPInstallStatus, PHPVersionInfo } from '../types'
 
 interface Props {
+  initialVersion?: string
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-export function PhpManager({ notify }: Props) {
+export function PhpManager({ initialVersion, notify }: Props) {
   const { tx } = useI18n()
   const [versions, setVersions] = useState<PHPVersionInfo[]>([])
-  const [selected, setSelected] = useState<string>('8.3')
+  const [selected, setSelected] = useState<string>(initialVersion || '8.3')
   const [ini, setIni] = useState<PHPIni | null>(null)
   const [saving, setSaving] = useState(false)
   const [restarting, setRestarting] = useState(false)

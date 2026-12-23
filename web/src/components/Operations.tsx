@@ -4,7 +4,15 @@ import { card, field, button, minor, post } from './HostingSuite'
 import { useI18n } from '../i18n'
 import type { Site } from '../types'
 import { Server, Terminal, RefreshCw } from 'lucide-react'
-type Peer = { Name: string; URL: string; Status: string; CPU: number; Disk: number; Sites: number }
+type Peer = {
+  CanReload: boolean
+  Name: string
+  URL: string
+  Status: string
+  CPU: number
+  Disk: number
+  Sites: number
+}
 export function Operations() {
   const { tx } = useI18n()
   const [sites, list] = useState<Site[]>([]),
@@ -13,15 +21,9 @@ export function Operations() {
     [branch, ref] = useState('main'),
     [busy, wait] = useState(''),
     [output, show] = useState(''),
-    [peers, fleet] = useState<Peer[]>([]),
     [tab, open] = useState('runtime')
   const current = sites.find((s) => s.id === site)
-  const load = () =>
-    req<Peer[]>('/api/fleet')
-      .then(fleet)
-      .catch((e) => show(e.message))
   useEffect(() => {
-    load()
     api
       .listSites()
       .then((r) => {
@@ -30,6 +32,7 @@ export function Operations() {
       })
       .catch((e) => show(e.message))
   }, [])
+  const [database, setDatabase] = useState('')
   const groups: Record<string, [string, string, Record<string, string>]> = {
     runtime: [
       tx('Kaynaklar', 'Resources'),
@@ -58,6 +61,7 @@ export function Operations() {
         'wp-live': tx('Yayına al', 'Maintenance off'),
         'wp-update-plugins': tx('Eklentileri güncelle', 'Update plugins'),
         'wp-update-themes': tx('Temaları güncelle', 'Update themes'),
+        'wp-version': tx('Belirtilen çekirdek sürümüne geç', 'Install specified core version'),
         'wp-core': tx('Çekirdeği güncelle', 'Update core'),
         'wp-auto-plugins': tx('Otomatik eklenti güncellemesini aç', 'Enable plugin auto-updates'),
         'wp-auto-themes': tx('Otomatik tema güncellemesini aç', 'Enable theme auto-updates'),
@@ -97,15 +101,20 @@ export function Operations() {
         'Üstte boş hedef siteyi, aşağıda kaynak siteyi seç. Yalnızca genel web dosyalarını kopyalar. Gizli yapılandırmayı, SQL ve posta verilerini ayrı taşı.',
         'Choose an empty destination above and a source below. Copies public web files only. Move private configuration, SQL and mail separately.',
       ),
-      { stage: tx('Dosyaları kopyala', 'Copy files') },
+      { stage: tx('Dosyaları kopyala', 'Copy files'), 'stage-sql': tx('Veritabanını klonla', 'Clone database') },
     ],
     cpanel: [
       'cPanel',
       tx(
-        'Açılmış arşiv konumu /var/lib/velopanel-import/KULLANICI/homedir/public_html. Veritabanı, DNS ve e-posta ayrıca taşınır.',
-        'Extracted path /var/lib/velopanel-import/USER/homedir/public_html. Database, DNS and email need separate migration.',
+        'Arşiv konumu /var/lib/velopanel-import/KULLANICI.tar.gz. Dosya ve SQL aktarımı ayrıdır. E-posta ve DNS elle taşınır.',
+        'Archive path /var/lib/velopanel-import/USER.tar.gz. Import files and SQL separately. Migrate DNS and email manually.',
       ),
-      { 'cpanel-preview': tx('Önizle', 'Preview'), 'cpanel-import': tx('Web dosyalarını al', 'Import web files') },
+      {
+        'cpanel-unpack': tx('Arşivi hazırla', 'Prepare archive'),
+        'cpanel-preview': tx('Önizle', 'Preview'),
+        'cpanel-import': tx('Web dosyalarını al', 'Import web files'),
+        'cpanel-sql': tx('MariaDB verisini taşı', 'Import MariaDB data'),
+      },
     ],
     cf: [
       'Cloudflare',
@@ -140,6 +149,7 @@ export function Operations() {
         Site: site,
         Value: value,
         Branch: branch,
+        Database: database,
       })
       show(d.output || tx('Tamamlandı', 'Complete'))
     } catch (e: any) {
@@ -182,6 +192,7 @@ export function Operations() {
               key={k}
               onClick={() => {
                 open(k)
+                setDatabase('')
                 change('')
                 show('')
               }}
@@ -211,7 +222,7 @@ export function Operations() {
               ))}
           </select>
         ) : (
-          ['git', 'cf', 'cpanel'].includes(tab) && (
+          ['git', 'cf', 'cpanel', 'wp'].includes(tab) && (
             <input
               value={value}
               className={field}
@@ -219,12 +230,23 @@ export function Operations() {
               placeholder={
                 tab === 'git'
                   ? 'https://github.com/owner/project'
-                  : tab === 'cf'
-                    ? 'IPv4 / IPv6'
-                    : tx('cPanel kullanıcı adı', 'cPanel username')
+                  : tab === 'wp'
+                    ? tx('İsteğe bağlı çekirdek sürümü', 'Optional WordPress core version')
+                    : tab === 'cf'
+                      ? 'IPv4 / IPv6'
+                      : tx('cPanel kullanıcı adı', 'cPanel username')
               }
             />
           )
+        )}
+        {['stage', 'cpanel'].includes(tab) && (
+          <label className="text-xs block text-slate-400">
+            {tx(
+              'Veri aktarımı için kaynak MariaDB adı (.sql olmadan). Yeni ve ayrı bir veritabanı oluşturulur.',
+              'Source MariaDB name without .sql. Import creates a separate new database.',
+            )}
+            <input className={field} value={database} onChange={(e) => setDatabase(e.target.value.trim())} />
+          </label>
         )}
         {tab === 'git' && (
           <input aria-label="Branch" className={field} value={branch} onChange={(e) => ref(e.target.value)} />
@@ -250,15 +272,34 @@ export function Operations() {
           </pre>
         )}
       </section>
+    </>
+  )
+}
+
+export function Fleet() {
+  const { tx } = useI18n()
+  const [peers, fleet] = useState<Peer[]>([])
+  const [busy, wait] = useState('')
+  const [output, show] = useState('')
+  const load = () =>
+    req<Peer[]>('/api/fleet')
+      .then((data) => { fleet(data || []); show('') })
+      .catch((e) => show(e.message))
+  useEffect(() => {
+    load()
+  }, [])
+  return (
+    <>
       <section className={card}>
         <div className="flex items-center gap-2">
           <Server className="text-cyan-400" />
           <h2 className="font-semibold flex-1">{tx('Sunucular', 'Servers')}</h2>
-          <button className={minor} aria-label="Refresh" onClick={load}>
+          <button className={minor} aria-label={tx('Yenile', 'Refresh')} onClick={load}>
             <RefreshCw size={14} />
           </button>
         </div>
-        {!peers.length && (
+        {output && <p role="status" className="text-sm">{output}</p>}
+        {!output && !peers.length && (
           <p className="text-slate-400">
             {tx('İzlenecek sunucuları fleet.json dosyasına ekle.', 'Add monitored servers to fleet.json.')}
           </p>
@@ -269,6 +310,33 @@ export function Operations() {
               {p.Name} ↗
             </a>
             <span>{p.Status}</span>
+            {p.CanReload && p.Status === 'online' && (
+              <button
+                className={minor}
+                disabled={!!busy}
+                onClick={async () => {
+                  if (
+                    !confirm(
+                      p.Name +
+                        ' • ' +
+                        tx('Nginx yapılandırmasını test edip yeniden yükle?', 'Test and reload Nginx?'),
+                    )
+                  )
+                    return
+                  wait('reload')
+                  try {
+                    await post('/api/fleet/reload', { Name: p.Name })
+                    show(p.Name + ' • Nginx OK')
+                  } catch (e: any) {
+                    show(e.message)
+                  } finally {
+                    wait('')
+                  }
+                }}
+              >
+                {tx('Nginx yeniden yükle', 'Reload Nginx')}
+              </button>
+            )}
             {p.Status === 'online' && (
               <span>
                 CPU {p.CPU.toFixed(1)}% · Disk {p.Disk.toFixed(1)}% · {p.Sites} {tx('site', 'sites')}

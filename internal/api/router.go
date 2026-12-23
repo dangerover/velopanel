@@ -40,6 +40,7 @@ func panelModeFromRequest(r *http.Request) string {
 }
 
 type Server struct {
+	webMu    sync.Mutex
 	deployMu sync.Mutex
 	access   Access
 	hosting  HostingService
@@ -67,6 +68,10 @@ func NewServer(cfg *config.Config, st *store.Store, am *auth.Manager, drv driver
 
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/audit", s.requireAdmin(s.auditView))
+	mux.HandleFunc("POST /api/fleet/reload", s.requireAdmin(s.fleetReload))
+	mux.HandleFunc("POST /api/v1/nginx/reload", scopedToken("VP_FLEET_TOKEN", s.reloadNginx))
+	mux.HandleFunc("POST /api/hosting/clients", s.requireAuth(s.resellerClients))
 	mux.HandleFunc("GET /api/fleet", s.requireAdmin(s.fleet))
 	mux.HandleFunc("GET /api/v1/metrics", scopedToken("VP_METRICS_TOKEN", s.peerMetrics))
 	mux.HandleFunc("POST /api/v1/provision", scopedToken("VP_BILLING_TOKEN", s.provision))

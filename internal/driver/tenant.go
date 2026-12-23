@@ -156,3 +156,19 @@ func cronIdentity(job store.CronJob) string {
 	}
 	return job.User
 }
+
+func TrafficMarker(siteID string) string { return "/run/velopanel-traffic/" + TenantName(siteID) }
+func ApplyTrafficLimit(siteID string, blocked bool) error {
+	path := TrafficMarker(siteID)
+	if !blocked {
+		err := os.Remove(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte("quota"), 0644)
+}

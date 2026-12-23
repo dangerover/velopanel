@@ -89,6 +89,20 @@ func (s *Server) handleCreateDatabase(w http.ResponseWriter, r *http.Request) {
 	}
 	s.hosting.mu.Lock()
 	defer s.hosting.mu.Unlock()
+	if req.SiteID != "" {
+		st, ok := s.store.GetSite(req.SiteID)
+		if !ok {
+			writeError(w, 400, "Unknown site")
+			return
+		}
+		req.SiteID = st.ID
+	}
+	for _, db := range s.store.ListDatabases() {
+		if strings.EqualFold(name, db.Name) || strings.EqualFold(user, db.Username) {
+			writeError(w, 409, "Database name or user already registered")
+			return
+		}
+	}
 	if !s.quota(w, req.SiteID, "databases", 1) {
 		return
 	}

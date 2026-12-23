@@ -216,8 +216,7 @@ func (d *LinuxDriver) isBINDActive() bool {
 	if !d.isBINDInstalled() {
 		return false
 	}
-	out, err := runCmd(3*time.Second, "systemctl", "is-active", d.bindServiceName())
-	return err == nil && strings.TrimSpace(out) == "active"
+	return unitStatus(d.bindServiceName()) == "active"
 }
 
 func (d *LinuxDriver) GetDNSStatus() (*DNSStatus, error) {

@@ -18,7 +18,7 @@ import (
 	"velopanel/internal/store"
 )
 
-type ToolRequest struct{ Site, Action, Value, Branch string }
+type ToolRequest struct{ Site, Action, Value, Branch, Database string }
 
 var appCommands = map[string][]string{
 	"wp-health":         {"wp", "core", "verify-checksums"},
@@ -109,6 +109,11 @@ func (s *Server) executeTool(ctx context.Context, st store.Site, in ToolRequest)
 		return siteCommand(ctx, st, dir, args...)
 	}
 	switch in.Action {
+	case "wp-version":
+		if !regexp.MustCompile(`^[0-9]+\.[0-9]+(\.[0-9]+)?$`).MatchString(in.Value) {
+			return "", errors.New("expected WordPress version such as 6.8.2")
+		}
+		return siteCommand(ctx, st, dir, "wp", "core", "update", "--version="+in.Value, "--force")
 	case "repair":
 		return "", s.driver.FixSitePermissions(&st)
 	case "limits":
@@ -125,6 +130,10 @@ func (s *Server) executeTool(ctx context.Context, st store.Site, in ToolRequest)
 		return siteCommand(ctx, st, st.RootDir, "ps", "-u", driver.RuntimeUser(&st), "-o", "pid,comm,%cpu,rss")
 	case "supervisor-start", "supervisor-stop", "supervisor-status", "supervisor-install":
 		return supervisor(ctx, st, in.Action)
+	case "cpanel-unpack":
+		return unpackAccount(ctx, importBase, in.Value)
+	case "stage-sql", "cpanel-sql":
+		return s.importSQL(ctx, st, in)
 	case "cloudflare":
 		return createDNS(ctx, st, in.Value)
 	case "stage", "cpanel-preview", "cpanel-import":
@@ -197,10 +206,10 @@ func (s *Server) copyTool(ctx context.Context, st store.Site, in ToolRequest) (s
 		owner = driver.RuntimeUser(&orig)
 		source = filepath.Join(orig.RootDir, orig.PublicSubdir)
 	} else {
-		if !regexp.MustCompile("^[a-zA-Z0-9_]{1,32}$").MatchString(in.Value) {
+		if !importName.MatchString(in.Value) {
 			return "", errors.New("invalid cPanel username")
 		}
-		source = filepath.Join("/var/lib/velopanel-import", in.Value, "homedir/public_html")
+		source = filepath.Join(importBase, in.Value, "homedir/public_html")
 	}
 	for _, p := range []string{source, target} {
 		if real, e := filepath.EvalSymlinks(p); e != nil || real != p {
@@ -272,6 +281,8 @@ func (s *Server) copyTool(ctx context.Context, st store.Site, in ToolRequest) (s
 	}
 	receive := exec.CommandContext(ctx, "runuser", "-u", driver.RuntimeUser(&st), "--", "tar", "--no-same-owner", "--no-same-permissions", "-xf", "-", "-C", target)
 	receive.Stdin = pipe
+	receive.Env = []string{"PATH=/usr/bin:/bin", "LANG=C.UTF-8"}
+	sender.Env = receive.Env
 	if e = sender.Start(); e != nil {
 		return "", e
 	}

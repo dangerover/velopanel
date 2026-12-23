@@ -444,7 +444,7 @@ func (d *LinuxDriver) RunNodeCommand(site *store.Site, action string) (string, e
 		return "", errors.New("npm binary not found on server (Node.js not installed)")
 	}
 
-	// Ensure npm cache dir writable by www-data
+	// Keep the npm cache under the runtime identity
 	cacheDir := filepath.Join(site.RootDir, ".npm-cache")
 	_ = os.MkdirAll(cacheDir, 0755)
 	_, _ = runCmd(5*time.Second, "chown", "-R", RuntimeUser(site)+":"+RuntimeUser(site), cacheDir)
@@ -452,11 +452,11 @@ func (d *LinuxDriver) RunNodeCommand(site *store.Site, action string) (string, e
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
-	// Run as www-data using runuser / su so node_modules and build artifacts keep www-data ownership
+	// Run the build as the site account without inheriting panel credentials
 	cmdStr := fmt.Sprintf("cd %s && npm_config_cache=%s %s %s",
 		shellQuote(appDir), shellQuote(cacheDir), shellQuote(npmBin), strings.Join(npmArgs, " "))
 	cmd := exec.CommandContext(ctx, "su", "-s", "/bin/bash", RuntimeUser(site), "-c", cmdStr)
-	cmd.Env = append(os.Environ(), "HOME="+site.RootDir, "NODE_ENV=production")
+	cmd.Env = []string{"PATH=/usr/local/bin:/usr/bin:/bin", "HOME=" + site.RootDir, "NODE_ENV=production"}
 	out, runErr := cmd.CombinedOutput()
 	trimmed := strings.TrimSpace(string(out))
 	if len(trimmed) > 16000 {

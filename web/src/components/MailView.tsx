@@ -21,13 +21,16 @@ import { api } from '../api'
 import { useI18n } from '../i18n'
 import type { MailAccount, MailAlias, MailDNSRecord, MailStatus } from '../types'
 
+export type MailTab = 'accounts' | 'aliases' | 'dns'
+
 interface Props {
+  initialTab?: MailTab
   isAdmin?: boolean
   fixedDomain?: string
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-export function MailView({ isAdmin = false, fixedDomain, notify }: Props) {
+export function MailView({ isAdmin = false, fixedDomain, notify, initialTab = 'accounts' }: Props) {
   const { tx } = useI18n()
   const isScoped = Boolean(fixedDomain)
   const [status, setStatus] = useState<MailStatus | null>(null)
@@ -35,7 +38,7 @@ export function MailView({ isAdmin = false, fixedDomain, notify }: Props) {
   const [aliases, setAliases] = useState<MailAlias[]>([])
   const [domains, setDomains] = useState<string[]>(fixedDomain ? [fixedDomain] : [])
   const [filterDomain, setFilterDomain] = useState<string>(fixedDomain || '')
-  const [subTab, setSubTab] = useState<'accounts' | 'aliases' | 'dns'>('accounts')
+  const [subTab, setSubTab] = useState<MailTab>(initialTab)
 
   // Install form (admin only)
   const [mailHostname, setMailHostname] = useState('')

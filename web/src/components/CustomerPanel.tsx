@@ -1,3 +1,4 @@
+import type { MailTab } from './MailView'
 import React, { useEffect, useState } from 'react'
 import {
   Zap,
@@ -76,6 +77,15 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
   const allowMail=perms.mail ?? true
   const [site, setSite] = useState<Site | null>(null)
   const [mobileMenu, setMobileMenu] = useState(false)
+  const [mailTab, setMailTab] = useState<MailTab>('accounts')
+  const openMail = (target: MailTab) => {
+    setMailTab(target)
+    setTab('mail')
+  }
+  const openGeneral = (target: string) => {
+    setTab('overview')
+    requestAnimationFrame(() => document.getElementById(target)?.focus())
+  }
   const [engine, setEngine] = useState<'mariadb' | 'postgresql'>('mariadb')
   const [toolSearch, setToolSearch] = useState('')
 
@@ -172,7 +182,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
     ...(perms.logs ? [{ id: 'logs', label: tx('Loglar', 'Logs'), icon: Terminal }] : []),
     ...(perms.vhost ? [{ id: 'vhost', label: 'VHost Config', icon: FileCode2 }] : []),
     ...(isAdminMode ? [{ id: 'users', label: tx('Hosting Hesapları', 'Hosting Accounts'), icon: Users }] : []),
-    ...(!isAdminMode ? [{ id: 'password', label: tx('Şifre Değiştir', 'Change Password'), icon: KeyRound }] : []),
+    ...(!isAdminMode ? [{ id: 'password', label: tx('Şifre ve Güvenlik', 'Password & Security'), icon: KeyRound }] : []),
   ]
 
   type ToolCard = {
@@ -221,7 +231,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
           ? [{ id: 'ssl', label: 'SSL / TLS (AutoSSL)', desc: tx("Ücretsiz Let's Encrypt & HTTPS Zorunlu", "Free Let's Encrypt & Force HTTPS"), icon: ShieldCheck, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('ssl') }]
           : []),
         ...(perms.php
-          ? [{ id: 'aliases', label: tx('Alias & Document Root', 'Aliases & Document Root'), desc: tx('Ek domainler ve kök dizin ayarları', 'Addon aliases & public directory'), icon: Globe, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => setTab('overview') }]
+          ? [{ id: 'aliases', label: tx('Alias & Document Root', 'Aliases & Document Root'), desc: tx('Ek domainler ve kök dizin ayarları', 'Addon aliases & public directory'), icon: Globe, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => openGeneral('site-aliases') }]
           : []),
         ...(perms.vhost
           ? [{ id: 'vhost', label: 'VHost Config', desc: tx('LiteSpeed / OpenLiteSpeed / Nginx config', 'LiteSpeed / OpenLiteSpeed / Nginx config'), icon: FileCode2, color: 'text-amber-400 bg-amber-500/15 border-amber-500/25', action: () => setTab('vhost') }]
@@ -231,18 +241,22 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
     {
       title: tx('E-posta', 'Email'),
       items: !allowMail ? [] : [
-        { id: 'mail', label: tx('E-posta Hesapları', 'Email Accounts'), desc: tx(`@${site.domain} posta kutuları, IMAP/SMTP`, `@${site.domain} mailboxes, IMAP/SMTP`), icon: Mail, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('mail') },
-        { id: 'mail_alias', label: tx('Yönlendirmeler & DKIM', 'Forwarders & DKIM'), desc: tx('E-posta yönlendirme, MX/SPF/DKIM/DMARC', 'Aliases, MX/SPF/DKIM/DMARC DNS'), icon: ShieldCheck, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('mail') },
+        { id: 'mail', label: tx('E-posta Hesapları', 'Email Accounts'), desc: tx(`@${site.domain} posta kutuları, IMAP/SMTP`, `@${site.domain} mailboxes, IMAP/SMTP`), icon: Mail, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => openMail('accounts') },
+        { id: 'mail_alias', label: tx('Yönlendirmeler', 'Forwarders'), desc: tx('E-posta adreslerini yönlendir', 'Forward incoming mail'), icon: Mail, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => openMail('aliases') },
+        { id: 'mail_dns', label: tx('E-posta DNS Kayıtları', 'Email DNS Records'), desc: 'MX, SPF, DKIM, DMARC', icon: ShieldCheck, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => openMail('dns') },
       ],
     },
     {
       title: tx('Yazılım & Performans', 'Software & Performance'),
       items: [
         ...(allowNode?[{ id: 'nodejs', label: tx('Node.js Uygulaması', 'Node.js App Manager'), desc: tx('Reverse Proxy, systemd, npm & loglar', 'Reverse Proxy, systemd, npm & logs'), icon: Cpu, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('nodejs') }]:[]),
-        ...(perms.php
+        ...(perms.php && preset !== 'static' && preset !== 'nodejs'
           ? [
-              { id: 'php', label: tx('Multi-PHP Sürüm Seçici', 'Multi-PHP Selector'), desc: tx('PHP 7.4 – 8.6 anlık geçiş & LSCache', 'Instant PHP 7.4 – 8.6 & LSCache'), icon: Code2, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => setTab('overview') },
-              { id: 'wp', label: tx('1-Tık WordPress', '1-Click WordPress'), desc: tx('Son sürüm WordPress hızlı kurulum', 'Latest WordPress instant installer'), icon: Download, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => {setTab('overview'); requestAnimationFrame(()=>document.getElementById('install-wordpress')?.focus())} },
+              { id: 'php', label: tx('Multi-PHP Sürüm Seçici', 'Multi-PHP Selector'), desc: tx('PHP 7.4 – 8.6 anlık geçiş & LSCache', 'Instant PHP 7.4 – 8.6 & LSCache'), icon: Code2, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => openGeneral('site-php') },
+            ] : []),
+        ...(perms.php && perms.files
+          ? [
+              { id: 'wp', label: tx('1-Tık WordPress', '1-Click WordPress'), desc: tx('Son sürüm WordPress hızlı kurulum', 'Latest WordPress instant installer'), icon: Download, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => openGeneral('install-wordpress') },
             ]
           : []),
       ],
@@ -404,6 +418,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
               <button
                 key={item.id}
                 onClick={() => {
+                  if (item.id === 'mail') setMailTab('accounts')
                   setTab(item.id)
                   setMobileMenu(false)
                 }}
@@ -672,7 +687,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
               <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-6">
               {preset !== 'static' && preset !== 'nodejs' && (
                 <div>
-                  <h2 className="text-base font-bold text-white mb-2">{tx('Hızlı PHP Sürüm Değiştirici', 'Quick PHP Version Switcher')}</h2>
+                  <h2 id="site-php" tabIndex={-1} className="text-base font-bold text-white mb-2">{tx('Hızlı PHP Sürüm Değiştirici', 'Quick PHP Version Switcher')}</h2>
                   <div className="flex flex-wrap gap-2">
                     {PHP_VERSIONS.map((v) => (
                       <button
@@ -720,7 +735,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
                   <label className="block text-xs text-slate-400 mb-1.5">{tx('Alias Domainler (virgülle)', 'Domain Aliases (comma-separated)')}</label>
                   <input
                     type="text"
-                    value={aliases}
+                    id="site-aliases" value={aliases}
                     onChange={(e) => setAliases(e.target.value)}
                     className="w-full px-3.5 py-2.5 bg-[#090d16] border border-[#1e2b45] rounded-xl text-sm text-white"
                   />
@@ -884,7 +899,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
           )}
 
           {tab === 'mail' && allowMail && (
-            <MailView isAdmin={isAdminMode} fixedDomain={site.domain} notify={notify} />
+            <MailView initialTab={mailTab} isAdmin={isAdminMode} fixedDomain={site.domain} notify={notify} />
           )}
 
           {tab === 'ftp' && perms.ftp && (

@@ -39,7 +39,7 @@ func (d *LinuxDriver) GetPostgresStatus() (*PostgresStatus, error) {
 			st.Version = m[1]
 		}
 	}
-	if act, err := runCmd(3*time.Second, "systemctl", "is-active", "postgresql"); err == nil && strings.TrimSpace(act) == "active" {
+	if unitStatus("postgresql") == "active" {
 		st.Active = true
 	}
 	return st, nil

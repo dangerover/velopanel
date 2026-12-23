@@ -55,7 +55,7 @@ func (d *LinuxDriver) isLiteSpeedActive() bool {
 	if exe != "" {
 		return strings.HasPrefix(exe, "/usr/local/lsws/")
 	}
-	if out, err := runCmd(3*time.Second, "systemctl", "is-active", "lshttpd"); err == nil && strings.TrimSpace(out) == "active" {
+	if unitStatus("lshttpd") == "active" {
 		return true
 	}
 	return false
@@ -83,6 +83,7 @@ func (d *LinuxDriver) GetLiteSpeedStatus() (*LiteSpeedStatus, error) {
 	d.mu.RUnlock()
 
 	st := &LiteSpeedStatus{
+		NginxStatus:    unitStatus("nginx"),
 		Installed:      d.isLiteSpeedInstalled(),
 		Active:         d.isLiteSpeedActive(),
 		WebEngine:      engine,

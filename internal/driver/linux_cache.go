@@ -138,7 +138,7 @@ func (d *LinuxDriver) GetCacheStatus() (*CacheStatus, error) {
 		}
 		st.Redis.MaxMemoryMB = parseRedisSizeMB(readRedisConfValue("maxmemory"))
 		st.Redis.PasswordSet = readRedisConfValue("requirepass") != ""
-		if act, err := runCmd(3*time.Second, "systemctl", "is-active", "redis-server"); err == nil && strings.TrimSpace(act) == "active" {
+		if unitStatus("redis-server") == "active" {
 			st.Redis.Active = true
 			if info, err := runRedisCLI("-p", strconv.Itoa(st.Redis.Port), "INFO"); err == nil {
 				var hits, misses int64
@@ -210,7 +210,7 @@ func (d *LinuxDriver) GetCacheStatus() (*CacheStatus, error) {
 				}
 			}
 		}
-		if act, err := runCmd(3*time.Second, "systemctl", "is-active", "memcached"); err == nil && strings.TrimSpace(act) == "active" {
+		if unitStatus("memcached") == "active" {
 			st.Memcached.Active = true
 			if stats, err := queryMemcachedStats(st.Memcached.Host, st.Memcached.Port); err == nil {
 				if v, ok := stats["bytes"]; ok {

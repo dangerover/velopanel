@@ -1,3 +1,4 @@
+import { AccountSecurity } from './HostingSuite'
 import React, { useEffect, useState } from 'react'
 import {
   Shield,
@@ -27,15 +28,28 @@ import { useI18n, LangSwitch } from '../i18n'
 import { useTheme, ThemeSwitch } from '../theme'
 import type { HostnameStatus } from '../types'
 
+export type SettingsSection = 'account' | 'system' | 'appearance' | 'hostname'
+
 interface Props {
+  section: SettingsSection
+  setSection: (section: SettingsSection) => void
+  usesRootPassword: boolean
+  adminPort: number
+  adminTlsPort: number
   username: string
   mode: 'linux' | 'mock'
   version: string
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-export function SettingsView({ username, mode, version, notify }: Props) {
+export function SettingsView({ username, mode, version, notify, section, setSection, usesRootPassword, adminPort, adminTlsPort }: Props) {
   const { tx } = useI18n()
+  const sections = [
+    ['hostname', tx('Hostname ve Panel SSL', 'Hostname & Panel SSL')],
+    ['account', tx('Şifre ve Güvenlik', 'Password & Security')],
+    ['appearance', tx('Görünüm ve Dil', 'Appearance & Language')],
+    ['system', tx('Sistem ve Güç', 'System & Power')],
+  ] as const
   const { preference, resolved } = useTheme()
 
   // Hostname & Panel SSL state
@@ -84,8 +98,8 @@ export function SettingsView({ username, mode, version, notify }: Props) {
   }
 
   useEffect(() => {
-    loadHostname()
-  }, [])
+    if (section === 'hostname' && !hostStatus) loadHostname()
+  }, [section])
 
   const cleanDomain = hostDomain.trim().toLowerCase()
   const matchingZone = managedZones.find((z) => cleanDomain.endsWith('.' + z.toLowerCase()))
@@ -141,8 +155,8 @@ export function SettingsView({ username, mode, version, notify }: Props) {
       setForceHTTPS(res.hostname.force_https)
       notify(
         tx(
-          `Hostname için Let's Encrypt SSL kuruldu! Panel artık https://${res.hostname.domain} ve :8443 üzerinden erişilebilir.`,
-          `Let's Encrypt SSL issued for hostname! Panel is now live at https://${res.hostname.domain} and :8443.`,
+          `Hostname için Let's Encrypt SSL kuruldu! Panel artık https://${res.hostname.domain} ve :${adminTlsPort} üzerinden erişilebilir.`,
+          `Let's Encrypt SSL issued for hostname! Panel is now live at https://${res.hostname.domain} and :${adminTlsPort}.`,
         ),
       )
     } catch (err: any) {
@@ -249,8 +263,8 @@ export function SettingsView({ username, mode, version, notify }: Props) {
     }
     setSavingRoot(true)
     try {
-      const res = await api.changeRootPassword(rootPanelPass, rootNewPass)
-      notify(res.message || tx('Linux sunucu root şifresi güncellendi!', 'Linux server root password updated!'))
+      await api.changeRootPassword(rootPanelPass, rootNewPass)
+      notify(tx('Linux sunucu root şifresi güncellendi!', 'Linux server root password updated!'))
       setRootPanelPass('')
       setRootNewPass('')
       setRootConfirmPass('')
@@ -285,13 +299,19 @@ export function SettingsView({ username, mode, version, notify }: Props) {
 
   return (
     <div className="space-y-6 max-w-4xl">
-      <div>
-        <h2 className="text-xl font-bold text-white">{tx('Ayarlar, Hostname & Panel SSL', 'Settings, Hostname & Panel SSL')}</h2>
-        <p className="text-xs text-slate-400 mt-1">
-          {tx('Sunucu hostname alan adı, panel HTTPS/SSL sertifikası, arayüz dili ve şifre yönetimi', 'Server hostname domain, panel HTTPS/SSL certificate, interface language, and password management')}
-        </p>
-      </div>
+      <h2 className="text-xl font-bold text-white">{tx('Ayarlar', 'Settings')}</h2>
+      <nav aria-label={tx('Ayar bölümleri', 'Settings sections')} className="flex flex-wrap gap-2">
+        {sections.map(([id, label]) => (
+          <button key={id} aria-pressed={section === id} onClick={() => setSection(id)}
+            className={`rounded-xl px-3 py-2 text-sm font-semibold border transition ${
+              section === id ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40' : 'bg-[#0f1623] text-slate-300 border-[#1e2b45] hover:text-white'
+            }`}>
+            {label}
+          </button>
+        ))}
+      </nav>
 
+      {section === 'hostname' && <>
       {/* Server Hostname & Panel SSL Card */}
       <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-5">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -302,8 +322,8 @@ export function SettingsView({ username, mode, version, notify }: Props) {
             </h3>
             <p className="text-xs text-slate-400 mt-1">
               {tx(
-                'Sunucu hostname adresini bir alan adına (örn. panel.domain.com) bağlayın ve tek tıkla Let\'s Encrypt SSL kurun. Nginx, OpenLiteSpeed, LiteSpeed Enterprise (:443), doğrudan HTTPS (:8443) ve FTPS ile tam uyumludur.',
-                'Bind your server hostname to a domain (e.g. panel.domain.com) and issue Let\'s Encrypt SSL with one click. Works seamlessly across Nginx, OpenLiteSpeed, LiteSpeed Enterprise (:443), direct HTTPS (:8443), and FTPS.',
+                'Sunucu hostname adresini bir alan adına (örn. panel.domain.com) bağlayın ve tek tıkla Let\'s Encrypt SSL kurun. Nginx, OpenLiteSpeed, LiteSpeed Enterprise (:443), doğrudan HTTPS ve FTPS ile tam uyumludur.',
+                'Bind your server hostname to a domain (e.g. panel.domain.com) and issue Let\'s Encrypt SSL with one click. Works seamlessly across Nginx, OpenLiteSpeed, LiteSpeed Enterprise (:443), direct HTTPS, and FTPS.',
               )}
             </p>
           </div>
@@ -370,7 +390,7 @@ export function SettingsView({ username, mode, version, notify }: Props) {
                     <ShieldAlert className="w-3.5 h-3.5" /> {tx('SSL Kurulu Değil', 'SSL Not Installed')}
                   </div>
                   <div className="text-[11px] text-slate-500 mt-0.5">
-                    {tx('HTTP :8080 üzerinden erişim', 'Accessible via HTTP :8080')}
+                    {tx(`HTTP :${adminPort} üzerinden erişim`, `Accessible via HTTP :${adminPort}`)}
                   </div>
                 </>
               )}
@@ -397,12 +417,12 @@ export function SettingsView({ username, mode, version, notify }: Props) {
                 </a>
                 <span className="text-slate-600">|</span>
                 <a
-                  href={`https://${hostStatus.domain}:8443`}
+                  href={`https://${hostStatus.domain}:${adminTlsPort}`}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-1 text-cyan-300 hover:underline"
                 >
-                  https://{hostStatus.domain}:8443 <ExternalLink className="w-3 h-3" />
+                  https://{hostStatus.domain}:{adminTlsPort} <ExternalLink className="w-3 h-3" />
                 </a>
               </div>
             </div>
@@ -531,7 +551,8 @@ export function SettingsView({ username, mode, version, notify }: Props) {
         </form>
       </div>
 
-      {/* Appearance / Theme Selector */}
+      </>}
+      {section === 'appearance' && <>
       <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 flex flex-wrap items-center justify-between gap-4">
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -567,16 +588,16 @@ export function SettingsView({ username, mode, version, notify }: Props) {
         <LangSwitch />
       </div>
 
-      {/* Passwords Section: Unified Linux root password on Linux mode; separate cards in Mock mode */}
-      <div className={mode === 'linux' ? 'max-w-xl' : 'grid grid-cols-1 lg:grid-cols-2 gap-6'}>
-        {mode !== 'linux' && (
+      </>}
+      {section === 'account' && <AccountSecurity />}
+      {section === 'account' && !usesRootPassword && (
           <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-4">
             <div>
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
                 <KeyRound className="w-4 h-4 text-emerald-400" /> {tx('Panel Yönetici Şifresi Değiştir', 'Change Panel Admin Password')} ({username})
               </h3>
               <p className="text-xs text-slate-400 mt-1">
-                {tx('Demo modunda yönetici giriş şifresini günceller.', 'Updates the demo admin login password.')}
+                {tx('Bu değişiklik yalnızca panel girişinizi etkiler.', 'This changes only your panel login.')}
               </p>
             </div>
             <form onSubmit={submitPassword} className="space-y-4">
@@ -623,18 +644,20 @@ export function SettingsView({ username, mode, version, notify }: Props) {
           </div>
         )}
 
-        {/* Linux OS Root (SSH & Admin Panel) Password */}
+      {mode === 'linux' && section === (usesRootPassword ? 'account' : 'system') && (
         <div className="bg-[#0f1623] border border-amber-500/30 rounded-2xl p-6 space-y-4">
           <div className="flex items-start justify-between gap-2">
             <div>
               <h3 className="text-sm font-bold text-white flex items-center gap-2">
-                <Terminal className="w-4 h-4 text-amber-400" /> {tx('Sunucu "root" Şifresi Değiştir (SSH & Panel)', 'Change Server "root" Password (SSH & Panel)')}
+                <Terminal className="w-4 h-4 text-amber-400" /> {usesRootPassword
+                  ? tx('Linux root şifresi (SSH ve Panel)', 'Linux root password (SSH & Panel)')
+                  : tx('Linux root şifresi (SSH)', 'Linux root password (SSH)')}
               </h3>
               <p className="text-xs text-slate-400 mt-1">
-                {tx(
+                {usesRootPassword ? tx(
                   'Yönetici panel girişi doğrudan Linux root hesabıyla senkronizedir. Bu şifreyi değiştirdiğinizde hem SSH hem de VeloPanel root giriş şifresi güncellenir.',
                   'Admin panel login authenticates directly against Linux root. Updating this changes both SSH and VeloPanel root passwords.',
-                )}
+                ) : tx('Panel yönetici şifreniz ayrı kalır.', 'Your panel administrator password stays separate.')}
               </p>
             </div>
             <button
@@ -721,9 +744,9 @@ export function SettingsView({ username, mode, version, notify }: Props) {
             </button>
           </form>
         </div>
-      </div>
+      )}
 
-      {/* Server Power Controls (Reboot & Shutdown) */}
+      {section === 'system' && <>
       <div className="bg-[#0f1623] border border-rose-500/30 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h3 className="text-sm font-bold text-white flex items-center gap-2">
@@ -787,6 +810,7 @@ export function SettingsView({ username, mode, version, notify }: Props) {
           </span>
         </div>
       </div>
+      </>}
     </div>
   )
 }

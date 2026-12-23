@@ -58,7 +58,7 @@ func (d *LinuxDriver) GetSecurityStatus() (*SecurityReport, error) {
 	// 2. Fail2ban
 	if _, err := runCmd(3*time.Second, "which", "fail2ban-client"); err == nil {
 		rep.Fail2banInstalled = true
-		if out, err := runCmd(4*time.Second, "systemctl", "is-active", "fail2ban"); err == nil && strings.TrimSpace(out) == "active" {
+		if unitStatus("fail2ban") == "active" {
 			rep.Fail2banActive = true
 		}
 		if rep.Fail2banActive {
@@ -124,7 +124,7 @@ func (d *LinuxDriver) GetSecurityStatus() (*SecurityReport, error) {
 	}
 
 	// 4. Unattended Upgrades & Sysctl Hardening & Initial Creds Hygiene
-	if out, err := runCmd(3*time.Second, "systemctl", "is-active", "unattended-upgrades"); err == nil && strings.TrimSpace(out) == "active" {
+	if unitStatus("unattended-upgrades") == "active" {
 		rep.UnattendedUpgrades = true
 	}
 	if _, err := os.Stat("/etc/sysctl.d/99-velopanel-security.conf"); err == nil {

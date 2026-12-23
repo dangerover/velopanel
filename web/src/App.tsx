@@ -1,6 +1,7 @@
+import type { AdminTab, Destination } from './navigation'
 import React, { useEffect, useState } from 'react'
 import {
-  Zap, Boxes,
+  Zap, Boxes, Server,
   LayoutDashboard,
   Globe,
   Code2,
@@ -30,32 +31,35 @@ import { useI18n, LangSwitch } from './i18n'
 import { ThemeSwitch } from './theme'
 import type { AuthMe, Site } from './types'
 import { Login } from './components/Login'
-import { Dashboard } from './components/Dashboard'
-import { SitesView } from './components/SitesView'
-import { SiteDetail } from './components/SiteDetail'
-import { PhpManager } from './components/PhpManager'
-import { DatabasesView } from './components/DatabasesView'
-import { SettingsView } from './components/SettingsView'
-import { LiteSpeedView } from './components/LiteSpeedView'
-import { CronJobsView } from './components/CronJobsView'
-import { UpdatesView } from './components/UpdatesView'
-import { AutoSSLView } from './components/AutoSSLView'
 import { MonitorView } from './components/MonitorView'
+import { Dashboard } from './components/Dashboard'
+import { DatabasesView } from './components/DatabasesView'
+import { CronJobsView } from './components/CronJobsView'
 import { FTPView } from './components/FTPView'
 import { PanelUsersView } from './components/PanelUsersView'
 import { CustomerPanel } from './components/CustomerPanel'
 import { DNSView } from './components/DNSView'
-import { SecurityView } from './components/SecurityView'
 import { BackupsView } from './components/BackupsView'
-import { CacheView } from './components/CacheView'
-import { Operations } from './components/Operations'
-import { AccountSecurity, Plans, AlertCenter } from './components/HostingSuite'
+import { AccountSecurity, Plans, AlertCenter, Audit } from './components/HostingSuite'
 import { MailView } from './components/MailView'
+
+const SitesView = React.lazy(() => import('./components/SitesView').then(m => ({ default: m.SitesView })))
+const SettingsView = React.lazy(() => import('./components/SettingsView').then(m => ({ default: m.SettingsView })))
+const LiteSpeedView = React.lazy(() => import('./components/LiteSpeedView').then(m => ({ default: m.LiteSpeedView })))
+const UpdatesView = React.lazy(() => import('./components/UpdatesView').then(m => ({ default: m.UpdatesView })))
+const AutoSSLView = React.lazy(() => import('./components/AutoSSLView').then(m => ({ default: m.AutoSSLView })))
+const SecurityView = React.lazy(() => import('./components/SecurityView').then(m => ({ default: m.SecurityView })))
+const CacheView = React.lazy(() => import('./components/CacheView').then(m => ({ default: m.CacheView })))
+const Fleet = React.lazy(() => import('./components/Operations').then(m => ({ default: m.Fleet })))
+const Operations = React.lazy(() => import('./components/Operations').then(m => ({ default: m.Operations })))
+const PhpManager = React.lazy(() => import('./components/PhpManager').then(m => ({ default: m.PhpManager })))
+const SiteDetail = React.lazy(() => import('./components/SiteDetail').then(m => ({ default: m.SiteDetail })))
 
 export default function App() {
   const { tx } = useI18n()
   const [auth, setAuth] = useState<AuthMe | null>(null)
-  const [tab, setTab] = useState<'plans' | 'operations' | 'dashboard' | 'monitor' | 'sites' | 'dns' | 'mail' | 'cache' | 'backups' | 'security' | 'users' | 'ftp' | 'php' | 'litespeed' | 'autossl' | 'databases' | 'crons' | 'updates' | 'settings'>('dashboard')
+  const [destination, setDestination] = useState<Destination>({ tab: 'dashboard' })
+  const { tab } = destination
   const [selectedSite, setSelectedSite] = useState<Site | null>(null)
   const [impersonatedSite, setImpersonatedSite] = useState<Site | null>(null)
   const [hostingSites, setHostingSites] = useState<Site[]>([])
@@ -276,20 +280,21 @@ export default function App() {
   }
 
   const navItems = [
+    { id: 'fleet', label: tx('Sunucu İzleme', 'Server Fleet'), icon: Server },
     { id: 'plans', label: tx('Paketler ve Bayiler','Plans & Resellers'), icon: Layers },
     { id: 'operations', label: tx('Uygulama Araçları','App Tools'), icon: Boxes },
     { id: 'dashboard', label: tx('Genel Bakış', 'Overview'), icon: LayoutDashboard },
     { id: 'monitor', label: tx('Canlı İzleme', 'Live Monitor'), icon: Activity },
     { id: 'sites', label: tx('Siteler & Domainler', 'Sites & Domains'), icon: Globe },
     { id: 'dns', label: tx('DNS Yönetimi', 'DNS Manager'), icon: Globe2 },
-    { id: 'mail', label: tx('Email Sunucusu', 'Email Server'), icon: Mail },
+    { id: 'mail', label: tx('E-posta Sunucusu', 'Email Server'), icon: Mail },
     { id: 'cache', label: tx('Redis & Memcached', 'Redis & Memcached'), icon: Layers },
     { id: 'backups', label: tx('Yedeklemeler', 'Backups'), icon: Archive },
     { id: 'security', label: tx('Güvenlik Merkezi', 'Security Center'), icon: ShieldAlert },
     { id: 'users', label: tx('Panel Kullanıcıları', 'Panel Users'), icon: Users },
     { id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), icon: HardDriveUpload },
     { id: 'autossl', label: 'AutoSSL', icon: ShieldCheck },
-    { id: 'litespeed', label: tx('Web Sunucusu / LiteSpeed', 'Web Server / LiteSpeed'), icon: Flame },
+    { id: 'litespeed', label: tx('Web Sunucusu', 'Web Server'), icon: Flame },
     { id: 'php', label: 'Multi-PHP', icon: Code2 },
     { id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database },
     { id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock },
@@ -298,23 +303,24 @@ export default function App() {
   ] as const
 
   const groups = [
-    [tx('Genel Bakış','Overview'), ['dashboard','monitor']],
-    [tx('Hosting','Hosting'), ['sites','plans','users','ftp','mail','dns','operations']],
-    [tx('Servisler','Services'), ['databases','php','litespeed','cache']],
+    [tx('Genel Bakış','Overview'), ['dashboard','monitor','fleet']],
+    [tx('Hosting','Hosting'), ['sites','plans','users','operations','crons']],
+    [tx('Servisler','Services'), ['litespeed','php','databases','cache','mail','dns','ftp']],
     [tx('Güvenlik ve Yedekleme','Protection'), ['security','autossl','backups']],
-    [tx('Sistem','System'), ['crons','updates','settings']],
-  ] as const
-  const navigate = (next: string) => {
+    [tx('Sistem','System'), ['updates','settings']],
+  ] as const satisfies readonly (readonly [string, readonly AdminTab[]])[]
+  const navigate = (next: AdminTab | Destination) => {
     setSelectedSite(null)
-    setTab(next as any)
+    setDestination(typeof next === 'string' ? { tab: next } : next)
     setMobileMenu(false)
+    window.scrollTo(0, 0)
   }
 
   return (
     <div className="min-h-screen flex bg-[#090d16] text-slate-100">
       {/* Sidebar */}
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0c1220] border-r border-[#1a253b] flex flex-col transition-transform lg:static lg:translate-x-0 ${
+        className={`fixed inset-y-0 left-0 z-40 w-64 bg-[#0c1220] border-r border-[#1a253b] flex flex-col transition-transform lg:sticky lg:top-0 lg:h-screen lg:translate-x-0 ${
           mobileMenu ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
@@ -391,10 +397,10 @@ export default function App() {
             <LangSwitch compact />
           </div>
           <div className="flex items-center justify-between px-3 py-2 rounded-xl bg-[#090d16] border border-[#1a253b]">
-            <div className="min-w-0">
+            <button onClick={() => navigate({ tab: 'settings', settings: 'account' })} className="min-w-0 text-left group">
               <div className="text-xs font-semibold text-white truncate">{auth.username}</div>
-              <div className="text-[10px] text-slate-500">{tx('Sunucu Yöneticisi', 'Server Administrator')}</div>
-            </div>
+              <div className="text-[11px] text-slate-400 group-hover:text-emerald-300">{tx('Şifre ve Güvenlik', 'Password & Security')}</div>
+            </button>
             <button
               onClick={logout}
               title={tx('Çıkış Yap', 'Sign Out')}
@@ -427,10 +433,11 @@ export default function App() {
         </header>
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto">
+          <React.Suspense fallback={<div role="status" className="text-slate-400 text-sm">{tx('Yükleniyor…','Loading…')}</div>}>
           {tab === 'dashboard' && <><AlertCenter/><Dashboard onNavigate={navigate} notify={notify} /></>}
           {tab === 'operations' && <Operations/>}
           {tab === 'plans' && <Plans/>}
-          {tab === 'security' && <AccountSecurity/>}
+          {tab === 'fleet' && <Fleet/>}
           {tab === 'monitor' && <MonitorView notify={notify} />}
           {tab === 'sites' && !selectedSite && (
             <SitesView
@@ -452,25 +459,39 @@ export default function App() {
           )}
           {tab === 'dns' && <DNSView isAdmin notify={notify} />}
           {tab === 'mail' && <MailView isAdmin notify={notify} />}
-          {tab === 'cache' && <CacheView notify={notify} />}
+          {tab === 'cache' && <CacheView preferred={destination.cache} notify={notify} />}
           {tab === 'backups' && <BackupsView isAdmin notify={notify} />}
-          {tab === 'security' && <SecurityView notify={notify} />}
+          {tab === 'security' && (
+            <div className="space-y-5">
+              <button className="text-sm text-cyan-300 hover:underline" onClick={() => navigate({ tab: 'settings', settings: 'account' })}>
+                {tx('Hesap güvenliği, 2FA ve oturumlar', 'Account security, MFA and sessions')} →
+              </button>
+              <SecurityView notify={notify} />
+              <Audit />
+            </div>
+          )}
           {tab === 'users' && <PanelUsersView notify={notify} />}
           {tab === 'ftp' && <FTPView notify={notify} />}
           {tab === 'autossl' && <AutoSSLView notify={notify} />}
           {tab === 'litespeed' && <LiteSpeedView notify={notify} />}
-          {tab === 'php' && <PhpManager notify={notify} />}
-          {tab === 'databases' && <DatabasesView isAdmin notify={notify} />}
+          {tab === 'php' && <PhpManager initialVersion={destination.phpVersion} notify={notify} />}
+          {tab === 'databases' && <DatabasesView initialEngine={destination.database} isAdmin notify={notify} />}
           {tab === 'crons' && <CronJobsView notify={notify} />}
           {tab === 'updates' && <UpdatesView notify={notify} onCountChange={setUpdateCount} />}
           {tab === 'settings' && (
             <SettingsView
+              adminPort={adminPort}
+              adminTlsPort={adminTlsPort}
+              section={destination.settings || 'hostname'}
+              setSection={(settings) => navigate({ tab: 'settings', settings })}
+              usesRootPassword={!!auth.uses_root_password}
               username={auth.username || 'admin'}
               mode={auth.mode}
               version={auth.version}
               notify={notify}
             />
           )}
+          </React.Suspense>
         </main>
       </div>
 

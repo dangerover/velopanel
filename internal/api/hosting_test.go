@@ -1,11 +1,15 @@
 package api
 
 import (
+	"archive/tar"
+	"compress/gzip"
+	"context"
 	"encoding/json"
 	"fmt"
 	"github.com/pquerna/otp/totp"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -98,7 +102,7 @@ func TestAccessGrants(t *testing.T) {
 	u, _ := f.store.GetPanelUserByUsername("member")
 	f.call(200, "/api/hosting", fmt.Sprintf(`{"Action":"assign","Site":"second.example","Subscription":{"Reseller":%q}}`, u.ID))
 	admin := f.cookie
- f.cookie=nil // Customer signs in from an independent browser.
+	f.cookie = nil // Customer signs in from an independent browser.
 	f.call(200, "/api/auth/login", `{"username":"member","password":"member-test-01"}`)
 	f.call(403, "/api/mail/accounts", "")
 	f.call(403, "/api/sites/first.example/node/status", "")
@@ -179,5 +183,108 @@ func TestTraffic(t *testing.T) {
 	n := countTraffic(strings.NewReader("x [03/Dec/2026:01:23:45 +0000] \"GET / HTTP/1.1\" 503 135\nx [30/Nov/2026:00:00:00 +0000] \"GET / HTTP/1.1\" 200 21"), "Dec/2026", &u)
 	if n != 135 || u.Requests != 1 || u.Errors != 1 {
 		t.Fatalf("traffic %d %+v", n, u)
+	}
+}
+
+func TestResellerScopeAndRevocation(t *testing.T) {
+	f := setup(t)
+	f.call(201, "/api/sites", `{"domain":"parent.example","create_panel_user":true,"panel_username":"seller","panel_password":"seller-test-01"}`)
+	f.call(201, "/api/sites", `{"domain":"client.example"}`)
+	u, _ := f.store.GetPanelUserByUsername("seller")
+	f.call(200, "/api/hosting", fmt.Sprintf(`{"Action":"assign","Site":"client.example","Subscription":{"Reseller":%q}}`, u.ID))
+	admin := f.cookie
+	f.cookie = nil
+	f.call(200, "/api/auth/login", `{"username":"seller","password":"seller-test-01"}`)
+	f.call(403, "/api/hosting/clients", `{"Action":"list","Site":"parent.example"}`)
+	const create = `{"Action":"create","Site":"client.example","Username":"newclient","Password":"customer-test-123"}`
+	f.call(200, "/api/hosting/clients", create)
+	f.call(409, "/api/hosting/clients", create)
+	f.cookie = nil
+	f.call(200, "/api/auth/login", `{"username":"newclient","password":"customer-test-123"}`)
+	f.call(403, "/api/hosting/clients", `{"Site":"client.example","Action":"list"}`)
+	f.call(200, "/api/sites/client.example", "")
+	child := f.cookie
+	f.cookie = admin
+	f.call(200, "/api/hosting", `{"Action":"assign","Site":"client.example","Subscription":{}}`)
+	f.cookie = child
+	f.call(401, "/api/sites/client.example", "")
+	f.cookie = admin
+	out := f.call(200, "/api/audit", "")
+	if strings.Contains(out, "customer-test-123") || !strings.Contains(out, "POST /api/hosting/clients") {
+		t.Fatal("unexpected audit fields")
+	}
+}
+func TestTrafficRule(t *testing.T) {
+	p := Plan{TrafficMB: 128, LimitTraffic: true}
+	if trafficExceeded(p, Resources{TrafficMB: 127}) || !trafficExceeded(p, Resources{TrafficMB: 128}) || trafficExceeded(p, Resources{TrafficMB: 150, Partial: true}) {
+		t.Fatal("invalid enforcement")
+	}
+	p.LimitTraffic = false
+	if trafficExceeded(p, Resources{TrafficMB: 999}) {
+		t.Fatal("unexpected block")
+	}
+}
+func TestFleetScope(t *testing.T) {
+	f := setup(t)
+	f.cookie = nil
+	f.token = strings.Repeat("x", 36)
+	t.Setenv("VP_METRICS_TOKEN", f.token)
+	t.Setenv("VP_FLEET_TOKEN", strings.Repeat("z", 36))
+	f.call(200, "/api/v1/metrics", "")
+	f.call(401, "/api/v1/nginx/reload", "{}")
+	f.token = strings.Repeat("z", 36)
+	f.call(409, "/api/v1/nginx/reload", "{}")
+	t.Setenv("VP_METRICS_TOKEN", f.token)
+	f.call(401, "/api/v1/metrics", "")
+}
+func TestAppInputRules(t *testing.T) {
+	for _, path := range []string{"wp-config.php", ".env.local", "private.pem", "test.sql.gz", ".git"} {
+		if !excluded(path) {
+			t.Fatal(path)
+		}
+	}
+	if excluded("index.php") {
+		t.Fatal("missing index")
+	}
+	if repoRE.MatchString("http://github.com/org/name") || repoRE.MatchString("https://github.com.other.example/a/b") || !repoRE.MatchString("https://gitlab.com/account/project.git") {
+		t.Fatal("unexpected Git source acceptance")
+	}
+	if importName.MatchString("../sample") {
+		t.Fatal("invalid account")
+	}
+}
+
+func TestAccountArchive(t *testing.T) {
+	base := t.TempDir()
+	f, err := os.Create(filepath.Join(base, "demo.tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(f)
+	tw := tar.NewWriter(gz)
+	for _, name := range []string{"archive/homedir/public_html/index.php", "archive/mysql/demo.sql", "archive/homedir/public_html/.env", "archive/homedir/public_html/../hidden.txt", "archive/homedir/public_html/wp-config.php", "archive/homedir/mail/box"} {
+		if err := tw.WriteHeader(&tar.Header{Name: name, Typeflag: tar.TypeReg, Size: 2}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write([]byte("ok")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err = tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err = gz.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.Close()
+	msg, e := unpackAccount(context.Background(), base, "demo")
+	if e != nil || !strings.HasPrefix(msg, "1 web files, 1 SQL files") {
+		t.Fatal(msg, e)
+	}
+	if _, e = unpackAccount(context.Background(), base, "demo"); e == nil {
+		t.Fatal("overwrote an existing import")
+	}
+	if _, e = os.Stat(filepath.Join(base, "demo", "homedir", "public_html", "index.php")); e != nil {
+		t.Fatal(e)
 	}
 }

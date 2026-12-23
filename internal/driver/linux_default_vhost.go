@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"velopanel/internal/config"
 	"velopanel/internal/store"
 )
 
@@ -24,6 +25,9 @@ const (
 // RenderDefaultLandingHTML generates the public IP / unconfigured-domain landing page
 // showing VeloPanel's feature showcase and public control panel access methods (without exposing secrets or customer sites).
 func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string {
+	ports := config.ListenersFromEnv().Ports()
+	adminPort, adminTLS := fmt.Sprint(ports.Admin), fmt.Sprint(ports.AdminTLS)
+	hostingPort, hostingTLS := fmt.Sprint(ports.Hosting), fmt.Sprint(ports.HostingTLS)
 	safeIP := html.EscapeString(serverIP)
 	safeHost := html.EscapeString(hCfg.Domain)
 
@@ -39,13 +43,13 @@ func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string
           <div class="ac-url">https://%s</div>
           <div class="ac-desc" data-tr="Let's Encrypt SSL sertifikalı yönetici & müşteri paneli girişi." data-en="Encrypted Admin & Customer control panel over standard port 443.">Encrypted Admin &amp; Customer control panel over standard port 443.</div>
         </a>
-        <a class="access-card" href="https://%s:8443" target="_blank" rel="noreferrer">
+        <a class="access-card" href="https://%s:` + adminTLS + `" target="_blank" rel="noreferrer">
           <div class="ac-top">
             <span class="ac-icon cyan">🛡️</span>
-            <span class="ac-badge cyan">Port 8443</span>
+            <span class="ac-badge cyan">Port ` + adminTLS + `</span>
           </div>
           <div class="ac-title" data-tr="Doğrudan Panel HTTPS" data-en="Direct Panel HTTPS">Direct Panel HTTPS</div>
-          <div class="ac-url">https://%s:8443</div>
+          <div class="ac-url">https://%s:` + adminTLS + `</div>
           <div class="ac-desc" data-tr="Web sunucusundan bağımsız doğrudan TLS panel portu." data-en="Direct Go TLS listener independent of the active web server.">Direct Go TLS listener independent of the active web server.</div>
         </a>`, safeHost, safeHost, safeHost, safeHost)
 	}
@@ -214,7 +218,7 @@ func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string
         No hosted website is bound directly to this IP address. Sign in to the VeloPanel Admin or Customer Control Panel using the access methods below, or deploy open-source VeloPanel on your own server with one command.
       </p>
       <div class="hero-cta">
-        <a id="primaryPanelBtn" class="btn-primary" href="http://%s:8080">
+        <a id="primaryPanelBtn" class="btn-primary" href="http://%s:` + adminPort + `">
           ⚡ <span data-tr="Kontrol Paneline Giriş Yap" data-en="Open Control Panel">Open Control Panel</span> →
         </a>
         <a class="btn-secondary" href="https://github.com/dangerover/velopanel" target="_blank" rel="noreferrer">
@@ -229,24 +233,24 @@ func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string
     </div>
 
     <div class="access-grid">%s
-      <a id="cardPanelHttp" class="access-card" href="http://%s:8080">
+      <a id="cardPanelHttp" class="access-card" href="http://%s:` + adminPort + `">
         <div class="ac-top">
           <span class="ac-icon emerald">⚡</span>
-          <span class="ac-badge emerald">Port 8080 / 8443</span>
+          <span class="ac-badge emerald">Port ` + adminPort + ` / ` + adminTLS + `</span>
         </div>
         <div class="ac-title" data-tr="VeloPanel — Yönetim Paneli" data-en="VeloPanel — Admin Panel">VeloPanel — Admin Panel</div>
-        <div id="urlPanelHttp" class="ac-url">http://%s:8080</div>
+        <div id="urlPanelHttp" class="ac-url">http://%s:` + adminPort + `</div>
         <div class="ac-desc" data-tr="Root yönetici için tam sunucu ve tüm domain yönetim paneli." data-en="Full server and all-domain management portal for Root Admin.">Full server and all-domain management portal for Root Admin.</div>
       </a>
 
-      <a id="cardHostingHttp" class="access-card highlight" href="http://%s:2082">
+      <a id="cardHostingHttp" class="access-card highlight" href="http://%s:` + hostingPort + `">
         <div class="ac-top">
           <span class="ac-icon cyan">🧩</span>
-          <span class="ac-badge cyan">Port 2082 / 2083</span>
+          <span class="ac-badge cyan">Port ` + hostingPort + ` / ` + hostingTLS + `</span>
         </div>
         <div class="ac-title" data-tr="VeloHost — Hosting Paneli" data-en="VeloHost — Hosting Panel">VeloHost — Hosting Panel</div>
-        <div id="urlHostingHttp" class="ac-url">http://%s:2082</div>
-        <div class="ac-desc" data-tr="Müşteri hosting hesapları ve domain araçları için özel 2082 (HTTP) / 2083 (HTTPS) portu." data-en="Dedicated port 2082 (HTTP) / 2083 (HTTPS) for hosting accounts and domain tools.">Dedicated port 2082 (HTTP) / 2083 (HTTPS) for hosting accounts and domain tools.</div>
+        <div id="urlHostingHttp" class="ac-url">http://%s:` + hostingPort + `</div>
+        <div class="ac-desc" data-tr="Müşteri hosting hesapları ve domain araçları için özel ` + hostingPort + ` (HTTP) / ` + hostingTLS + ` (HTTPS) portu." data-en="Dedicated port ` + hostingPort + ` (HTTP) / ` + hostingTLS + ` (HTTPS) for hosting accounts and domain tools.">Dedicated port ` + hostingPort + ` (HTTP) / ` + hostingTLS + ` (HTTPS) for hosting accounts and domain tools.</div>
       </a>
 
       <a id="cardPma" class="access-card" href="http://%s:8081" target="_blank" rel="noreferrer">
@@ -318,8 +322,8 @@ func RenderDefaultLandingHTML(serverIP string, hCfg store.HostnameConfig) string
       var boundDomain = %q;
       var boundSSL = %t;
       if (host) {
-        var httpUrl = 'http://' + host + ':8080';
-        var hostingUrl = (window.location.protocol === 'https:') ? ('https://' + host + ':2083') : ('http://' + host + ':2082');
+        var httpUrl = 'http://' + host + ':` + adminPort + `';
+        var hostingUrl = (window.location.protocol === 'https:') ? ('https://' + host + ':` + hostingTLS + `') : ('http://' + host + ':` + hostingPort + `');
         var pmaUrl = 'http://' + host + ':8081';
         document.getElementById('cardPanelHttp').href = httpUrl;
         document.getElementById('urlPanelHttp').textContent = httpUrl;

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"velopanel/internal/config"
 	"velopanel/internal/store"
 )
 
@@ -32,6 +33,23 @@ func (d *LinuxDriver) getHostnameConfig() store.HostnameConfig {
 	defer d.mu.RUnlock()
 	return d.hostnameCfg
 }
+
+func (st *HostnameStatus) setPanelURLs() {
+	ports := config.ListenersFromEnv().Ports()
+	if st.ServerIP != "" {
+		st.PanelHTTPURL = "http://" + net.JoinHostPort(st.ServerIP, fmt.Sprint(ports.Admin))
+	}
+	if st.Domain != "" {
+		if st.SSLEnabled {
+			st.PanelHTTPSURL = "https://" + st.Domain
+			st.PanelDirectHTTPSURL = fmt.Sprintf("https://%s:%d", st.Domain, ports.AdminTLS)
+		} else {
+			st.PanelHTTPSURL = "http://" + st.Domain
+		}
+	}
+}
+
+func panelHTTPPort() int { return config.ListenersFromEnv().Ports().Admin }
 
 func (d *LinuxDriver) GetHostnameStatus(cfg store.HostnameConfig) (*HostnameStatus, error) {
 	sysHost, _ := os.Hostname()
@@ -83,17 +101,7 @@ func (d *LinuxDriver) GetHostnameStatus(cfg store.HostnameConfig) (*HostnameStat
 		ActiveEngine:   d.GetActiveEngine(),
 		UpdatedAt:      cfg.UpdatedAt,
 	}
-	if serverIP != "" {
-		st.PanelHTTPURL = fmt.Sprintf("http://%s:8080", serverIP)
-	}
-	if cfg.Domain != "" {
-		if cfg.SSLEnabled {
-			st.PanelHTTPSURL = fmt.Sprintf("https://%s", cfg.Domain)
-			st.PanelDirectHTTPSURL = fmt.Sprintf("https://%s:8443", cfg.Domain)
-		} else {
-			st.PanelHTTPSURL = fmt.Sprintf("http://%s", cfg.Domain)
-		}
-	}
+	st.setPanelURLs()
 	return st, nil
 }
 
@@ -340,7 +348,7 @@ func updateEtcHosts(fqdn string) error {
 	return os.WriteFile("/etc/hosts", []byte(strings.Join(out, "\n")), 0644)
 }
 
-// RenderNginxHostnameConfig renders the reverse-proxy Nginx config for the server hostname -> VeloPanel (:8080).
+// RenderNginxHostnameConfig renders the reverse-proxy Nginx config for the server hostname -> VeloPanel.
 func RenderNginxHostnameConfig(cfg store.HostnameConfig) string {
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("# Managed by VeloPanel — Server Hostname Panel Proxy (%s)\n", cfg.Domain))
@@ -389,7 +397,7 @@ func RenderNginxHostnameConfig(cfg store.HostnameConfig) string {
     }
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:%d;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -401,12 +409,12 @@ func RenderNginxHostnameConfig(cfg store.HostnameConfig) string {
         proxy_send_timeout 300s;
     }
 }
-`, cfg.Domain, hostnameWebRoot))
+`, cfg.Domain, hostnameWebRoot, panelHTTPPort()))
 
 	return b.String()
 }
 
-// RenderLiteSpeedHostnameConfig renders the Apache/LSWS Enterprise VirtualHost for the server hostname -> VeloPanel (:8080).
+// RenderLiteSpeedHostnameConfig renders the Apache/LSWS Enterprise VirtualHost for the server hostname -> VeloPanel.
 func RenderLiteSpeedHostnameConfig(cfg store.HostnameConfig) string {
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("# Managed by VeloPanel — LiteSpeed Enterprise Hostname Panel Proxy (%s)\n", cfg.Domain))
@@ -421,11 +429,11 @@ func RenderLiteSpeedHostnameConfig(cfg store.HostnameConfig) string {
 
 	proxyBlockHTTP := ""
 	if !cfg.SSLEnabled || !cfg.ForceHTTPS {
-		proxyBlockHTTP = `    ProxyPreserveHost On
+		proxyBlockHTTP = fmt.Sprintf(`    ProxyPreserveHost On
     ProxyPass /.well-known/acme-challenge !
-    ProxyPass / http://127.0.0.1:8080/
-    ProxyPassReverse / http://127.0.0.1:8080/
-`
+    ProxyPass / http://127.0.0.1:%d/
+    ProxyPassReverse / http://127.0.0.1:%d/
+`, panelHTTPPort(), panelHTTPPort())
 	}
 
 	b.WriteString(fmt.Sprintf(`<VirtualHost *:80>
@@ -461,10 +469,10 @@ func RenderLiteSpeedHostnameConfig(cfg store.HostnameConfig) string {
     ProxyPreserveHost On
     RequestHeader set X-Forwarded-Proto "https"
     ProxyPass /.well-known/acme-challenge !
-    ProxyPass / http://127.0.0.1:8080/
-    ProxyPassReverse / http://127.0.0.1:8080/
+    ProxyPass / http://127.0.0.1:%d/
+    ProxyPassReverse / http://127.0.0.1:%d/
 </VirtualHost>
-`, cfg.Domain, hostnameWebRoot, cfg.Domain, cfg.Domain, hostnameWebRoot))
+`, cfg.Domain, hostnameWebRoot, cfg.Domain, cfg.Domain, hostnameWebRoot, panelHTTPPort(), panelHTTPPort()))
 	}
 
 	return b.String()

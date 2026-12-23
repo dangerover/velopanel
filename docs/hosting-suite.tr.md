@@ -30,9 +30,9 @@ go run .
 
 1. **Create a plan** in **Plans & Resellers**. A limit of zero means unlimited. Enter CPU capacity as a percentage. For example, 100% represents one logical CPU.
 2. **Assign the plan to a site.** Limits apply separately to each site. MariaDB and PostgreSQL databases count toward the same quota. The domain quota includes the primary domain and additional domains. It excludes the primary domain’s `www` alias.
-3. **Grant access** by selecting a panel user as an additional owner or reseller. VeloHost users can switch between assigned sites with their existing permissions. Resellers cannot create subscriptions in this release.
+3. **Grant access** by selecting a panel user as an additional owner or reseller. VeloHost users can switch between assigned sites with their existing permissions. Resellers can create customer accounts on assigned sites, up to a total of 50 accounts per site. They can enable or disable only the accounts they create. Customer accounts inherit neither virtual host configuration rights nor reseller privileges. When you remove a reseller’s assignment, their customer accounts also lose panel access to that site. Only administrators can create sites.
 4. **Manage FTP credentials separately.** Creating a panel account no longer creates an FTP account. Changing a panel password leaves FTP passwords unchanged. If an existing account uses the same password for both services, change its FTP password separately.
-5. **Review site usage.** The panel measures file sizes and counts entries in the site directory. Monthly traffic is the sum of response body sizes in the available Nginx access logs for the current month. It excludes deleted logs, FTP transfers, and email traffic. Reaching the traffic limit triggers an alert.
+5. **Review site usage.** The panel measures file sizes and counts entries in the site directory. Monthly traffic is the sum of response body sizes in the available Nginx access logs for the current month. It excludes deleted logs, FTP transfers, and email traffic. By default, reaching the traffic limit triggers an alert. For Nginx sites with a dedicated user, you can also configure the plan to return HTTP 429 when the site reaches its limit. VeloPanel checks the available logs about every five minutes. It lifts the restriction if measurements are incomplete or usage drops below the limit, including at the start of a new month. Retain a full month of logs for accurate accounting.
 
 ## Nginx and Linux resource limits
 
@@ -48,13 +48,25 @@ Install the selected PHP version on the server first. VeloPanel recommends PHP 8
 
 ## Sign-in and sessions
 
-Enable two-factor authentication in **Security Center** or on the customer password page. Enter the setup key in your authenticator app, then confirm the six-digit code. Store the eight single-use recovery codes securely.
+Administrators can enable two-factor authentication under **Settings → Password & Security**. Customers can open **Password & Security** from their hosting panel. Enter the setup key in your authenticator app, then confirm the six-digit code. Store the eight single-use recovery codes securely.
 
 VeloPanel keeps the session list in memory. Restarting the panel signs everyone out of their browser sessions.
 
 - `VP_REQUIRE_ADMIN_MFA=1` requires administrators to set up two-factor authentication at first sign-in. Complete setup over HTTPS from a trusted network.
 - `VP_PANEL_ADMIN_ONLY=1` disables web sign-in with the Linux system password and uses the panel’s stored administrator account. Before enabling it, verify the administrator credentials and confirm that you have console access. The stored administrator name may differ on older installations.
 - VeloPanel stores MFA settings and recovery code hashes in the panel data directory. Only the service account can read these files. Restrict access to the directory.
+
+### Service controls and settings
+
+On **Overview**, select the gear beside a service to open its management page. PHP-FPM opens the matching PHP version, and PostgreSQL opens its own database tab. **Active SSL Certificates** opens AutoSSL for site certificates. To manage the panel certificate, open **Settings → Hostname & Panel SSL**.
+
+**Services → Web Server** shows the selected engine and its running state separately. Switch engines here before starting a different web server. The dashboard disables restarts for other web engines.
+
+In **Settings → Password & Security**, the password form matches the administrator sign-in method. When `VP_PANEL_ADMIN_ONLY=1` is enabled, the Linux root password is managed separately in **Settings → System & Power**. This section also contains reboot and shutdown controls.
+
+### Audit log
+
+**Security Center** shows the 100 most recent changes for the current month. Each entry in `audit-YYYY-MM.jsonl` includes a request ID, the panel username, timestamp, request type, and status code. The log excludes request bodies, form values, and passwords. Set a retention policy for older logs on the server.
 
 ## Notifications and integrations
 
@@ -68,13 +80,14 @@ Set these variables in the service environment or in a systemd `EnvironmentFile`
 | `VP_MONITOR_HTTP=1` | Sends an HTTP `HEAD` request to the local web server using the site’s domain. This check covers the local server only. |
 | `VP_CF_TOKEN` and `VP_CF_ZONE` | Create A or AAAA records in one [Cloudflare DNS zone](https://developers.cloudflare.com/api/resources/dns/subresources/records/methods/create/). Grant DNS editing permissions only for that zone. |
 | `VP_METRICS_TOKEN` | Grants read-only access to metrics on a remote server. |
+| `VP_FLEET_TOKEN` | Optionally authorizes remote Nginx configuration checks and reloads. |
 | `VP_BILLING_TOKEN` | Authenticates WHMCS account operations. |
 
-VeloPanel checks disk usage, services, quotas, PHP versions, and certificates about every five minutes. It sends notifications when a status changes. Use a different random value of at least 32 characters for each panel API token. Remote endpoints must present a valid HTTPS certificate.
+VeloPanel checks disk usage, MariaDB, the selected web server, quotas, PHP versions, and certificates about every five minutes. It sends notifications when a status changes. Use a different random value of at least 32 characters for each panel API token. Remote endpoints must present a valid HTTPS certificate.
 
 ### Monitor multiple servers
 
-Create `fleet.json` in the administrator panel’s data directory and set its permissions to `0600`. Use a JSON array with one object per remote server.
+Open **Overview → Server Fleet** to view remote servers. Create `fleet.json` in the administrator panel’s data directory and set its permissions to `0600`. Use a JSON array with one object per remote server.
 
 | Field | Value |
 | --- | --- |
@@ -83,6 +96,8 @@ Create `fleet.json` in the administrator panel’s data directory and set its pe
 | `Token` | Metrics token for that server |
 
 The **Servers** view shows CPU usage, disk usage, and site count. Select a server’s name to open its panel.
+
+To manage Nginx remotely, set `VP_FLEET_TOKEN` only on the remote servers you want to manage. Enter the same value in the corresponding `ControlToken` field in the central panel’s `fleet.json`. Use a separate token from those used for metrics and billing. The remote server validates the Nginx configuration before reloading it.
 
 ### Connect WHMCS
 
@@ -98,7 +113,7 @@ The module connects over HTTPS on port 8443. It implements the [WHMCS provisioni
 
 ### WordPress
 
-Install [WP-CLI](https://developer.wordpress.org/cli/commands/plugin/update/) to verify core files, toggle maintenance mode, list themes and plugins, install updates, and configure automatic updates.
+Install [WP-CLI](https://developer.wordpress.org/cli/commands/plugin/update/) to verify core files, toggle maintenance mode, list themes and plugins, install updates, and configure automatic updates. To install a specific WordPress core version, enter it in the version field. Changing the core version leaves the database, themes, and plugins at their current versions.
 
 ### Laravel
 
@@ -116,9 +131,15 @@ Install Git and rsync, then select a public GitHub or GitLab repository using it
 
 Create an empty destination site with a dedicated Linux user. Check the source files for sensitive data before copying the public web files. Use separate application secrets and a dedicated database for the staging environment.
 
+To copy a MariaDB database, enter the name of a database assigned to the source site and select **Clone database**. VeloPanel creates a new database and user on the destination site. Update the database connection settings and URLs in the staging configuration.
+
 ### cPanel migration
 
-Extract the account archive so that the web files are in `/var/lib/velopanel-import/USER/homedir/public_html`. Replace `USER` with the cPanel username. Preview the file count and total size, then copy the web files to the new destination site. Migrate SQL data, mail, DNS records, and application secrets separately. Test the destination before changing DNS.
+1. As a server administrator, place a trusted archive at `/var/lib/velopanel-import/USER.tar.gz`. Replace `USER` with the cPanel username. Only root should have write access to the import directory.
+2. Select **Prepare archive** to extract regular web files from `homedir/public_html` and SQL files matching `mysql/NAME.sql`. The limits are 8 GiB of uncompressed data, 1 GiB per file, and 200,000 entries. If you already extracted the account to `/var/lib/velopanel-import/USER`, skip this step.
+3. Preview the file count and total size, then copy the web files to an empty destination site.
+4. For each database, enter the SQL filename without the `.sql` extension and select **Import MariaDB data**. Each import uses a new database. Save the connection details displayed when the import finishes.
+5. Migrate email, DNS records, application settings, and secrets manually. Handle any unsupported SQL statements separately. Test the destination before changing DNS.
 
 ## Pre-release checks
 

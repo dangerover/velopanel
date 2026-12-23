@@ -50,6 +50,7 @@ export function Login({
       onLogin({
         authenticated: true,
         username: res.username,
+        uses_root_password: res.uses_root_password,
         role: res.role,
         site_id: res.site_id,
         site_domain: res.site_domain,

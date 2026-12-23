@@ -6,18 +6,17 @@ import (
 	"strings"
 
 	"velopanel/internal/auth"
-	"velopanel/internal/config"
 	"velopanel/internal/store"
 )
 
 func (s *Server) panelPortsPayload(r *http.Request) map[string]any {
+	ports := s.cfg.Ports()
 	return map[string]any{
-
 		"panel_mode":       panelModeFromRequest(r),
-		"admin_port":       config.PortFromAddr(s.cfg.Addr, 8080),
-		"admin_tls_port":   config.PortFromAddr(s.cfg.TLSAddr, 8443),
-		"hosting_port":     config.PortFromAddr(s.cfg.HostingAddr, 2082),
-		"hosting_tls_port": config.PortFromAddr(s.cfg.HostingTLSAddr, 2083),
+		"admin_port":       ports.Admin,
+		"admin_tls_port":   ports.AdminTLS,
+		"hosting_port":     ports.Hosting,
+		"hosting_tls_port": ports.HostingTLS,
 	}
 }
 
@@ -81,11 +80,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 				}
 				s.store.LogActivity("login", "root", "ok", "Linux root admin login from "+ip)
 				resp := map[string]any{
-					"mfa_required": mustEnroll() && !s.enrolled("admin"),
-					"username":     "root",
-					"role":         "admin",
-					"mode":         s.driver.Mode(),
-					"version":      s.cfg.Version,
+					"mfa_required":       mustEnroll() && !s.enrolled("admin"),
+					"username":           "root",
+					"uses_root_password": true,
+					"role":               "admin",
+					"mode":               s.driver.Mode(),
+					"version":            s.cfg.Version,
 					"permissions": store.SitePermissions{
 						PHP: true, SSL: true, Files: true, Databases: true, FTP: true, Crons: true, Logs: true, VHost: true, DNS: true, Backups: true,
 					},
@@ -125,7 +125,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 
 	// 2. Check Site Customer Panel User
 	if pu, exists := s.store.GetPanelUserByUsername(uname); exists {
-		if !pu.Active {
+		if !pu.Active || !s.clientActive(pu) {
 			writeError(w, http.StatusForbidden, "This site panel account is disabled")
 			return
 		}
@@ -144,7 +144,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 				"role":        "site",
 				"site_id":     st.ID,
 				"site_domain": st.Domain,
-				"permissions": pu.Permissions,
+				"permissions": s.userPermissions(pu),
 				"mode":        s.driver.Mode(),
 				"version":     s.cfg.Version,
 			}
@@ -185,15 +185,16 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	resp := map[string]any{
-		"mfa_required":  su.IsAdmin() && mustEnroll() && !s.enrolled("admin"),
-		"authenticated": true,
-		"username":      su.Username,
-		"role":          su.Role,
-		"site_id":       su.SiteID,
-		"site_domain":   su.SiteDomain,
-		"permissions":   su.Permissions,
-		"mode":          s.driver.Mode(),
-		"version":       s.cfg.Version,
+		"mfa_required":       su.IsAdmin() && mustEnroll() && !s.enrolled("admin"),
+		"authenticated":      true,
+		"username":           su.Username,
+		"uses_root_password": su.IsAdmin() && s.driver.Mode() == "linux" && !panelAdminOnly() && su.Username == "root",
+		"role":               su.Role,
+		"site_id":            su.SiteID,
+		"site_domain":        su.SiteDomain,
+		"permissions":        su.Permissions,
+		"mode":               s.driver.Mode(),
+		"version":            s.cfg.Version,
 	}
 	for k, v := range s.panelPortsPayload(r) {
 		resp[k] = v
@@ -218,7 +219,7 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 
 	if su.IsAdmin() {
 		admin := s.store.GetAdmin()
-		if s.driver.Mode() == "linux" && su.Username == "root" {
+		if s.driver.Mode() == "linux" && !panelAdminOnly() && su.Username == "root" {
 			if !s.driver.VerifySystemRootPassword(req.CurrentPassword) {
 				writeError(w, http.StatusBadRequest, "Mevcut Linux root sifresi hatali")
 				return
