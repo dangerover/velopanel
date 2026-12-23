@@ -2,7 +2,7 @@ export type AdminTab =
   | 'dashboard' | 'monitor' | 'fleet'
   | 'sites' | 'plans' | 'users' | 'operations' | 'crons'
   | 'databases' | 'php' | 'litespeed' | 'cache' | 'mail' | 'dns' | 'ftp'
-  | 'security' | 'autossl' | 'backups' | 'updates' | 'settings'
+  | 'security' | 'autossl' | 'backups' | 'terminal' | 'updates' | 'settings'
 
 export type Destination = {
   tab: AdminTab

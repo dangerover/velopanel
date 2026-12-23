@@ -387,6 +387,27 @@ type Driver interface {
 	HashDovecotPassword(plain string) (string, error)
 	SyncMailConfig(accounts []store.MailAccount, aliases []store.MailAlias) error
 	GetDomainDKIM(domain string) (string, error)
+
+	// Built-in Web Apps (Webmail SnappyMail :8082 & Adminer PostgreSQL/MySQL :8083)
+	GetWebmailStatus() (*WebAppStatus, error)
+	InstallWebmail() error
+	GetAdminerStatus() (*WebAppStatus, error)
+	InstallAdminer() error
+
+	// Directory Privacy (.htpasswd management)
+	SyncProtectedDirPassword(siteID, dirID, username, password string) error
+	RemoveProtectedDirUser(siteID, dirID, username string) error
+	DeleteProtectedDirFile(siteID, dirID string) error
+}
+
+type WebAppStatus struct {
+	Name           string `json:"name"`
+	Installed      bool   `json:"installed"`
+	Version        string `json:"version,omitempty"`
+	Port           int    `json:"port"`
+	InstallDir     string `json:"install_dir"`
+	InstallRunning bool   `json:"install_running"`
+	InstallLog     string `json:"install_log,omitempty"`
 }
 
 type RedisStatus struct {

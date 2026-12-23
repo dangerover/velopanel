@@ -20,25 +20,44 @@ type NodeConfig struct {
 	AutoStart    bool   `json:"auto_start"`    // Enable systemd service on boot
 }
 
+type SiteRedirect struct {
+	ID           string    `json:"id"`
+	SourcePath   string    `json:"source_path"`
+	TargetURL    string    `json:"target_url"`
+	StatusCode   int       `json:"status_code"` // 301 or 302
+	PreservePath bool      `json:"preserve_path"`
+	CreatedAt    time.Time `json:"created_at"`
+}
+
+type ProtectedDir struct {
+	ID        string    `json:"id"`
+	Path      string    `json:"path"`
+	Label     string    `json:"label"`
+	Users     []string  `json:"users"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
 type Site struct {
-	BillingManaged bool        `json:"billing_managed,omitempty"`
-	Isolated       bool        `json:"isolated,omitempty"`
-	ID             string      `json:"id"`
-	Domain         string      `json:"domain"`
-	Aliases        []string    `json:"aliases"`
-	RootDir        string      `json:"root_dir"`
-	PublicSubdir   string      `json:"public_subdir"`
-	PHPVersion     string      `json:"php_version"`
-	Preset         string      `json:"preset"` // php, wordpress, laravel, mvc, static, nodejs
-	SSLEnabled     bool        `json:"ssl_enabled"`
-	ForceHTTPS     bool        `json:"force_https"`
-	SSLExpiresAt   string      `json:"ssl_expires_at,omitempty"`
-	SSLIssuer      string      `json:"ssl_issuer,omitempty"`
-	LSCacheEnabled bool        `json:"lscache_enabled"`
-	Node           *NodeConfig `json:"node,omitempty"`
-	Status         string      `json:"status"` // active, suspended
-	CreatedAt      time.Time   `json:"created_at"`
-	UpdatedAt      time.Time   `json:"updated_at"`
+	BillingManaged bool           `json:"billing_managed,omitempty"`
+	Isolated       bool           `json:"isolated,omitempty"`
+	ID             string         `json:"id"`
+	Domain         string         `json:"domain"`
+	Aliases        []string       `json:"aliases"`
+	RootDir        string         `json:"root_dir"`
+	PublicSubdir   string         `json:"public_subdir"`
+	PHPVersion     string         `json:"php_version"`
+	Preset         string         `json:"preset"` // php, wordpress, laravel, mvc, static, nodejs
+	SSLEnabled     bool           `json:"ssl_enabled"`
+	ForceHTTPS     bool           `json:"force_https"`
+	SSLExpiresAt   string         `json:"ssl_expires_at,omitempty"`
+	SSLIssuer      string         `json:"ssl_issuer,omitempty"`
+	LSCacheEnabled bool           `json:"lscache_enabled"`
+	Node           *NodeConfig    `json:"node,omitempty"`
+	Redirects      []SiteRedirect `json:"redirects,omitempty"`
+	ProtectedDirs  []ProtectedDir `json:"protected_dirs,omitempty"`
+	Status         string         `json:"status"` // active, suspended
+	CreatedAt      time.Time      `json:"created_at"`
+	UpdatedAt      time.Time      `json:"updated_at"`
 }
 
 type Database struct {

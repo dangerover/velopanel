@@ -27,6 +27,7 @@ func RenderNginxConfig(site *store.Site) string {
 		phpSock = "unix:/run/" + RuntimeUser(site) + ".sock"
 	}
 	locationBlock := buildLocationBlock(site.Preset, site.PHPVersion, phpSock, site.Node)
+	extraToolsBlock := buildNginxRedirectsAndPrivacy(site, phpSock)
 
 	var b strings.Builder
 	if site.Preset == "nodejs" {
@@ -125,9 +126,64 @@ func RenderNginxConfig(site *store.Site) string {
         deny all;
     }
 
-%s%s}
-`, serverNameLine, docRoot, accessLog, errorLog, locationBlock, staticBlock))
+%s%s%s}
+`, serverNameLine, docRoot, accessLog, errorLog, extraToolsBlock, locationBlock, staticBlock))
 
+	return b.String()
+}
+
+func buildNginxRedirectsAndPrivacy(site *store.Site, phpSock string) string {
+	var b strings.Builder
+	for _, rd := range site.Redirects {
+		src, err1 := ValidateRedirectPath(rd.SourcePath)
+		dst, err2 := ValidateRedirectTarget(rd.TargetURL)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		code := 301
+		flag := "permanent"
+		if rd.StatusCode == 302 {
+			code = 302
+			flag = "redirect"
+		}
+		if rd.PreservePath {
+			prefix := strings.TrimRight(src, "/")
+			if prefix == "" {
+				b.WriteString(fmt.Sprintf("    location / {\n        return %d %s$request_uri;\n    }\n\n", code, strings.TrimRight(dst, "/")))
+			} else {
+				b.WriteString(fmt.Sprintf("    location ^~ %s {\n        rewrite ^%s/?(.*)$ %s/$1 %s;\n    }\n\n", prefix, prefix, strings.TrimRight(dst, "/"), flag))
+			}
+		} else {
+			b.WriteString(fmt.Sprintf("    location = %s {\n        return %d %s;\n    }\n\n", src, code, dst))
+		}
+	}
+	for _, pd := range site.ProtectedDirs {
+		p, err := ValidateProtectedPath(pd.Path)
+		if err != nil || len(pd.Users) == 0 {
+			continue
+		}
+		htFile := HtpasswdFilePath(site.ID, pd.ID)
+		label := sanitizeRealmLabel(pd.Label)
+		b.WriteString(fmt.Sprintf("    # Directory Privacy: %s\n", p))
+		b.WriteString(fmt.Sprintf("    location ^~ %s {\n", p))
+		b.WriteString(fmt.Sprintf("        auth_basic \"%s\";\n", label))
+		b.WriteString(fmt.Sprintf("        auth_basic_user_file %s;\n", htFile))
+		if site.Preset != "static" && site.Preset != "nodejs" && site.PHPVersion != "" && site.PHPVersion != "none" {
+			b.WriteString("        try_files $uri $uri/ /index.php?$query_string;\n")
+			b.WriteString(fmt.Sprintf(`        location ~ \.php$ {
+            try_files $uri =404;
+            include fastcgi_params;
+            fastcgi_index index.php;
+            fastcgi_param SCRIPT_FILENAME $realpath_root$fastcgi_script_name;
+            fastcgi_pass %s;
+            fastcgi_read_timeout 300;
+        }
+`, phpSock))
+		} else {
+			b.WriteString("        try_files $uri $uri/ =404;\n")
+		}
+		b.WriteString("    }\n\n")
+	}
 	return b.String()
 }
 

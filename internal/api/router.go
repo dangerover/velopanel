@@ -258,6 +258,22 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /api/mail/dns/{domain}", s.requireAuth(s.handleMailDomainDNS))
 	mux.HandleFunc("POST /api/mail/dns/{domain}/apply", s.requireAuth(s.handleApplyMailDomainDNS))
 
+	// Site Redirects (301/302) & Directory Privacy (.htpasswd)
+	mux.HandleFunc("POST /api/sites/{id}/redirects", s.requireSitePerm("php", s.handleAddSiteRedirect))
+	mux.HandleFunc("DELETE /api/sites/{id}/redirects/{rid}", s.requireSitePerm("php", s.handleDeleteSiteRedirect))
+	mux.HandleFunc("POST /api/sites/{id}/protected-dirs", s.requireSitePerm("files", s.handleUpsertProtectedDir))
+	mux.HandleFunc("DELETE /api/sites/{id}/protected-dirs/{did}", s.requireSitePerm("files", s.handleDeleteProtectedDir))
+	mux.HandleFunc("DELETE /api/sites/{id}/protected-dirs/{did}/users/{username}", s.requireSitePerm("files", s.handleDeleteProtectedDirUser))
+
+	// Built-in Web Apps: Webmail (SnappyMail :8082) & Adminer (PostgreSQL/MySQL :8083)
+	mux.HandleFunc("GET /api/webmail/status", s.requireAuth(s.handleWebmailStatus))
+	mux.HandleFunc("POST /api/webmail/install", s.requireAdmin(s.handleInstallWebmail))
+	mux.HandleFunc("GET /api/adminer/status", s.requireAuth(s.handleAdminerStatus))
+	mux.HandleFunc("POST /api/adminer/install", s.requireAdmin(s.handleInstallAdminer))
+
+	// Interactive Web Terminal (WebSocket PTY)
+	mux.HandleFunc("GET /api/terminal/ws", s.requireAuth(s.handleTerminalWS))
+
 	// Serve ACME HTTP-01 challenges for the server hostname directly (works behind any reverse proxy: LSWS, OLS, Nginx)
 	mux.HandleFunc("GET /.well-known/acme-challenge/{token}", s.handleHostnameACMEChallenge)
 
@@ -319,7 +335,7 @@ func withSecurityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		w.Header().Set("Permissions-Policy", "geolocation=(), microphone=(), camera=(), payment=()")
 		w.Header().Set("X-XSS-Protection", "0")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'self'; form-action 'self'")
 		if strings.HasPrefix(r.URL.Path, "/api/") {
 			w.Header().Set("Cache-Control", "no-store, no-cache, must-revalidate")
 			w.Header().Set("Pragma", "no-cache")

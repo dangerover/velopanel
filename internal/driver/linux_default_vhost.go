@@ -491,11 +491,16 @@ func (d *LinuxDriver) EnsureDefaultVHost(sites []store.Site) error {
 	// 3. Sync OpenLiteSpeed master & default vhost
 	olsChanged := false
 	if d.isOpenLiteSpeedInstalled() {
+		oldMaster, _ := os.ReadFile(olsMasterConf)
 		defPath := filepath.Join(olsVHostsDir, defaultOLSVHostName, "vhconf.conf")
 		if _, err := os.Stat(defPath); os.IsNotExist(err) {
 			olsChanged = true
 		}
 		_ = d.SyncOpenLiteSpeedSites(sites, false)
+		newMaster, _ := os.ReadFile(olsMasterConf)
+		if !bytes.Equal(oldMaster, newMaster) {
+			olsChanged = true
+		}
 	}
 
 	switch d.GetActiveEngine() {

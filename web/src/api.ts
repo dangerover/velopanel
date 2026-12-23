@@ -33,6 +33,7 @@ import type {
   CacheStatus,
   PostgresStatus,
   PostgresDBRecord,
+  WebAppStatus,
   MailStatus,
   MailAccount,
   MailAlias,
@@ -644,4 +645,41 @@ export const api = {
     req<{ ok: boolean; records_applied: number }>(`/api/mail/dns/${encodeURIComponent(domain)}/apply`, {
       method: 'POST',
     }),
+
+  // Built-in Web Apps: Webmail (SnappyMail :8082) & Adminer (PostgreSQL/MySQL :8083)
+  webmailStatus: () => req<{ webmail: WebAppStatus }>('/api/webmail/status'),
+  installWebmail: () => req<{ ok: boolean; message: string }>('/api/webmail/install', { method: 'POST' }),
+  adminerStatus: () => req<{ adminer: WebAppStatus }>('/api/adminer/status'),
+  installAdminer: () => req<{ ok: boolean; message: string }>('/api/adminer/install', { method: 'POST' }),
+
+  // Site Redirects (301/302) & Directory Privacy (.htpasswd)
+  addSiteRedirect: (
+    siteId: string,
+    payload: { source_path: string; target_url: string; status_code: number; preserve_path: boolean },
+  ) =>
+    req<{ site: Site }>(`/api/sites/${encodeURIComponent(siteId)}/redirects`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteSiteRedirect: (siteId: string, rid: string) =>
+    req<{ site: Site }>(`/api/sites/${encodeURIComponent(siteId)}/redirects/${encodeURIComponent(rid)}`, {
+      method: 'DELETE',
+    }),
+  upsertProtectedDir: (
+    siteId: string,
+    payload: { path: string; label?: string; username: string; password: string },
+  ) =>
+    req<{ site: Site }>(`/api/sites/${encodeURIComponent(siteId)}/protected-dirs`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+  deleteProtectedDir: (siteId: string, did: string) =>
+    req<{ site: Site }>(`/api/sites/${encodeURIComponent(siteId)}/protected-dirs/${encodeURIComponent(did)}`, {
+      method: 'DELETE',
+    }),
+  deleteProtectedDirUser: (siteId: string, did: string, username: string) =>
+    req<{ site: Site }>(
+      `/api/sites/${encodeURIComponent(siteId)}/protected-dirs/${encodeURIComponent(did)}/users/${encodeURIComponent(username)}`,
+      { method: 'DELETE' },
+    ),
 }

@@ -16,10 +16,11 @@ import {
   Send,
   Sparkles,
   Globe,
+  ExternalLink,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
-import type { MailAccount, MailAlias, MailDNSRecord, MailStatus } from '../types'
+import type { MailAccount, MailAlias, MailDNSRecord, MailStatus, WebAppStatus } from '../types'
 
 export type MailTab = 'accounts' | 'aliases' | 'dns'
 
@@ -34,6 +35,7 @@ export function MailView({ isAdmin = false, fixedDomain, notify, initialTab = 'a
   const { tx } = useI18n()
   const isScoped = Boolean(fixedDomain)
   const [status, setStatus] = useState<MailStatus | null>(null)
+  const [webmail, setWebmail] = useState<WebAppStatus | null>(null)
   const [accounts, setAccounts] = useState<MailAccount[]>([])
   const [aliases, setAliases] = useState<MailAlias[]>([])
   const [domains, setDomains] = useState<string[]>(fixedDomain ? [fixedDomain] : [])
@@ -65,11 +67,13 @@ export function MailView({ isAdmin = false, fixedDomain, notify, initialTab = 'a
 
   const load = async () => {
     try {
-      const [stRes, accRes] = await Promise.all([
+      const [stRes, accRes, wmRes] = await Promise.all([
         api.mailStatus(),
         api.listMailAccounts(fixedDomain),
+        api.webmailStatus().catch(() => ({ webmail: null })),
       ])
       setStatus(stRes.mail)
+      if (wmRes.webmail) setWebmail(wmRes.webmail)
       if (!mailHostname && stRes.mail.mail_hostname) setMailHostname(stRes.mail.mail_hostname)
       setAccounts(accRes.accounts || [])
       setAliases(accRes.aliases || [])
@@ -96,10 +100,26 @@ export function MailView({ isAdmin = false, fixedDomain, notify, initialTab = 'a
   }, [fixedDomain])
 
   useEffect(() => {
-    if (!status?.install_running) return
+    if (!status?.install_running && !webmail?.install_running) return
     const id = setInterval(load, 2500)
     return () => clearInterval(id)
-  }, [status?.install_running])
+  }, [status?.install_running, webmail?.install_running])
+
+  const webmailBaseUrl =
+    typeof window !== 'undefined' ? `http://${window.location.hostname}:${webmail?.port || 8082}` : 'http://127.0.0.1:8082'
+
+  const installWebmail = async () => {
+    setBusy(true)
+    try {
+      const res = await api.installWebmail()
+      notify(res.message)
+      await load()
+    } catch (e: any) {
+      notify(e.message, 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const loadDNS = async (d: string) => {
     if (!d.trim()) return
@@ -302,17 +322,54 @@ export function MailView({ isAdmin = false, fixedDomain, notify, initialTab = 'a
           </div>
         </div>
 
-        {isAdmin && !isScoped && status.installed && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <button onClick={() => control('restart')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-semibold text-slate-200 border border-[#24334d]">
-              <RefreshCw className="w-3.5 h-3.5" /> {tx('Yeniden Başlat', 'Restart')}
+        <div className="flex items-center gap-2 flex-wrap">
+          {webmail?.installed ? (
+            <a
+              href={webmailBaseUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-semibold text-cyan-200 border border-cyan-500/35"
+            >
+              <ExternalLink className="w-3.5 h-3.5" /> {tx('Webmail Aç (:8082)', 'Open Webmail (:8082)')}
+            </a>
+          ) : isAdmin ? (
+            <button
+              onClick={installWebmail}
+              disabled={busy || webmail?.install_running}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 disabled:opacity-50 text-slate-950 text-xs font-semibold"
+            >
+              <Download className="w-3.5 h-3.5" />
+              {webmail?.install_running ? tx('Webmail Kuruluyor...', 'Installing Webmail...') : tx('Webmail Kur (SnappyMail)', 'Install Webmail (SnappyMail)')}
             </button>
-            <button onClick={() => control('flush_queue')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-xs font-semibold text-amber-300 border border-amber-500/35">
-              <Send className="w-3.5 h-3.5" /> {tx('Kuyruğu Gönder', 'Flush Queue')}
-            </button>
-          </div>
-        )}
+          ) : null}
+          {isAdmin && !isScoped && status.installed && (
+            <>
+              <button onClick={() => control('restart')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#161f30] hover:bg-[#1f2c44] text-xs font-semibold text-slate-200 border border-[#24334d]">
+                <RefreshCw className="w-3.5 h-3.5" /> {tx('Yeniden Başlat', 'Restart')}
+              </button>
+              <button onClick={() => control('flush_queue')} disabled={busy} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-xs font-semibold text-amber-300 border border-amber-500/35">
+                <Send className="w-3.5 h-3.5" /> {tx('Kuyruğu Gönder', 'Flush Queue')}
+              </button>
+            </>
+          )}
+        </div>
       </div>
+
+      {/* Live Webmail Install Log (Admin only) */}
+      {isAdmin && (webmail?.install_running || webmail?.install_log) && (
+        <div className="bg-[#0f1623] border border-cyan-500/35 rounded-2xl p-5 space-y-2.5">
+          <div className="flex items-center justify-between text-xs">
+            <span className="inline-flex items-center gap-2 font-semibold text-cyan-300">
+              <Terminal className="w-4 h-4" />
+              {webmail?.install_running ? tx('SnappyMail Webmail kuruluyor...', 'Installing SnappyMail Webmail...') : tx('Webmail Kurulum Günlüğü', 'Webmail Install Log')}
+            </span>
+            {webmail?.install_running && <RefreshCw className="w-3.5 h-3.5 text-cyan-400 animate-spin" />}
+          </div>
+          <pre className="p-4 rounded-xl bg-[#070a12] border border-[#1a253b] text-slate-300 font-mono text-[11px] leading-relaxed max-h-48 overflow-auto whitespace-pre-wrap">
+            {webmail?.install_log}
+          </pre>
+        </div>
+      )}
 
       {/* Live Install Log (Admin only) */}
       {isAdmin && (status.install_running || status.install_log) && (
@@ -554,6 +611,16 @@ export function MailView({ isAdmin = false, fixedDomain, notify, initialTab = 'a
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
+                          {webmail?.installed && (
+                            <a
+                              href={`${webmailBaseUrl}/?Email=${encodeURIComponent(acc.email)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 text-xs font-medium text-cyan-300 border border-cyan-500/30"
+                            >
+                              <ExternalLink className="w-3.5 h-3.5" /> Webmail
+                            </a>
+                          )}
                           <button
                             onClick={() => resetPass(acc)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-xs text-slate-200"

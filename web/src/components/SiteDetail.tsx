@@ -21,6 +21,7 @@ import {
   LogIn,
   Globe2,
   Archive,
+  ArrowRightLeft,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
@@ -34,6 +35,7 @@ import { NodeAppView } from './NodeAppView'
 import { MailView } from './MailView'
 import { DNSView } from './DNSView'
 import { BackupsView } from './BackupsView'
+import { SiteRedirectsPrivacyView } from './SiteRedirectsPrivacyView'
 
 interface Props {
   site: Site
@@ -49,7 +51,7 @@ const PHP_VERSIONS = ['8.6', '8.5', '8.4', '8.3', '8.2', '8.1', '7.4']
 export function SiteDetail({ site: initialSite, onBack, onUpdated, onOpenHostingPanel, hostingPortLabel, notify }: Props) {
   const { tx } = useI18n()
   const [site, setSite] = useState<Site>(initialSite)
-  const [tab, setTab] = useState<'general' | 'nodejs' | 'ssl' | 'dns' | 'mail' | 'backups' | 'files' | 'databases' | 'ftp' | 'crons' | 'users' | 'nginx' | 'logs'>(
+  const [tab, setTab] = useState<'general' | 'nodejs' | 'ssl' | 'dns' | 'mail' | 'backups' | 'files' | 'redirects' | 'databases' | 'ftp' | 'crons' | 'users' | 'nginx' | 'logs'>(
     initialSite.preset === 'nodejs' ? 'nodejs' : 'general',
   )
 
@@ -255,6 +257,7 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, onOpenHosting
     { id: 'mail', label: tx('E-posta', 'Email'), icon: Mail },
     { id: 'backups', label: tx('Yedeklemeler', 'Backups'), icon: Archive },
     { id: 'files', label: tx('Dosya Yöneticisi', 'File Manager'), icon: FolderOpen },
+    { id: 'redirects', label: tx('Yönlendirme & Koruma', 'Redirects & Privacy'), icon: ArrowRightLeft },
     { id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database },
     { id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), icon: HardDriveUpload },
     { id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock },
@@ -548,6 +551,17 @@ export function SiteDetail({ site: initialSite, onBack, onUpdated, onOpenHosting
         {tab === 'backups' && <BackupsView isAdmin={false} siteId={site.id} siteDomain={site.domain} notify={notify} />}
 
         {tab === 'files' && <FileManager site={site} notify={notify} />}
+
+        {tab === 'redirects' && (
+          <SiteRedirectsPrivacyView
+            site={site}
+            onSiteUpdated={(updated) => {
+              setSite(updated)
+              onUpdated(updated)
+            }}
+            notify={notify}
+          />
+        )}
 
         {tab === 'databases' && <DatabasesView fixedSiteId={site.id} isAdmin notify={notify} />}
 

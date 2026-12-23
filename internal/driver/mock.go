@@ -1129,3 +1129,17 @@ func (m *MockDriver) SyncMailConfig(accounts []store.MailAccount, aliases []stor
 func (m *MockDriver) GetDomainDKIM(domain string) (string, error) {
 	return "v=DKIM1; h=sha256; k=rsa; p=MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA_DEMO_KEY", nil
 }
+
+func (m *MockDriver) GetWebmailStatus() (*WebAppStatus, error) {
+	return &WebAppStatus{Name: "SnappyMail Webmail", Installed: true, Version: "2.38.2", Port: WebmailPort, InstallDir: WebmailInstallDir}, nil
+}
+func (m *MockDriver) InstallWebmail() error { return nil }
+func (m *MockDriver) GetAdminerStatus() (*WebAppStatus, error) {
+	return &WebAppStatus{Name: "Adminer (PostgreSQL & MySQL)", Installed: true, Version: "4.8.1", Port: AdminerPort, InstallDir: AdminerInstallDir}, nil
+}
+func (m *MockDriver) InstallAdminer() error { return nil }
+func (m *MockDriver) SyncProtectedDirPassword(siteID, dirID, username, password string) error {
+	return nil
+}
+func (m *MockDriver) RemoveProtectedDirUser(siteID, dirID, username string) error { return nil }
+func (m *MockDriver) DeleteProtectedDirFile(siteID, dirID string) error           { return nil }

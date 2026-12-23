@@ -48,8 +48,12 @@ type LinuxDriver struct {
 	cacheInstallLog     strings.Builder
 	pgInstallRunning    bool
 	pgInstallLog        strings.Builder
-	mailInstallRunning  bool
-	mailInstallLog      strings.Builder
+	mailInstallRunning    bool
+	mailInstallLog        strings.Builder
+	webmailInstallRunning bool
+	webmailInstallLog     strings.Builder
+	adminerInstallRunning bool
+	adminerInstallLog     strings.Builder
 	monMu               sync.RWMutex
 	monStarted          bool
 	monHistory          []TrafficPoint

@@ -18,12 +18,38 @@ Group www-data
 Listen 80
 Listen 443
 Listen 8081
+Listen 8082
+Listen 8083
 
 # Built-in phpMyAdmin VHost for LiteSpeed Enterprise
 <VirtualHost *:8081>
     ServerName _
     DocumentRoot /usr/share/velopanel-pma
     <Directory "/usr/share/velopanel-pma">
+        Options FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+    AddType application/x-httpd-lsphp83 .php
+</VirtualHost>
+
+# Built-in Webmail (SnappyMail) VHost for LiteSpeed Enterprise
+<VirtualHost *:8082>
+    ServerName _
+    DocumentRoot /usr/share/velopanel-webmail
+    <Directory "/usr/share/velopanel-webmail">
+        Options FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+    AddType application/x-httpd-lsphp83 .php
+</VirtualHost>
+
+# Built-in Adminer (PostgreSQL & MySQL) VHost for LiteSpeed Enterprise
+<VirtualHost *:8083>
+    ServerName _
+    DocumentRoot /usr/share/velopanel-adminer
+    <Directory "/usr/share/velopanel-adminer">
         Options FollowSymLinks
         AllowOverride All
         Require all granted
@@ -149,6 +175,41 @@ func RenderLiteSpeedVHost(site *store.Site) string {
 `
 	}
 
+	var extraLS strings.Builder
+	for _, rd := range site.Redirects {
+		src, err1 := ValidateRedirectPath(rd.SourcePath)
+		dst, err2 := ValidateRedirectTarget(rd.TargetURL)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		code := 301
+		if rd.StatusCode == 302 {
+			code = 302
+		}
+		if rd.PreservePath {
+			prefix := strings.TrimRight(src, "/")
+			extraLS.WriteString(fmt.Sprintf("    RedirectMatch %d ^%s/?(.*)$ %s/$1\n", code, prefix, strings.TrimRight(dst, "/")))
+		} else {
+			extraLS.WriteString(fmt.Sprintf("    RedirectMatch %d ^%s$ %s\n", code, src, dst))
+		}
+	}
+	for _, pd := range site.ProtectedDirs {
+		p, err := ValidateProtectedPath(pd.Path)
+		if err != nil || len(pd.Users) == 0 {
+			continue
+		}
+		htFile := HtpasswdFilePath(site.ID, pd.ID)
+		label := sanitizeRealmLabel(pd.Label)
+		extraLS.WriteString(fmt.Sprintf(`    <Location "%s">
+        AuthType Basic
+        AuthName "%s"
+        AuthUserFile %s
+        Require valid-user
+    </Location>
+`, p, label, htFile))
+	}
+	extraLSBlock := extraLS.String()
+
 	var b strings.Builder
 	b.WriteString(fmt.Sprintf("# Managed by VeloPanel — LiteSpeed Enterprise VHost for %s (Preset: %s, PHP: %s)\n", site.Domain, site.Preset, site.PHPVersion))
 	b.WriteString(fmt.Sprintf(`<VirtualHost *:80>
@@ -164,11 +225,11 @@ func RenderLiteSpeedVHost(site *store.Site) string {
         Require all granted
 %s    </Directory>
 
-%s%s%s    <IfModule LiteSpeed>
+%s%s%s%s    <IfModule LiteSpeed>
         %s
     </IfModule>
 </VirtualHost>
-`, site.Domain, aliasesLine, docRoot, errorLog, accessLog, docRoot, rewriteBlock, forceHTTPSBlock, nodeProxyBlock, phpHandler, lsCacheDirective))
+`, site.Domain, aliasesLine, docRoot, errorLog, accessLog, docRoot, rewriteBlock, forceHTTPSBlock, extraLSBlock, nodeProxyBlock, phpHandler, lsCacheDirective))
 
 	if site.SSLEnabled {
 		b.WriteString(fmt.Sprintf(`
@@ -190,12 +251,12 @@ func RenderLiteSpeedVHost(site *store.Site) string {
         Require all granted
 %s    </Directory>
 
-%s%s    <IfModule LiteSpeed>
+%s%s%s    <IfModule LiteSpeed>
         %s
         EnableQuic on
     </IfModule>
 </VirtualHost>
-`, site.Domain, aliasesLine, docRoot, site.Domain, site.Domain, errorLog, accessLog, docRoot, rewriteBlock, nodeProxyBlock, phpHandler, lsCacheDirective))
+`, site.Domain, aliasesLine, docRoot, site.Domain, site.Domain, errorLog, accessLog, docRoot, rewriteBlock, extraLSBlock, nodeProxyBlock, phpHandler, lsCacheDirective))
 	}
 
 	return b.String()

@@ -270,10 +270,17 @@ func (d *LinuxDriver) SyncOpenLiteSpeedSites(sites []store.Site, reload bool) er
 	_ = os.MkdirAll(defDir, 0755)
 	_ = os.WriteFile(filepath.Join(defDir, "vhconf.conf"), []byte(RenderOLSDefaultVHostConfig()), 0644)
 
-	// Write phpMyAdmin vhost
-	pmaDir := filepath.Join(olsVHostsDir, "velopanel-pma")
-	_ = os.MkdirAll(pmaDir, 0755)
-	_ = os.WriteFile(filepath.Join(pmaDir, "vhconf.conf"), []byte(RenderOLSPmaVHostConfig()), 0644)
+	// Write built-in phpMyAdmin (:8081), Webmail (:8082), and Adminer (:8083) vhosts
+	for _, app := range []struct{ name, root string }{
+		{"velopanel-pma", "/usr/share/velopanel-pma"},
+		{"velopanel-webmail", WebmailInstallDir},
+		{"velopanel-adminer", AdminerInstallDir},
+	} {
+		_ = os.MkdirAll(app.root, 0755)
+		appDir := filepath.Join(olsVHostsDir, app.name)
+		_ = os.MkdirAll(appDir, 0755)
+		_ = os.WriteFile(filepath.Join(appDir, "vhconf.conf"), []byte(RenderOLSAppVHostConfig(app.root)), 0644)
+	}
 
 	// Write each site vhost
 	for i := range sites {

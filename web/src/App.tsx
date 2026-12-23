@@ -25,6 +25,7 @@ import {
   Layers,
   Mail,
   ExternalLink,
+  Terminal,
 } from 'lucide-react'
 import { api } from './api'
 import { useI18n, LangSwitch } from './i18n'
@@ -54,6 +55,7 @@ const Fleet = React.lazy(() => import('./components/Operations').then(m => ({ de
 const Operations = React.lazy(() => import('./components/Operations').then(m => ({ default: m.Operations })))
 const PhpManager = React.lazy(() => import('./components/PhpManager').then(m => ({ default: m.PhpManager })))
 const SiteDetail = React.lazy(() => import('./components/SiteDetail').then(m => ({ default: m.SiteDetail })))
+const TerminalView = React.lazy(() => import('./components/TerminalView').then(m => ({ default: m.TerminalView })))
 
 export default function App() {
   const { tx } = useI18n()
@@ -298,6 +300,7 @@ export default function App() {
     { id: 'php', label: 'Multi-PHP', icon: Code2 },
     { id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database },
     { id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock },
+    { id: 'terminal', label: tx('Web Terminali', 'Web Terminal'), icon: Terminal },
     { id: 'updates', label: tx('Güncellemeler', 'Updates'), icon: ArrowUpCircle },
     { id: 'settings', label: tx('Ayarlar', 'Settings'), icon: Settings },
   ] as const
@@ -307,7 +310,7 @@ export default function App() {
     [tx('Hosting','Hosting'), ['sites','plans','users','operations','crons']],
     [tx('Servisler','Services'), ['litespeed','php','databases','cache','mail','dns','ftp']],
     [tx('Güvenlik ve Yedekleme','Protection'), ['security','autossl','backups']],
-    [tx('Sistem','System'), ['updates','settings']],
+    [tx('Sistem','System'), ['terminal','updates','settings']],
   ] as const satisfies readonly (readonly [string, readonly AdminTab[]])[]
   const navigate = (next: AdminTab | Destination) => {
     setSelectedSite(null)
@@ -477,6 +480,7 @@ export default function App() {
           {tab === 'php' && <PhpManager initialVersion={destination.phpVersion} notify={notify} />}
           {tab === 'databases' && <DatabasesView initialEngine={destination.database} isAdmin notify={notify} />}
           {tab === 'crons' && <CronJobsView notify={notify} />}
+          {tab === 'terminal' && <TerminalView />}
           {tab === 'updates' && <UpdatesView notify={notify} onCountChange={setUpdateCount} />}
           {tab === 'settings' && (
             <SettingsView

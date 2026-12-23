@@ -414,6 +414,8 @@ ufw default deny incoming || true
 ufw default allow outgoing || true
 ufw allow 22/tcp || true
 ufw allow 8080/tcp || true
+ufw allow 8082/tcp || true
+ufw allow 8083/tcp || true
 ufw allow 8443/tcp || true
 ufw allow 2082/tcp || true
 ufw allow 2083/tcp || true

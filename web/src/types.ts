@@ -155,6 +155,33 @@ export interface NodeAppStatus {
   scripts?: string[]
 }
 
+export interface SiteRedirect {
+  id: string
+  source_path: string
+  target_url: string
+  status_code: number
+  preserve_path: boolean
+  created_at: string
+}
+
+export interface ProtectedDir {
+  id: string
+  path: string
+  label: string
+  users: string[]
+  created_at: string
+}
+
+export interface WebAppStatus {
+  name: string
+  installed: boolean
+  version?: string
+  port: number
+  install_dir: string
+  install_running: boolean
+  install_log?: string
+}
+
 export interface Site {
   isolated?: boolean
   id: string
@@ -163,6 +190,8 @@ export interface Site {
   root_dir: string
   public_subdir: string
   php_version: string
+  redirects?: SiteRedirect[]
+  protected_dirs?: ProtectedDir[]
   preset: 'php' | 'wordpress' | 'laravel' | 'mvc' | 'static' | 'nodejs'
   ssl_enabled: boolean
   force_https: boolean

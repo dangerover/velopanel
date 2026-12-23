@@ -159,6 +159,22 @@ module cache {
   restrained              0
 }
 
+virtualhost velopanel-webmail {
+  vhRoot                  /usr/share/velopanel-webmail
+  configFile              /usr/local/ols/conf/vhosts/velopanel-webmail/vhconf.conf
+  allowSymbolLink         1
+  enableScript            1
+  restrained              0
+}
+
+virtualhost velopanel-adminer {
+  vhRoot                  /usr/share/velopanel-adminer
+  configFile              /usr/local/ols/conf/vhosts/velopanel-adminer/vhconf.conf
+  allowSymbolLink         1
+  enableScript            1
+  restrained              0
+}
+
 `)
 
 	// Optional Server Hostname reverse-proxy virtualhost to the panel listener
@@ -259,21 +275,33 @@ virtualhost _velopanel-hostname {
 	b.WriteString("  map                     _velopanel-default *\n")
 	b.WriteString("}\n\n")
 
-	// phpMyAdmin Listener (:8081)
+	// phpMyAdmin (:8081), Webmail (:8082), Adminer (:8083) Listeners
 	b.WriteString(`listener PMA {
   address                 *:8081
   secure                  0
   map                     velopanel-pma *
+}
+
+listener Webmail {
+  address                 *:8082
+  secure                  0
+  map                     velopanel-webmail *
+}
+
+listener Adminer {
+  address                 *:8083
+  secure                  0
+  map                     velopanel-adminer *
 }
 `)
 
 	return b.String()
 }
 
-// RenderOLSPmaVHostConfig builds the OpenLiteSpeed VHost config for phpMyAdmin (:8081).
-func RenderOLSPmaVHostConfig() string {
+// RenderOLSAppVHostConfig builds a minimal OpenLiteSpeed VHost config for a built-in PHP web app.
+func RenderOLSAppVHostConfig(docRoot string) string {
 	handler := resolveOLSLSPHP("8.3")
-	return fmt.Sprintf(`docRoot                   /usr/share/velopanel-pma
+	return fmt.Sprintf(`docRoot                   %s
 vhDomain                  _
 enableGzip                1
 
@@ -289,7 +317,12 @@ scripthandler  {
 accessControl  {
   allow                   ALL
 }
-`, handler)
+`, docRoot, handler)
+}
+
+// RenderOLSPmaVHostConfig builds the OpenLiteSpeed VHost config for phpMyAdmin (:8081).
+func RenderOLSPmaVHostConfig() string {
+	return RenderOLSAppVHostConfig("/usr/share/velopanel-pma")
 }
 
 // RenderOLSVHostConfig builds /usr/local/ols/conf/vhosts/<domain>/vhconf.conf.
@@ -304,6 +337,28 @@ func RenderOLSVHostConfig(site *store.Site) string {
 			"RewriteCond %{REQUEST_URI} !^/\\.well-known/acme-challenge/",
 			"RewriteRule ^(.*)$ https://%{HTTP_HOST}/$1 [R=301,L]",
 		)
+	}
+	for _, rd := range site.Redirects {
+		src, err1 := ValidateRedirectPath(rd.SourcePath)
+		dst, err2 := ValidateRedirectTarget(rd.TargetURL)
+		if err1 != nil || err2 != nil {
+			continue
+		}
+		code := 301
+		if rd.StatusCode == 302 {
+			code = 302
+		}
+		trimmed := strings.TrimPrefix(src, "/")
+		if rd.PreservePath {
+			trimmed = strings.TrimRight(trimmed, "/")
+			if trimmed == "" {
+				rules = append(rules, fmt.Sprintf("RewriteRule ^(.*)$ %s/$1 [R=%d,L]", strings.TrimRight(dst, "/"), code))
+			} else {
+				rules = append(rules, fmt.Sprintf("RewriteRule ^%s/?(.*)$ %s/$1 [R=%d,L]", trimmed, strings.TrimRight(dst, "/"), code))
+			}
+		} else {
+			rules = append(rules, fmt.Sprintf("RewriteRule ^%s$ %s [R=%d,L]", trimmed, dst, code))
+		}
 	}
 	if site.Preset == "wordpress" || site.Preset == "laravel" || site.Preset == "mvc" {
 		rules = append(rules,
@@ -376,6 +431,33 @@ rewrite  {
 		b.WriteString("END_rules\n")
 	}
 	b.WriteString("}\n")
+
+	for _, pd := range site.ProtectedDirs {
+		p, err := ValidateProtectedPath(pd.Path)
+		if err != nil || len(pd.Users) == 0 {
+			continue
+		}
+		htFile := HtpasswdFilePath(site.ID, pd.ID)
+		label := sanitizeRealmLabel(pd.Label)
+		realmName := "vp_" + pd.ID
+		b.WriteString(fmt.Sprintf(`
+realm %s {
+  note                    %s
+  userDB  {
+    location              %s
+  }
+}
+
+context %s {
+  location                %s%s
+  allowBrowse             1
+  realm                   %s
+  accessControl  {
+    allow                 *
+  }
+}
+`, realmName, label, htFile, p, docRoot, p, realmName))
+	}
 
 	if site.LSCacheEnabled || site.Preset == "wordpress" {
 		b.WriteString(`

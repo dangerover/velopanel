@@ -15,10 +15,11 @@ import {
   Play,
   Square,
   Sparkles,
+  ExternalLink,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
-import type { PostgresDBRecord, PostgresStatus, Site } from '../types'
+import type { PostgresDBRecord, PostgresStatus, Site, WebAppStatus } from '../types'
 
 interface Props {
   sites: Site[]
@@ -30,6 +31,7 @@ interface Props {
 export function PostgresView({ sites, fixedSiteId, isAdmin = true, notify }: Props) {
   const { tx } = useI18n()
   const [status, setStatus] = useState<PostgresStatus | null>(null)
+  const [adminer, setAdminer] = useState<WebAppStatus | null>(null)
   const [dbs, setDbs] = useState<PostgresDBRecord[]>([])
   const [busy, setBusy] = useState(false)
   const [showModal, setShowModal] = useState(false)
@@ -49,9 +51,14 @@ export function PostgresView({ sites, fixedSiteId, isAdmin = true, notify }: Pro
 
   const load = async () => {
     try {
-      const [stRes, dbRes] = await Promise.all([api.postgresStatus(), api.listPostgresDBs(fixedSiteId)])
+      const [stRes, dbRes, admRes] = await Promise.all([
+        api.postgresStatus(),
+        api.listPostgresDBs(fixedSiteId),
+        api.adminerStatus().catch(() => ({ adminer: null })),
+      ])
       setStatus(stRes.postgres)
       setDbs(dbRes.databases || [])
+      if (admRes.adminer) setAdminer(admRes.adminer)
     } catch (e: any) {
       notify(e.message, 'err')
     }
@@ -62,10 +69,26 @@ export function PostgresView({ sites, fixedSiteId, isAdmin = true, notify }: Pro
   }, [fixedSiteId])
 
   useEffect(() => {
-    if (!status?.install_running) return
+    if (!status?.install_running && !adminer?.install_running) return
     const id = setInterval(load, 2500)
     return () => clearInterval(id)
-  }, [status?.install_running])
+  }, [status?.install_running, adminer?.install_running])
+
+  const adminerBaseUrl =
+    typeof window !== 'undefined' ? `http://${window.location.hostname}:${adminer?.port || 8083}` : 'http://127.0.0.1:8083'
+
+  const installAdminer = async () => {
+    setBusy(true)
+    try {
+      const res = await api.installAdminer()
+      notify(res.message)
+      await load()
+    } catch (e: any) {
+      notify(e.message, 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   const genPass = () => {
     const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%'
@@ -235,6 +258,25 @@ export function PostgresView({ sites, fixedSiteId, isAdmin = true, notify }: Pro
                   )}
                 </>
               )}
+              {adminer?.installed ? (
+                <a
+                  href={`${adminerBaseUrl}/?pgsql=127.0.0.1`}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-xs font-semibold text-indigo-200"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" /> Adminer (:8083)
+                </a>
+              ) : isAdmin ? (
+                <button
+                  onClick={installAdminer}
+                  disabled={busy || adminer?.install_running}
+                  className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-500/15 hover:bg-indigo-500/25 border border-indigo-500/35 text-xs font-semibold text-indigo-200 disabled:opacity-50"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  {adminer?.install_running ? tx('Adminer Kuruluyor...', 'Installing Adminer...') : tx('Adminer Web Kur', 'Install Adminer Web')}
+                </button>
+              ) : null}
               <button
                 onClick={() => setShowModal(true)}
                 className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-cyan-500 hover:bg-cyan-400 text-slate-950 font-semibold text-xs sm:text-sm"
@@ -315,6 +357,16 @@ export function PostgresView({ sites, fixedSiteId, isAdmin = true, notify }: Pro
                     </div>
                   </div>
                   <div className="flex items-center gap-2 flex-wrap">
+                    {adminer?.installed && (
+                      <a
+                        href={`${adminerBaseUrl}/?pgsql=127.0.0.1&username=${encodeURIComponent(db.username)}&db=${encodeURIComponent(db.name)}`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-indigo-500/15 hover:bg-indigo-500/25 text-xs font-medium text-indigo-200 border border-indigo-500/30"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" /> Adminer
+                      </a>
+                    )}
                     <a
                       href={`/api/postgres/databases/${encodeURIComponent(db.id)}/export`}
                       className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-xs text-slate-200"

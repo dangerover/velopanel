@@ -1,5 +1,5 @@
 import type { MailTab } from './MailView'
-import React, { useEffect, useState } from 'react'
+import React, { Suspense, useEffect, useState } from 'react'
 import {
   Zap,
   Globe,
@@ -26,6 +26,7 @@ import {
   Cpu,
   Mail,
   ArrowLeft,
+  ArrowRightLeft,
   Users,
   LayoutGrid,
   Search,
@@ -45,6 +46,11 @@ import { BackupsView } from './BackupsView'
 import { NodeAppView } from './NodeAppView'
 import { MailView } from './MailView'
 import { PanelUsersView } from './PanelUsersView'
+import { SiteRedirectsPrivacyView } from './SiteRedirectsPrivacyView'
+
+const TerminalView = React.lazy(() =>
+  import('./TerminalView').then((m) => ({ default: m.TerminalView })),
+)
 
 interface Props {
   auth: AuthMe
@@ -87,6 +93,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
     requestAnimationFrame(() => document.getElementById(target)?.focus())
   }
   const [engine, setEngine] = useState<'mariadb' | 'postgresql'>('mariadb')
+  const [redirectsSubTab, setRedirectsSubTab] = useState<'redirects' | 'privacy'>('redirects')
   const [toolSearch, setToolSearch] = useState('')
 
   const defaultTab = 'tools'
@@ -157,7 +164,14 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
   const isAdminMode = Boolean(onReturnToAdmin || adminUrl || auth.role === 'admin')
   const hostingPort = auth.hosting_port || 2082
   const hostingTlsPort = auth.hosting_tls_port || 2083
-  const pmaUrl = typeof window !== 'undefined' ? `http://${window.location.hostname}:8081` : 'http://127.0.0.1:8081'
+  const hostName = typeof window !== 'undefined' ? window.location.hostname : '127.0.0.1'
+  const pmaUrl = `http://${hostName}:8081`
+  const webmailUrl = `http://${hostName}:8082`
+  const adminerUrl = `http://${hostName}:8083/?pgsql=127.0.0.1`
+  const canRedirects = Boolean(isAdminMode || perms.php || perms.vhost)
+  const canPrivacy = Boolean(isAdminMode || perms.files || perms.vhost)
+  const canRedirectsPrivacy = canRedirects || canPrivacy
+  const canTerminal = Boolean(isAdminMode || (site?.isolated && perms.files))
 
   if (!site) {
     return (
@@ -172,6 +186,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
     ...(perms.php ? [{ id: 'overview', label: tx('Genel & PHP', 'Overview & PHP'), icon: Code2 }] : []),
     ...(allowNode ? [{ id: 'nodejs', label: 'Node.js App', icon: Cpu }] : []),
     ...(perms.ssl ? [{ id: 'ssl', label: 'SSL / HTTPS', icon: ShieldCheck }] : []),
+    ...(canRedirectsPrivacy ? [{ id: 'redirects', label: tx('Yönlendirme & Koruma', 'Redirects & Privacy'), icon: ArrowRightLeft }] : []),
     ...(perms.dns ? [{ id: 'dns', label: tx('DNS Kayıtları', 'DNS Records'), icon: Globe2 }] : []),
     ...(allowMail ? [{ id: 'mail', label: tx('E-posta Hesapları', 'Email Accounts'), icon: Mail }] : []),
     ...(perms.backups ? [{ id: 'backups', label: tx('Yedeklemeler', 'Backups'), icon: Archive }] : []),
@@ -179,7 +194,8 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
     ...(perms.databases ? [{ id: 'databases', label: tx('Veritabanları', 'Databases'), icon: Database }] : []),
     ...(perms.ftp ? [{ id: 'ftp', label: tx('FTP Hesapları', 'FTP Accounts'), icon: HardDriveUpload }] : []),
     ...(perms.crons ? [{ id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), icon: Clock }] : []),
-    ...(perms.logs ? [{ id: 'logs', label: tx('Loglar', 'Logs'), icon: Terminal }] : []),
+    ...(canTerminal ? [{ id: 'terminal', label: tx('Web Terminali', 'Web Terminal'), icon: Terminal }] : []),
+    ...(perms.logs ? [{ id: 'logs', label: tx('Loglar', 'Logs'), icon: FileCode2 }] : []),
     ...(perms.vhost ? [{ id: 'vhost', label: 'VHost Config', icon: FileCode2 }] : []),
     ...(isAdminMode ? [{ id: 'users', label: tx('Hosting Hesapları', 'Hosting Accounts'), icon: Users }] : []),
     ...(!isAdminMode ? [{ id: 'password', label: tx('Şifre ve Güvenlik', 'Password & Security'), icon: KeyRound }] : []),
@@ -216,7 +232,8 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
           ? [
               { id: 'mysql', label: tx('MySQL / MariaDB', 'MySQL / MariaDB'), desc: tx('Veritabanı, kullanıcı, SQL dışa aktarma', 'Databases, users, SQL export'), icon: Database, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => { setEngine('mariadb'); setTab('databases') } },
               { id: 'postgres', label: 'PostgreSQL', desc: tx('PostgreSQL DB & rol yönetimi', 'PostgreSQL DB & role management'), icon: Database, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => { setEngine('postgresql'); setTab('databases') } },
-              { id: 'pma', label: 'phpMyAdmin', desc: tx('Web tabanlı SQL arayüzü (:8081)', 'Web SQL administration (:8081)'), icon: ExternalLink, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => window.open(pmaUrl, '_blank', 'noreferrer') },
+              { id: 'pma', label: 'phpMyAdmin', desc: tx('Web tabanlı MySQL arayüzü (:8081)', 'Web MySQL administration (:8081)'), icon: ExternalLink, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => window.open(pmaUrl, '_blank', 'noreferrer') },
+              { id: 'adminer', label: 'Adminer (PostgreSQL)', desc: tx('PostgreSQL & MySQL web istemcisi (:8083)', 'PostgreSQL & MySQL web client (:8083)'), icon: ExternalLink, color: 'text-sky-400 bg-sky-500/15 border-sky-500/25', action: () => window.open(adminerUrl, '_blank', 'noreferrer') },
             ]
           : []),
       ],
@@ -233,6 +250,12 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
         ...(perms.php
           ? [{ id: 'aliases', label: tx('Alias & Document Root', 'Aliases & Document Root'), desc: tx('Ek domainler ve kök dizin ayarları', 'Addon aliases & public directory'), icon: Globe, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => openGeneral('site-aliases') }]
           : []),
+        ...(canRedirects
+          ? [{ id: 'redirects_tool', label: tx('Yönlendirmeler (301/302)', 'Redirects (301/302)'), desc: tx('URL & dizin yönlendirme kuralları', 'URL & path redirect rules'), icon: ArrowRightLeft, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => { setRedirectsSubTab('redirects'); setTab('redirects') } }]
+          : []),
+        ...(canPrivacy
+          ? [{ id: 'privacy_tool', label: tx('Dizin Koruma (.htpasswd)', 'Directory Privacy (.htpasswd)'), desc: tx('Klasörleri HTTP şifresiyle kilitle', 'Password-protect directories via HTTP Basic Auth'), icon: Lock, color: 'text-amber-400 bg-amber-500/15 border-amber-500/25', action: () => { setRedirectsSubTab('privacy'); setTab('redirects') } }]
+          : []),
         ...(perms.vhost
           ? [{ id: 'vhost', label: 'VHost Config', desc: tx('LiteSpeed / OpenLiteSpeed / Nginx config', 'LiteSpeed / OpenLiteSpeed / Nginx config'), icon: FileCode2, color: 'text-amber-400 bg-amber-500/15 border-amber-500/25', action: () => setTab('vhost') }]
           : []),
@@ -242,6 +265,7 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
       title: tx('E-posta', 'Email'),
       items: !allowMail ? [] : [
         { id: 'mail', label: tx('E-posta Hesapları', 'Email Accounts'), desc: tx(`@${site.domain} posta kutuları, IMAP/SMTP`, `@${site.domain} mailboxes, IMAP/SMTP`), icon: Mail, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => openMail('accounts') },
+        { id: 'webmail', label: tx('Webmail (SnappyMail)', 'Webmail (SnappyMail)'), desc: tx('Tarayıcıdan e-posta oku ve gönder (:8082)', 'Browser webmail client (:8082)'), icon: ExternalLink, color: 'text-sky-400 bg-sky-500/15 border-sky-500/25', action: () => window.open(webmailUrl, '_blank', 'noreferrer') },
         { id: 'mail_alias', label: tx('Yönlendirmeler', 'Forwarders'), desc: tx('E-posta adreslerini yönlendir', 'Forward incoming mail'), icon: Mail, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => openMail('aliases') },
         { id: 'mail_dns', label: tx('E-posta DNS Kayıtları', 'Email DNS Records'), desc: 'MX, SPF, DKIM, DMARC', icon: ShieldCheck, color: 'text-indigo-400 bg-indigo-500/15 border-indigo-500/25', action: () => openMail('dns') },
       ],
@@ -267,8 +291,11 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
         ...(perms.crons
           ? [{ id: 'crons', label: tx('Cron İşleri', 'Cron Jobs'), desc: tx('Zamanlanmış PHP, Laravel, WP-Cron görevleri', 'Scheduled PHP, Laravel, WP-Cron tasks'), icon: Clock, color: 'text-amber-400 bg-amber-500/15 border-amber-500/25', action: () => setTab('crons') }]
           : []),
+        ...(canTerminal
+          ? [{ id: 'terminal', label: tx('Web Terminali (SSH)', 'Web Terminal (Shell)'), desc: tx('Tarayıcı içinde canlı interaktif bash konsolu', 'Interactive live bash shell in browser'), icon: Terminal, color: 'text-emerald-400 bg-emerald-500/15 border-emerald-500/25', action: () => setTab('terminal') }]
+          : []),
         ...(perms.logs
-          ? [{ id: 'logs', label: tx('Hata & Erişim Logları', 'Error & Access Logs'), desc: tx('Canlı web sunucusu log inceleme', 'Live web server log viewer'), icon: Terminal, color: 'text-rose-400 bg-rose-500/15 border-rose-500/25', action: () => setTab('logs') }]
+          ? [{ id: 'logs', label: tx('Hata & Erişim Logları', 'Error & Access Logs'), desc: tx('Canlı web sunucusu log inceleme', 'Live web server log viewer'), icon: FileCode2, color: 'text-rose-400 bg-rose-500/15 border-rose-500/25', action: () => setTab('logs') }]
           : []),
         ...(isAdminMode
           ? [{ id: 'users', label: tx('Hosting Hesapları', 'Hosting Accounts'), desc: tx('Bu siteye erişen panel kullanıcıları', 'Panel accounts assigned to this site'), icon: Users, color: 'text-cyan-400 bg-cyan-500/15 border-cyan-500/25', action: () => setTab('users') }]
@@ -886,6 +913,30 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
                 </div>
               )}
             </div>
+          )}
+
+          {tab === 'redirects' && canRedirectsPrivacy && (
+            <SiteRedirectsPrivacyView
+              key={`${site.id}-${redirectsSubTab}`}
+              site={site}
+              initialSubTab={redirectsSubTab}
+              canRedirects={canRedirects}
+              canPrivacy={canPrivacy}
+              onSiteUpdated={(updated) => setSite(updated)}
+              notify={notify}
+            />
+          )}
+
+          {tab === 'terminal' && canTerminal && (
+            <Suspense
+              fallback={
+                <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 text-sm text-slate-400">
+                  {tx('Web Terminali yükleniyor...', 'Loading Web Terminal...')}
+                </div>
+              }
+            >
+              <TerminalView siteId={site.id} siteDomain={site.domain} />
+            </Suspense>
           )}
 
           {tab === 'files' && perms.files && (
