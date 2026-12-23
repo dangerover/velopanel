@@ -2,18 +2,18 @@
 
 **A self-hosted Linux hosting control panel for PHP, WordPress, Laravel and Node.js.** VeloPanel gives administrators one place to manage servers, hosting plans and customer access. Customers use **VeloHost** to manage their own sites. Both interfaces run from a single Go binary with an embedded React and TypeScript frontend, available in English and Turkish.
 
-**1.1.0-beta.1**  ·  [What's new](#whats-new-in-110-beta1)  ·  [Screenshots](#screenshots)  ·  [Run a demo](#run-a-local-demo)  ·  [Install](#install-on-ubuntu)  ·  [Full setup guide](docs/hosting-suite.tr.md)
+**1.1.0-beta.1**  ·  [What's new](#whats-new-in-110-beta1)  ·  [Screenshots](#screenshots)  ·  [Run a demo](#run-a-local-demo)  ·  [Install](#install-on-ubuntu)  ·  [Full setup guide](docs/hosting-suite.md)
 
 [![VeloPanel Sites and Domains showing six demo sites, their PHP versions, HTTPS status and links to VeloHost](docs/screenshots/sites.jpg)](docs/screenshots/sites.jpg)
 
 ## What's new in 1.1.0-beta.1
 
-- **Hosting plans and resellers.** Set allowances for each site, assign additional owners and let resellers manage customer accounts on the sites you assign to them. [Set up a plan](docs/hosting-suite.tr.md#customers-and-resellers)
-- **Dedicated Nginx sites.** Give a new site its own Linux user and PHP-FPM pool or Node.js service. Apply CPU and memory limits with systemd. Disk and inode enforcement requires filesystem quotas. [Configure resource limits](docs/hosting-suite.tr.md#nginx-and-linux-resource-limits)
+- **Hosting plans and resellers.** Set allowances for each site, assign additional owners and let resellers manage customer accounts on the sites you assign to them. [Set up a plan](docs/hosting-suite.md#customers-and-resellers)
+- **Dedicated Nginx sites.** Give a new site its own Linux user and PHP-FPM pool or Node.js service. Apply CPU and memory limits with systemd. Disk and inode enforcement requires filesystem quotas. [Configure resource limits](docs/hosting-suite.md#nginx-and-linux-resource-limits)
 - **Service controls.** Select the gear next to a service to open its settings. A PHP-FPM row opens that PHP version, and PostgreSQL opens its own database tab. The web server page shows which engine is selected and whether it is running.
-- **Account security.** Set up two-factor authentication, save recovery codes and revoke individual sessions in **Settings → Password & Security**. Review administrative changes in **Security Center**. [Manage sign-in and sessions](docs/hosting-suite.tr.md#sign-in-and-sessions)
-- **Application tools.** Manage WordPress plugins, run Laravel queue workers, deploy a public Git repository or copy a site to staging. The cPanel importer handles web files and MariaDB data. Email and DNS require separate migration. [Explore application tools](docs/hosting-suite.tr.md#application-tools)
-- **Monitoring and billing.** Monitor multiple servers, receive alerts by email, Telegram or webhook, and connect the [WHMCS module](integrations/whmcs/velopanel). [Configure integrations](docs/hosting-suite.tr.md#notifications-and-integrations)
+- **Account security.** Set up two-factor authentication, save recovery codes and revoke individual sessions in **Settings → Password & Security**. Review administrative changes in **Security Center**. [Manage sign-in and sessions](docs/hosting-suite.md#sign-in-and-sessions)
+- **Application tools.** Manage WordPress plugins, run Laravel queue workers, deploy a public Git repository or copy a site to staging. The cPanel importer handles web files and MariaDB data. Email and DNS require separate migration. [Explore application tools](docs/hosting-suite.md#application-tools)
+- **Monitoring and billing.** Monitor multiple servers, receive alerts by email, Telegram or webhook, and connect the [WHMCS module](integrations/whmcs/velopanel). [Configure integrations](docs/hosting-suite.md#notifications-and-integrations)
 
 > [!IMPORTANT]
 > This is a beta. Test upgrades on a separate Linux host first. Existing sites keep their runtime users. Dedicated site accounts require Nginx and prevent switching to LiteSpeed while those accounts are assigned to sites.
@@ -57,7 +57,7 @@ Choose a site and open the tool you need. For WordPress, you can verify core fil
 | Files and tasks | Browser file manager, Pure-FTPd accounts, cron jobs, backup schedules and remote SSH storage |
 | Server operations | UFW rules, Fail2ban, software updates, resource graphs, service actions and audit logs |
 
-Some tools require additional packages or credentials. See the [setup guide](docs/hosting-suite.tr.md) for prerequisites.
+Some tools require additional packages or credentials. See the [setup guide](docs/hosting-suite.md) for prerequisites.
 
 ## Run a local demo
 
@@ -102,7 +102,7 @@ sudo bash scripts/install-ubuntu.sh
 ### First sign-in
 
 1. Connect over a trusted HTTPS connection or an SSH tunnel. For example, run `ssh -N -L 18080:127.0.0.1:8080 user@server` on your computer and open `http://127.0.0.1:18080`.
-2. Linux mode uses the system `root` account by default. To use a separate panel administrator, read the [sign-in guide](docs/hosting-suite.tr.md#sign-in-and-sessions) before enabling `VP_PANEL_ADMIN_ONLY=1`. The stored panel account has its own credentials in `/var/lib/velopanel/initial-credentials.txt` on first installation.
+2. Linux mode uses the system `root` account by default. To use a separate panel administrator, read the [sign-in guide](docs/hosting-suite.md#sign-in-and-sessions) before enabling `VP_PANEL_ADMIN_ONLY=1`. The stored panel account has its own credentials in `/var/lib/velopanel/initial-credentials.txt` on first installation.
 3. Open **Settings → Hostname & Panel SSL** to configure the panel certificate. Use **AutoSSL** for hosted sites. Set up two-factor authentication under **Settings → Password & Security**.
 4. Create a site in **Sites & Domains** and grant access under **Panel Users**. Create FTP credentials separately under **FTP Accounts**.
 
@@ -154,7 +154,7 @@ sudo systemctl status velopanel --no-pager
 curl -fsS http://127.0.0.1:8080/api/health
 ```
 
-Adjust the health check if you changed the administrator port. Inspect startup logs with `sudo journalctl -u velopanel -n 50 --no-pager`. The [setup guide](docs/hosting-suite.tr.md) covers optional dependencies, migration steps and pre-release checks.
+Adjust the health check if you changed the administrator port. Inspect startup logs with `sudo journalctl -u velopanel -n 50 --no-pager`. The [setup guide](docs/hosting-suite.md) covers optional dependencies, migration steps and pre-release checks.
 
 ## License
 

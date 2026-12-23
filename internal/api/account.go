@@ -28,8 +28,39 @@ type enrollment struct {
 }
 type Access struct {
 	mu      sync.Mutex
+	loaded  bool
 	devices map[string]Device
 	pending map[string]enrollment
+}
+
+func (s *Server) ensureDevicesLocked() {
+	if s.access.loaded {
+		return
+	}
+	s.access.loaded = true
+	if s.access.devices == nil {
+		s.access.devices = map[string]Device{}
+	}
+	var saved map[string]Device
+	if s.readPrivate("sessions", &saved) == nil && saved != nil {
+		for k, d := range saved {
+			if time.Since(d.Since) < 24*time.Hour {
+				s.access.devices[k] = d
+			}
+		}
+	}
+}
+
+func (s *Server) saveDevicesLocked() {
+	if s.access.devices == nil {
+		s.access.devices = map[string]Device{}
+	}
+	for k, d := range s.access.devices {
+		if time.Since(d.Since) >= 24*time.Hour {
+			delete(s.access.devices, k)
+		}
+	}
+	_ = s.savePrivate("sessions", s.access.devices)
 }
 
 func digest(v string) string { d := sha256.Sum256([]byte(v)); return hex.EncodeToString(d[:]) }
@@ -49,13 +80,16 @@ func (su *SessionUser) account() string {
 func (s *Server) validDevice(r *http.Request, account string) bool {
 	s.access.mu.Lock()
 	defer s.access.mu.Unlock()
+	s.ensureDevicesLocked()
 	d, ok := s.access.devices[deviceID(r)]
 	return ok && d.Account == account && time.Since(d.Since) < 24*time.Hour
 }
 func (s *Server) revoke(r *http.Request) {
 	s.access.mu.Lock()
 	defer s.access.mu.Unlock()
+	s.ensureDevicesLocked()
 	delete(s.access.devices, deviceID(r))
+	s.saveDevicesLocked()
 }
 func (s *Server) issue(w http.ResponseWriter, r *http.Request, username, role, siteID string) {
 	s.access.mu.Lock()
@@ -63,6 +97,7 @@ func (s *Server) issue(w http.ResponseWriter, r *http.Request, username, role, s
 	s.issueLocked(w, r, username, role, siteID, true)
 }
 func (s *Server) issueLocked(w http.ResponseWriter, r *http.Request, username, role, siteID string, renew bool) {
+	s.ensureDevicesLocked()
 	account := "admin"
 	if role == "site" {
 		u, ok := s.store.GetPanelUserByUsername(username)
@@ -70,9 +105,6 @@ func (s *Server) issueLocked(w http.ResponseWriter, r *http.Request, username, r
 			return
 		}
 		account = u.ID
-	}
-	if s.access.devices == nil {
-		s.access.devices = map[string]Device{}
 	}
 	for k, d := range s.access.devices {
 		if time.Since(d.Since) >= 24*time.Hour || renew && d.Account == account || k == deviceID(r) {
@@ -86,6 +118,7 @@ func (s *Server) issueLocked(w http.ResponseWriter, r *http.Request, username, r
 		agent = agent[:190]
 	}
 	s.access.devices[id] = Device{id, agent, clientIP(r), account, time.Now()}
+	s.saveDevicesLocked()
 }
 func checkOTP(f *Factor, code string) bool {
 	now := time.Now().Unix() / 30
@@ -151,6 +184,7 @@ func (s *Server) accountView(w http.ResponseWriter, r *http.Request) {
 	account := su.account()
 	s.access.mu.Lock()
 	defer s.access.mu.Unlock()
+	s.ensureDevicesLocked()
 	var f Factor
 	name := "mfa-" + digest(account)
 	if s.readPrivate(name, &f) != nil {
@@ -168,6 +202,7 @@ func (s *Server) accountView(w http.ResponseWriter, r *http.Request) {
 		case "revoke":
 			if d, ok := s.access.devices[in.ID]; ok && d.Account == account && in.ID != id {
 				delete(s.access.devices, in.ID)
+				s.saveDevicesLocked()
 			} else {
 				writeError(w, 404, "Unknown device")
 				return
@@ -247,6 +282,7 @@ func (s *Server) accountView(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				delete(s.access.pending, id)
+				s.saveDevicesLocked()
 			}
 		default:
 			writeError(w, 400, "Invalid action")
@@ -275,10 +311,12 @@ func panelAdminOnly() bool { return os.Getenv("VP_PANEL_ADMIN_ONLY") == "1" }
 func (s *Server) dropDevices(account string) {
 	s.access.mu.Lock()
 	defer s.access.mu.Unlock()
+	s.ensureDevicesLocked()
 	for id, d := range s.access.devices {
 		if d.Account == account {
 			delete(s.access.devices, id)
 			delete(s.access.pending, id)
 		}
 	}
+	s.saveDevicesLocked()
 }

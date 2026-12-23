@@ -200,7 +200,24 @@ func measure(ctx context.Context, st store.Site, u *Resources, logs bool) {
 	if !logs {
 		return
 	}
-	paths, _ := filepath.Glob("/var/log/nginx/" + st.Domain + ".access.log*")
+	patterns := []string{
+		"/var/log/nginx/" + st.Domain + ".access.log*",
+		"/usr/local/lsws/logs/" + st.Domain + ".access.log*",
+		"/usr/local/ols/logs/" + st.Domain + ".access.log*",
+		filepath.Join(st.RootDir, "logs", "access.log*"),
+	}
+	seen := map[string]bool{}
+	var paths []string
+	for _, pat := range patterns {
+		if matched, err := filepath.Glob(pat); err == nil {
+			for _, p := range matched {
+				if !seen[p] {
+					seen[p] = true
+					paths = append(paths, p)
+				}
+			}
+		}
+	}
 	if len(paths) == 0 {
 		u.Partial = true
 	}
@@ -237,7 +254,7 @@ func (s *Server) collect(ctx context.Context) {
 			return
 		}
 		u := s.resourceCounts(st)
-		measure(ctx, st, &u, s.driver.Mode() == "linux" && s.store.GetWebEngine() == "nginx")
+		measure(ctx, st, &u, s.driver.Mode() == "linux")
 		rows[st.ID] = u
 	}
 	s.hosting.usageMu.Lock()

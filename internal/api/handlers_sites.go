@@ -120,7 +120,7 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 	}
 	phpVer := strings.TrimSpace(req.PHPVersion)
 	if phpVer == "" {
-		phpVer = "8.5"
+		phpVer = "8.3"
 	}
 	if preset == "static" || preset == "nodejs" {
 		phpVer = "none"
@@ -299,6 +299,19 @@ func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {
 					UpdatedAt:    time.Now(),
 				}
 				if err := s.store.UpsertPanelUser(pu); err == nil {
+					// Sync Pure-FTPd account so site users can sign in to FTP with their panel password
+					if pu.Permissions.FTP {
+						if err := s.driver.CreateFTPAccount(puName, puPass, site.RootDir, driver.RuntimeUser(&site)); err == nil {
+							_ = s.store.AddFTPAccount(store.FTPAccount{
+								ID:         fmt.Sprintf("ftp_%d", time.Now().UnixNano()),
+								Username:   puName,
+								SiteID:     site.ID,
+								SiteDomain: site.Domain,
+								Directory:  site.RootDir,
+								CreatedAt:  time.Now(),
+							})
+						}
+					}
 					resp["panel_user"] = map[string]string{
 						"username": puName,
 						"password": puPass,

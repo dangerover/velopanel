@@ -81,8 +81,8 @@ func (f *fixture) call(status int, path, body string) string {
 func TestPlanEnforcement(t *testing.T) {
 	f := setup(t)
 	f.call(201, "/api/sites", `{"domain":"one.example","create_panel_user":true,"panel_username":"sample","panel_password":"sample-pass-01"}`)
-	if len(f.store.ListFTPAccounts("")) != 0 {
-		t.Fatal("unexpected FTP credential")
+	if len(f.store.ListFTPAccounts("")) != 1 {
+		t.Fatal("expected synced FTP account for panel user with FTP permission")
 	}
 	f.call(400, "/api/hosting", `{"Action":"save","Plan":{"Name":"Invalid","RAM":-3}}`)
 	f.call(200, "/api/hosting", `{"Action":"save","Plan":{"Name":"Basic","Databases":1}}`)
@@ -287,4 +287,25 @@ func TestAccountArchive(t *testing.T) {
 	if _, e = os.Stat(filepath.Join(base, "demo", "homedir", "public_html", "index.php")); e != nil {
 		t.Fatal(e)
 	}
+}
+
+func TestSessionPersistenceAcrossRestart(t *testing.T) {
+	f := setup(t)
+	savedCookie := f.cookie
+	if savedCookie == nil {
+		t.Fatal("expected session cookie after login")
+	}
+	// Simulate a full server restart with the same DataDir and SessionSecret
+	restartedStore, err := store.Open(f.cfg.DataDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	restartedSrv := NewServer(f.cfg, restartedStore, auth.NewManager(strings.Repeat("a", 32)), driver.NewMockDriver(f.cfg.WWWRoot), nil, nil, fstest.MapFS{})
+	f2 := &fixture{T: t, Server: restartedSrv, routes: restartedSrv.Routes(), cookie: savedCookie}
+	f2.call(200, "/api/hosting", "")
+	// Logout on restarted server must persist revocation across another restart
+	f2.call(200, "/api/auth/logout", "{}")
+	restartedSrv2 := NewServer(f.cfg, restartedStore, auth.NewManager(strings.Repeat("a", 32)), driver.NewMockDriver(f.cfg.WWWRoot), nil, nil, fstest.MapFS{})
+	f3 := &fixture{T: t, Server: restartedSrv2, routes: restartedSrv2.Routes(), cookie: savedCookie}
+	f3.call(401, "/api/hosting", "")
 }

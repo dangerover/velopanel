@@ -64,7 +64,7 @@ func (s *Server) provision(w http.ResponseWriter, r *http.Request) {
 			writeError(w, 409, "Existing site or invalid credentials")
 			return
 		}
-		b, _ := json.Marshal(map[string]any{"domain": in.Domain, "isolated": true, "include_www": true, "preset": "php", "php_version": "8.5", "create_panel_user": true, "panel_username": in.Username, "panel_password": in.Password})
+		b, _ := json.Marshal(map[string]any{"domain": in.Domain, "isolated": true, "include_www": true, "preset": "php", "php_version": "8.3", "create_panel_user": true, "panel_username": in.Username, "panel_password": in.Password})
 		r = r.WithContext(context.WithValue(r.Context(), provisionKey{}, true))
 		r.Body = io.NopCloser(bytes.NewReader(b))
 		result := &provisionResult{}

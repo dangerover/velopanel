@@ -1,6 +1,25 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { serviceState, serviceTarget } from './src/navigation.ts'
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import path from 'node:path'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+const navSrcPath = path.join(__dirname, 'src', 'navigation.ts')
+
+async function loadNavigation() {
+  try {
+    return await import('./src/navigation.ts')
+  } catch {
+    const esbuild = await import('esbuild')
+    const raw = readFileSync(navSrcPath, 'utf8')
+    const { code } = await esbuild.transform(raw, { loader: 'ts', format: 'esm' })
+    const dataUrl = `data:text/javascript;base64,${Buffer.from(code).toString('base64')}`
+    return await import(dataUrl)
+  }
+}
+
+const { serviceState, serviceTarget } = await loadNavigation()
 
 test('service links resolve to the relevant view and selection', () => {
   for (const [tab, units] of Object.entries({

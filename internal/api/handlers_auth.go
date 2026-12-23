@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"velopanel/internal/auth"
+	"velopanel/internal/driver"
 	"velopanel/internal/store"
 )
 
@@ -276,6 +277,14 @@ func (s *Server) handleChangePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.issue(w, r, pu.Username, "site", su.SiteID)
-	s.store.LogActivity("password_change", pu.Username, "ok", "Site kullanicisi panel sifresini guncelledi")
+	// Keep Pure-FTPd password synchronized when the site user has FTP access
+	if pu.Permissions.FTP {
+		if st, ok := s.store.GetSite(pu.SiteID); ok {
+			if err := s.driver.ChangeFTPPassword(pu.Username, req.NewPassword); err != nil {
+				_ = s.driver.CreateFTPAccount(pu.Username, req.NewPassword, st.RootDir, driver.RuntimeUser(&st))
+			}
+		}
+	}
+	s.store.LogActivity("password_change", pu.Username, "ok", "Site kullanicisi panel & FTP sifresini guncelledi")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

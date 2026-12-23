@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"velopanel/internal/auth"
+	"velopanel/internal/driver"
 	"velopanel/internal/store"
 )
 
@@ -283,10 +284,25 @@ func (s *Server) handleCreatePanelUser(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	s.store.LogActivity("panel_user_create", username, "ok", "Site panel kullanicisi olusturuldu ("+site.Domain+")")
+	// Sync Pure-FTPd account when the user has FTP permission
+	if u.Permissions.FTP {
+		if err := s.driver.CreateFTPAccount(username, pass, site.RootDir, driver.RuntimeUser(&site)); err == nil {
+			_ = s.store.AddFTPAccount(store.FTPAccount{
+				ID:         fmt.Sprintf("ftp_%d", time.Now().UnixNano()),
+				Username:   username,
+				SiteID:     site.ID,
+				SiteDomain: site.Domain,
+				Directory:  site.RootDir,
+				CreatedAt:  time.Now(),
+			})
+		}
+	}
+	s.store.LogActivity("panel_user_create", username, "ok", "Site panel & FTP kullanicisi olusturuldu ("+site.Domain+")")
 	writeJSON(w, http.StatusCreated, map[string]any{
 		"user":     toPublicPanelUser(u),
 		"password": pass,
+		"ftp_host": s.driver.GetServerPublicIP(),
+		"ftp_port": 21,
 	})
 }
 
@@ -333,6 +349,26 @@ func (s *Server) handleUpdatePanelUser(w http.ResponseWriter, r *http.Request) {
 	if !u.Active || newPassPlain != "" {
 		s.dropDevices(u.ID)
 	}
+	// Sync Pure-FTPd on password update or suspension
+	if !u.Active || !u.Permissions.FTP {
+		_ = s.driver.DeleteFTPAccount(u.Username)
+	} else if newPassPlain != "" {
+		if st, ok := s.store.GetSite(u.SiteID); ok {
+			if err := s.driver.ChangeFTPPassword(u.Username, newPassPlain); err != nil {
+				_ = s.driver.CreateFTPAccount(u.Username, newPassPlain, st.RootDir, driver.RuntimeUser(&st))
+			}
+			if _, exists := s.store.GetFTPAccount(u.Username); !exists {
+				_ = s.store.AddFTPAccount(store.FTPAccount{
+					ID:         fmt.Sprintf("ftp_%d", time.Now().UnixNano()),
+					Username:   u.Username,
+					SiteID:     st.ID,
+					SiteDomain: st.Domain,
+					Directory:  st.RootDir,
+					CreatedAt:  time.Now(),
+				})
+			}
+		}
+	}
 	s.store.LogActivity("panel_user_update", u.Username, "ok", "Site kullanici yetkileri/sifresi guncellendi")
 	resp := map[string]any{"user": toPublicPanelUser(u)}
 	if newPassPlain != "" {
@@ -352,6 +388,10 @@ func (s *Server) handleDeletePanelUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.dropDevices(u.ID)
-	s.store.LogActivity("panel_user_delete", u.Username, "ok", "Site panel kullanicisi silindi")
+	_ = s.driver.DeleteFTPAccount(u.Username)
+	if fa, ok := s.store.GetFTPAccount(u.Username); ok {
+		_ = s.store.DeleteFTPAccount(fa.ID)
+	}
+	s.store.LogActivity("panel_user_delete", u.Username, "ok", "Site panel & FTP kullanicisi silindi")
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
