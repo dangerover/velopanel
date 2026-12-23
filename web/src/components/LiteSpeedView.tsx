@@ -1,3 +1,4 @@
+import { serviceState } from '../navigation'
 import React, { useEffect, useState } from 'react'
 import {
   Flame,
@@ -186,23 +187,39 @@ export function LiteSpeedView({ notify }: Props) {
     }
   }
 
+  const renderState = (state: string | null) => state && (
+    <span className={`text-xs ${state === 'active' ? 'text-emerald-300' : 'text-slate-400'}`}>
+      {serviceState(state, tx)}
+    </span>
+  )
+  const [controlling, setControlling] = useState(false)
   const controlLS = async (action: 'start' | 'stop' | 'restart' | 'reload') => {
+    if (controlling || switching) return
+    if ((action === 'stop' || action === 'restart') && !confirm(tx('Web servisi kısa süreliğine kesilebilir. Devam edilsin mi?', 'This may interrupt web traffic. Continue?'))) return
+    setControlling(true)
     try {
       await api.controlLiteSpeed(action)
       notify(tx(`LiteSpeed Enterprise ${action} uygulandı`, `LiteSpeed Enterprise ${action} applied`))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
+    } finally {
+      setControlling(false)
     }
   }
 
   const controlOLS = async (action: 'start' | 'stop' | 'restart' | 'reload') => {
+    if (controlling || switching) return
+    if ((action === 'stop' || action === 'restart') && !confirm(tx('Web servisi kısa süreliğine kesilebilir. Devam edilsin mi?', 'This may interrupt web traffic. Continue?'))) return
+    setControlling(true)
     try {
       await api.controlOpenLiteSpeed(action)
       notify(tx(`OpenLiteSpeed ${action} uygulandı`, `OpenLiteSpeed ${action} applied`))
       await load()
     } catch (err: any) {
       notify(err.message, 'err')
+    } finally {
+      setControlling(false)
     }
   }
 
@@ -250,12 +267,13 @@ export function LiteSpeedView({ notify }: Props) {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-white">Nginx + PHP-FPM</h3>
+                  {renderState(status.nginx_status)}
                   <div className="text-[11px] text-slate-400">{tx('Açık Kaynak • Ultra Hafif', 'Open Source • Ultra Lightweight')}</div>
                 </div>
               </div>
               {status.web_engine === 'nginx' && (
                 <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[11px] font-semibold">
-                  {tx('Aktif', 'Active')}
+                  {tx('Seçili', 'Selected')}
                 </span>
               )}
             </div>
@@ -273,12 +291,12 @@ export function LiteSpeedView({ notify }: Props) {
           </div>
 
           <button
-            disabled={status.web_engine === 'nginx' || switching}
+            disabled={status.web_engine === 'nginx' || switching || controlling}
             onClick={() => switchEngine('nginx')}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold transition disabled:opacity-50 bg-[#161f30] hover:bg-emerald-500 hover:text-slate-950 text-slate-200 border border-[#24334d]"
           >
             <ArrowRightLeft className="w-3.5 h-3.5" />
-            {status.web_engine === 'nginx' ? tx('Şu An Aktif', 'Currently Active') : switching ? tx('Geçiliyor...', 'Switching...') : tx("Nginx'e Geç", 'Switch to Nginx')}
+            {status.web_engine === 'nginx' ? tx('Seçili web sunucusu', 'Selected web server') : switching ? tx('Geçiliyor...', 'Switching...') : tx("Nginx'e Geç", 'Switch to Nginx')}
           </button>
         </div>
 
@@ -298,12 +316,13 @@ export function LiteSpeedView({ notify }: Props) {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-white">OpenLiteSpeed</h3>
+                  {renderState(ols?.installed ? (ols.active ? 'active' : 'inactive') : null)}
                   <div className="text-[11px] text-cyan-300/90">{tx('Ücretsiz • Açık Kaynak • Lisanssız', 'Free • Open Source • No License')}</div>
                 </div>
               </div>
               {status.web_engine === 'openlitespeed' ? (
                 <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300 text-[11px] font-semibold">
-                  {tx('Aktif', 'Active')}
+                  {tx('Seçili', 'Selected')}
                 </span>
               ) : (
                 <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[11px]">
@@ -325,13 +344,13 @@ export function LiteSpeedView({ notify }: Props) {
           </div>
 
           <button
-            disabled={!ols?.installed || status.web_engine === 'openlitespeed' || switching}
+            disabled={!ols?.installed || status.web_engine === 'openlitespeed' || switching || controlling}
             onClick={() => switchEngine('openlitespeed')}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold transition disabled:opacity-45 bg-cyan-500 hover:bg-cyan-400 text-slate-950"
           >
             <ArrowRightLeft className="w-3.5 h-3.5" />
             {status.web_engine === 'openlitespeed'
-              ? tx('Şu An Aktif', 'Currently Active')
+              ? tx('Seçili web sunucusu', 'Selected web server')
               : !ols?.installed
                 ? tx('Önce Aşağıdan Kurun', 'Install Below First')
                 : switching
@@ -356,12 +375,13 @@ export function LiteSpeedView({ notify }: Props) {
                 </div>
                 <div>
                   <h3 className="text-sm font-bold text-white">LiteSpeed Enterprise</h3>
+                  {renderState(status.installed ? (status.active ? 'active' : 'inactive') : null)}
                   <div className="text-[11px] text-amber-300/90">{tx('Ücretli Lisans / 15 Gün Trial', 'Paid License / 15-Day Trial')}</div>
                 </div>
               </div>
               {status.web_engine === 'litespeed' ? (
                 <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-[11px] font-semibold">
-                  {tx('Aktif', 'Active')}
+                  {tx('Seçili', 'Selected')}
                 </span>
               ) : (
                 <span className="px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 text-[11px]">
@@ -383,13 +403,13 @@ export function LiteSpeedView({ notify }: Props) {
           </div>
 
           <button
-            disabled={!status.installed || status.web_engine === 'litespeed' || switching}
+            disabled={!status.installed || status.web_engine === 'litespeed' || switching || controlling}
             onClick={() => switchEngine('litespeed')}
             className="w-full inline-flex items-center justify-center gap-2 py-2.5 rounded-xl text-xs font-semibold transition disabled:opacity-45 bg-amber-500 hover:bg-amber-400 text-slate-950"
           >
             <ArrowRightLeft className="w-3.5 h-3.5" />
             {status.web_engine === 'litespeed'
-              ? tx('Şu An Aktif', 'Currently Active')
+              ? tx('Seçili web sunucusu', 'Selected web server')
               : !status.installed
                 ? tx('Önce Aşağıdan Kurun', 'Install Below First')
                 : switching
@@ -471,26 +491,30 @@ export function LiteSpeedView({ notify }: Props) {
             <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-[#1a253b]">
               <div className="flex flex-wrap gap-2">
                 <button
+                  disabled={switching || controlling || status.web_engine !== 'openlitespeed' || !!ols?.active}
                   onClick={() => controlOLS('start')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-semibold"
+                  className="disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-semibold"
                 >
                   <Play className="w-3.5 h-3.5" /> {tx('Başlat', 'Start')}
                 </button>
                 <button
+                  disabled={switching || controlling || status.web_engine !== 'openlitespeed' || !ols?.active}
                   onClick={() => controlOLS('reload')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 text-cyan-300 text-xs font-semibold"
+                  className="disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-cyan-500/15 text-cyan-300 text-xs font-semibold"
                 >
                   <RefreshCw className="w-3.5 h-3.5" /> Reload
                 </button>
                 <button
+                  disabled={switching || controlling || status.web_engine !== 'openlitespeed' || !ols?.active}
                   onClick={() => controlOLS('restart')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-300 text-xs font-semibold"
+                  className="disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 text-amber-300 text-xs font-semibold"
                 >
                   <RotateCw className="w-3.5 h-3.5" /> {tx('Yeniden Başlat', 'Restart')}
                 </button>
                 <button
+                  disabled={switching || controlling || !ols?.active}
                   onClick={() => controlOLS('stop')}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-300 text-xs font-semibold"
+                  className="disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-500/15 text-rose-300 text-xs font-semibold"
                 >
                   <Square className="w-3.5 h-3.5" /> {tx('Durdur', 'Stop')}
                 </button>
@@ -696,26 +720,30 @@ export function LiteSpeedView({ notify }: Props) {
 
             <div className="flex flex-wrap gap-2">
               <button
+                disabled={switching || controlling || status.web_engine !== 'litespeed' || !!status?.active}
                 onClick={() => controlLS('start')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-semibold"
+                className="disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-500/15 text-emerald-300 text-xs font-semibold"
               >
                 <Play className="w-3.5 h-3.5" /> {tx('Başlat', 'Start')}
               </button>
               <button
+                disabled={switching || controlling || status.web_engine !== 'litespeed' || !status?.active}
                 onClick={() => controlLS('reload')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 text-cyan-300 text-xs font-semibold"
+                className="disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/15 text-cyan-300 text-xs font-semibold"
               >
                 <RefreshCw className="w-3.5 h-3.5" /> Graceful Reload
               </button>
               <button
+                disabled={switching || controlling || status.web_engine !== 'litespeed' || !status?.active}
                 onClick={() => controlLS('restart')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 text-amber-300 text-xs font-semibold"
+                className="disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-amber-500/15 text-amber-300 text-xs font-semibold"
               >
                 <RotateCw className="w-3.5 h-3.5" /> {tx('Yeniden Başlat', 'Restart')}
               </button>
               <button
+                disabled={switching || controlling || !status?.active}
                 onClick={() => controlLS('stop')}
-                className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-300 text-xs font-semibold"
+                className="disabled:opacity-40 disabled:cursor-not-allowed inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-500/15 text-rose-300 text-xs font-semibold"
               >
                 <Square className="w-3.5 h-3.5" /> {tx('Durdur', 'Stop')}
               </button>

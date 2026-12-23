@@ -18,10 +18,12 @@ type MockDriver struct {
 	startTime    time.Time
 	mu           sync.RWMutex
 	activeEngine string
+	hostname     string
 	lsInstalled  bool
 	lsActive     bool
 	olsInstalled bool
 	olsActive    bool
+	stopped      map[string]bool
 	lsSerial     string
 	nginxConfs   map[string]string
 	lsConfs      map[string]string
@@ -48,6 +50,7 @@ func NewMockDriver(wwwRoot string) *MockDriver {
 		startTime:    time.Now(),
 		activeEngine: "nginx",
 		olsInstalled: true,
+		stopped:      make(map[string]bool),
 		nginxConfs:   make(map[string]string),
 		lsConfs:      make(map[string]string),
 		olsConfs:     make(map[string]string),
@@ -61,28 +64,26 @@ func (m *MockDriver) Mode() string { return "mock" }
 func (m *MockDriver) GetMetrics() (*SystemMetrics, error) {
 	m.mu.RLock()
 	eng := m.activeEngine
-	lsInst := m.lsInstalled
-	lsAct := m.lsActive
+	host := m.hostname
+	if host == "" {
+		host = "velopanel-demo"
+	}
+	var services []ServiceInfo
+	for _, svc := range m.installedServicesLocked() {
+		active := !m.stopped[svc.unit]
+		switch svc.unit {
+		case "nginx":
+			active = eng == "nginx"
+		case "openlitespeed":
+			active = m.olsActive
+		case "lsws":
+			active = m.lsActive
+		}
+		services = append(services, serviceInfo(svc, runningStatus(active), eng))
+	}
 	m.mu.RUnlock()
-	services := []ServiceInfo{
-		{Name: "nginx", Label: "Nginx Web Server", Active: eng == "nginx", Status: map[bool]string{true: "active", false: "inactive"}[eng == "nginx"]},
-	}
-	if lsInst {
-		services = append(services, ServiceInfo{
-			Name: "lsws", Label: "LiteSpeed Enterprise", Active: lsAct, Status: map[bool]string{true: "active", false: "inactive"}[lsAct],
-		})
-	}
-	services = append(services, ServiceInfo{Name: "mariadb", Label: "MariaDB Server", Active: true, Status: "active"})
-	for _, v := range supportedPHPVersions {
-		services = append(services, ServiceInfo{
-			Name:   fmt.Sprintf("php%s-fpm", v),
-			Label:  fmt.Sprintf("PHP %s FPM", v),
-			Active: true,
-			Status: "active",
-		})
-	}
 	return &SystemMetrics{
-		Hostname:       "velopanel-demo",
+		Hostname:       host,
 		OS:             "Demo Mode (" + runtime.GOOS + ")",
 		Kernel:         runtime.GOARCH,
 		Arch:           runtime.GOARCH,
@@ -117,7 +118,63 @@ func (m *MockDriver) GetMetrics() (*SystemMetrics, error) {
 	}, nil
 }
 
-func (m *MockDriver) RestartService(name string) error { return nil }
+func (m *MockDriver) installedServicesLocked() []serviceDef {
+	list := []serviceDef{
+		{"nginx", "Nginx Web Server"}, {"mariadb", "MariaDB Server"}, {"postgresql", "PostgreSQL Server"},
+		{"redis-server", "Redis Cache"}, {"memcached", "Memcached"}, {"postfix", "Postfix SMTP"},
+		{"dovecot", "Dovecot IMAP/POP3"}, {"opendkim", "OpenDKIM"}, {"pure-ftpd", "Pure-FTPd FTP Server"},
+		{"named", "BIND9 DNS Server"}, {"fail2ban", "Fail2ban Security"},
+	}
+	if m.olsInstalled {
+		list = append(list, serviceDef{"openlitespeed", "OpenLiteSpeed (Free)"})
+	}
+	if m.lsInstalled {
+		list = append(list, serviceDef{"lsws", "LiteSpeed Enterprise"})
+	}
+	for _, v := range supportedPHPVersions {
+		list = append(list, serviceDef{"php" + v + "-fpm", "PHP " + v + " FPM"})
+	}
+	return list
+}
+
+func (m *MockDriver) RestartService(name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if name == "bind9" {
+		name = "named"
+	}
+	if !canRestart(m.installedServicesLocked(), name, m.activeEngine) {
+		return fmt.Errorf("izin verilmeyen servis: %s", name)
+	}
+	switch name {
+	case "lsws":
+		m.lsActive = true
+	case "openlitespeed":
+		m.olsActive = true
+	default:
+		delete(m.stopped, name)
+	}
+	return nil
+}
+
+func (m *MockDriver) controlUnits(action string, names ...string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	switch action {
+	case "start", "stop", "restart":
+		for _, name := range names {
+			m.stopped[name] = action == "stop"
+		}
+	case "reload":
+		if len(names) == 1 && names[0] == "named" && !m.stopped["named"] {
+			return nil
+		}
+		return fmt.Errorf("reload unavailable")
+	default:
+		return fmt.Errorf("gecersiz servis islemi: %s", action)
+	}
+	return nil
+}
 
 func (m *MockDriver) ProvisionSite(site *store.Site) error {
 	if err := ValidateDomain(site.Domain); err != nil {
@@ -320,6 +377,8 @@ func (m *MockDriver) GetDatabaseStats() (map[string]DatabaseInfo, error) {
 func (m *MockDriver) SetActiveEngine(engine string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.lsActive = engine == "litespeed" && m.lsInstalled
+	m.olsActive = engine == "openlitespeed" && m.olsInstalled
 	switch engine {
 	case "litespeed", "openlitespeed":
 		m.activeEngine = engine
@@ -352,6 +411,7 @@ func (m *MockDriver) GetLiteSpeedStatus() (*LiteSpeedStatus, error) {
 		}
 	}
 	return &LiteSpeedStatus{
+		NginxStatus:   runningStatus(m.activeEngine == "nginx"),
 		Installed:     m.lsInstalled,
 		Active:        m.lsActive,
 		WebEngine:     m.activeEngine,
@@ -398,10 +458,14 @@ func (m *MockDriver) MigrateLiteSpeedLicense() (string, error) {
 func (m *MockDriver) ControlLiteSpeed(action string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if action == "stop" {
-		m.lsActive = false
-	} else {
-		m.lsActive = true
+	if !m.lsInstalled {
+		return fmt.Errorf("web server not installed")
+	}
+	switch action {
+	case "start", "restart", "stop", "reload":
+		m.lsActive = action != "stop"
+	default:
+		return fmt.Errorf("invalid action")
 	}
 	return nil
 }
@@ -456,7 +520,15 @@ func (m *MockDriver) InstallOpenLiteSpeed(adminPass string, installLSPHP bool) e
 func (m *MockDriver) ControlOpenLiteSpeed(action string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.olsActive = action != "stop"
+	if !m.olsInstalled {
+		return fmt.Errorf("web server not installed")
+	}
+	switch action {
+	case "start", "restart", "stop", "reload":
+		m.olsActive = action != "stop"
+	default:
+		return fmt.Errorf("invalid action")
+	}
 	return nil
 }
 
@@ -630,18 +702,22 @@ func (m *MockDriver) DeleteFTPAccount(username string) error {
 }
 
 func (m *MockDriver) GetDNSStatus() (*DNSStatus, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return &DNSStatus{
 		Installed:  true,
-		Active:     true,
+		Active:     !m.stopped["named"],
 		Version:    "BIND 9.18.30-Ubuntu (Mock)",
 		ServerIP:   "127.0.0.1",
-		Port53Open: true,
+		Port53Open: !m.stopped["named"],
 	}, nil
 }
 
 func (m *MockDriver) InstallDNSServer() error { return nil }
 
-func (m *MockDriver) ControlDNSServer(action string) error { return nil }
+func (m *MockDriver) ControlDNSServer(action string) error {
+	return m.controlUnits(action, "named")
+}
 
 func (m *MockDriver) SyncDNSZones(zones []store.DNSZone) error { return nil }
 
@@ -797,10 +873,14 @@ func (m *MockDriver) DownloadRemoteSSHBackup(cfg store.RemoteSSHBackupConfig, fi
 
 func (m *MockDriver) EnsureDefaultVHost(sites []store.Site) error { return nil }
 
-func (m *MockDriver) SetHostnameConfig(cfg store.HostnameConfig) {}
+func (m *MockDriver) SetHostnameConfig(cfg store.HostnameConfig) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.hostname = cfg.Domain
+}
 
 func (m *MockDriver) GetHostnameStatus(cfg store.HostnameConfig) (*HostnameStatus, error) {
-	sysHost, _ := os.Hostname()
+	sysHost := "velopanel-demo"
 	if cfg.Domain != "" {
 		sysHost = cfg.Domain
 	}
@@ -817,20 +897,19 @@ func (m *MockDriver) GetHostnameStatus(cfg store.HostnameConfig) (*HostnameStatu
 		Email:          cfg.Email,
 		SyncPureFTPd:   cfg.SyncPureFTPd,
 		ActiveEngine:   m.GetActiveEngine(),
-		PanelHTTPURL:   "http://127.0.0.1:8080",
 		UpdatedAt:      cfg.UpdatedAt,
 	}
-	if cfg.Domain != "" && cfg.SSLEnabled {
-		st.PanelHTTPSURL = "https://" + cfg.Domain
-		st.PanelDirectHTTPSURL = "https://" + cfg.Domain + ":8443"
-	}
+	st.setPanelURLs()
 	return st, nil
 }
 
 func (m *MockDriver) ConfigureHostname(cfg store.HostnameConfig, sites []store.Site) error {
 	if cfg.Domain != "" {
-		return ValidateDomain(cfg.Domain)
+		if err := ValidateDomain(cfg.Domain); err != nil {
+			return err
+		}
 	}
+	m.SetHostnameConfig(cfg)
 	return nil
 }
 
@@ -927,10 +1006,12 @@ func (m *MockDriver) GetNodeLogs(site *store.Site, lines int) (string, error) {
 
 // --- Mock Cache (Redis & Memcached) ---
 func (m *MockDriver) GetCacheStatus() (*CacheStatus, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return &CacheStatus{
 		Redis: RedisStatus{
 			Installed:        true,
-			Active:           true,
+			Active:           !m.stopped["redis-server"],
 			Version:          "7.0.15",
 			Host:             "127.0.0.1",
 			Port:             6379,
@@ -944,7 +1025,7 @@ func (m *MockDriver) GetCacheStatus() (*CacheStatus, error) {
 		},
 		Memcached: MemcachedStatus{
 			Installed:      true,
-			Active:         true,
+			Active:         !m.stopped["memcached"],
 			Version:        "1.6.24",
 			Host:           "127.0.0.1",
 			Port:           11211,
@@ -959,17 +1040,29 @@ func (m *MockDriver) GetCacheStatus() (*CacheStatus, error) {
 	}, nil
 }
 
-func (m *MockDriver) InstallCacheService(service string) error         { return nil }
-func (m *MockDriver) ControlCacheService(service, action string) error { return nil }
+func (m *MockDriver) InstallCacheService(service string) error { return nil }
+func (m *MockDriver) ControlCacheService(service, action string) error {
+	if service == "redis" {
+		service = "redis-server"
+	} else if service != "memcached" {
+		return fmt.Errorf("unknown cache service")
+	}
+	if action == "flush" {
+		return nil
+	}
+	return m.controlUnits(action, service)
+}
 func (m *MockDriver) UpdateCacheConfig(service string, maxMemoryMB int, password string) error {
 	return nil
 }
 
 // --- Mock PostgreSQL ---
 func (m *MockDriver) GetPostgresStatus() (*PostgresStatus, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return &PostgresStatus{
 		Installed:     true,
-		Active:        true,
+		Active:        !m.stopped["postgresql"],
 		Version:       "16.4",
 		Host:          "127.0.0.1",
 		Port:          5432,
@@ -977,8 +1070,10 @@ func (m *MockDriver) GetPostgresStatus() (*PostgresStatus, error) {
 	}, nil
 }
 
-func (m *MockDriver) InstallPostgres() error              { return nil }
-func (m *MockDriver) ControlPostgres(action string) error { return nil }
+func (m *MockDriver) InstallPostgres() error { return nil }
+func (m *MockDriver) ControlPostgres(action string) error {
+	return m.controlUnits(action, "postgresql")
+}
 func (m *MockDriver) GetPostgresStats() (map[string]DatabaseInfo, error) {
 	return map[string]DatabaseInfo{}, nil
 }
@@ -998,16 +1093,18 @@ func (m *MockDriver) DeletePostgresDatabase(dbName, username string) error { ret
 
 // --- Mock Email Server ---
 func (m *MockDriver) GetMailStatus() (*MailStatus, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	return &MailStatus{
 		Installed:         true,
 		PostfixInstalled:  true,
-		PostfixActive:     true,
+		PostfixActive:     !m.stopped["postfix"],
 		PostfixVersion:    "3.8.6",
 		DovecotInstalled:  true,
-		DovecotActive:     true,
+		DovecotActive:     !m.stopped["dovecot"],
 		DovecotVersion:    "2.3.21",
 		OpenDKIMInstalled: true,
-		OpenDKIMActive:    true,
+		OpenDKIMActive:    !m.stopped["opendkim"],
 		Fail2banMailJails: true,
 		MailHostname:      "mail.velodemo.io",
 		ServerIP:          "127.0.0.1",
@@ -1017,7 +1114,12 @@ func (m *MockDriver) GetMailStatus() (*MailStatus, error) {
 }
 
 func (m *MockDriver) InstallMailServer(mailHostname string) error { return nil }
-func (m *MockDriver) ControlMailServer(action string) error       { return nil }
+func (m *MockDriver) ControlMailServer(action string) error {
+	if action == "flush_queue" {
+		return nil
+	}
+	return m.controlUnits(action, "postfix", "dovecot", "opendkim")
+}
 func (m *MockDriver) HashDovecotPassword(plain string) (string, error) {
 	return "{SHA512-CRYPT}$6$demo$" + plain, nil
 }

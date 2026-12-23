@@ -47,6 +47,15 @@ func (s *Server) handleOpenLiteSpeedControl(w http.ResponseWriter, r *http.Reque
 		writeError(w, http.StatusBadRequest, "Gecersiz istek")
 		return
 	}
+	if !s.webMu.TryLock() {
+		writeError(w, http.StatusConflict, "Another web server operation is in progress")
+		return
+	}
+	defer s.webMu.Unlock()
+	if req.Action != "stop" && s.driver.GetActiveEngine() != "openlitespeed" {
+		writeError(w, http.StatusConflict, "Select this web server before starting it")
+		return
+	}
 	if err := s.driver.ControlOpenLiteSpeed(req.Action); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -126,6 +135,15 @@ func (s *Server) handleLiteSpeedControl(w http.ResponseWriter, r *http.Request) 
 		writeError(w, http.StatusBadRequest, "Gecersiz istek")
 		return
 	}
+	if !s.webMu.TryLock() {
+		writeError(w, http.StatusConflict, "Another web server operation is in progress")
+		return
+	}
+	defer s.webMu.Unlock()
+	if req.Action != "stop" && s.driver.GetActiveEngine() != "litespeed" {
+		writeError(w, http.StatusConflict, "Select this web server before starting it")
+		return
+	}
 	if err := s.driver.ControlLiteSpeed(req.Action); err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -147,6 +165,11 @@ func (s *Server) handleSwitchWebEngine(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, "Gecersiz web sunucu motoru (nginx, openlitespeed veya litespeed)")
 		return
 	}
+	if !s.webMu.TryLock() {
+		writeError(w, http.StatusConflict, "Another web server operation is in progress")
+		return
+	}
+	defer s.webMu.Unlock()
 	sites := s.store.ListSites()
 	for _, st := range sites {
 		if eng != "nginx" && st.Isolated {
@@ -159,7 +182,11 @@ func (s *Server) handleSwitchWebEngine(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	_ = s.store.SetWebEngine(eng)
+	if err := s.store.SetWebEngine(eng); err != nil {
+		s.store.LogActivity("engine_switch", eng, "error", err.Error())
+		writeError(w, http.StatusInternalServerError, "Web server changed, but the selection could not be saved")
+		return
+	}
 	s.store.LogActivity("engine_switch", eng, "ok", "Aktif web sunucusu degistirildi: "+eng)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "web_engine": eng})
 }

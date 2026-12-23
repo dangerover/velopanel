@@ -33,6 +33,13 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleRestartService(w http.ResponseWriter, r *http.Request) {
 	name := r.PathValue("name")
+	if name == "nginx" || name == "lsws" || name == "openlitespeed" {
+		if !s.webMu.TryLock() {
+			writeError(w, http.StatusConflict, "Another web server operation is in progress")
+			return
+		}
+		defer s.webMu.Unlock()
+		}
 	if err := s.driver.RestartService(name); err != nil {
 		s.store.LogActivity("service_restart", name, "error", err.Error())
 		writeError(w, http.StatusBadRequest, err.Error())
@@ -125,9 +132,9 @@ func (s *Server) handleChangeRootPassword(w http.ResponseWriter, r *http.Request
 		_ = s.store.SetAdmin(admin.Username, admin.PasswordHash)
 		s.issue(w, r, getSession(r).Username, "admin", "")
 	}
-	s.store.LogActivity("root_password_change", "root", "ok", "Linux sunucu root (SSH & Panel) sifresi basariyla degistirildi")
+	s.store.LogActivity("root_password_change", "root", "ok", "Linux sunucu root sifresi basariyla degistirildi")
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok":      true,
-		"message": "Linux sunucu root sifresi (SSH ve Panel girisi) basariyla degistirildi!",
+		"message": "Linux sunucu root sifresi basariyla degistirildi!",
 	})
 }

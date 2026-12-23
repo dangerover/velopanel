@@ -43,6 +43,43 @@ func PortFromAddr(addr string, fallback int) int {
 	return fallback
 }
 
+// ListenersFromEnv reads the same listener addresses for startup and templates
+// without loading any credentials or initializing the data directory.
+func ListenersFromEnv() Config {
+	addr := strings.TrimSpace(os.Getenv("VELOPANEL_ADDR"))
+	if addr == "" {
+		addr = ":8080"
+	}
+
+	tlsAddr := strings.TrimSpace(os.Getenv("VELOPANEL_TLS_ADDR"))
+	if tlsAddr == "" {
+		tlsAddr = ":8443"
+	}
+
+	hostingAddr := strings.TrimSpace(os.Getenv("VELOPANEL_HOSTING_ADDR"))
+	if hostingAddr == "" {
+		hostingAddr = ":2082"
+	}
+
+	hostingTLSAddr := strings.TrimSpace(os.Getenv("VELOPANEL_HOSTING_TLS_ADDR"))
+	if hostingTLSAddr == "" {
+		hostingTLSAddr = ":2083"
+	}
+
+	return Config{Addr: addr, TLSAddr: tlsAddr, HostingAddr: hostingAddr, HostingTLSAddr: hostingTLSAddr}
+}
+
+type PanelPorts struct {
+	Admin, AdminTLS, Hosting, HostingTLS int
+}
+
+func (c Config) Ports() PanelPorts {
+	return PanelPorts{
+		Admin: PortFromAddr(c.Addr, 8080), AdminTLS: PortFromAddr(c.TLSAddr, 8443),
+		Hosting: PortFromAddr(c.HostingAddr, 2082), HostingTLS: PortFromAddr(c.HostingTLSAddr, 2083),
+	}
+}
+
 func Load() *Config {
 	mode := strings.ToLower(strings.TrimSpace(os.Getenv("VELOPANEL_MODE")))
 	if mode == "" {
@@ -71,25 +108,7 @@ func Load() *Config {
 		}
 	}
 
-	addr := strings.TrimSpace(os.Getenv("VELOPANEL_ADDR"))
-	if addr == "" {
-		addr = ":8080"
-	}
-
-	tlsAddr := strings.TrimSpace(os.Getenv("VELOPANEL_TLS_ADDR"))
-	if tlsAddr == "" {
-		tlsAddr = ":8443"
-	}
-
-	hostingAddr := strings.TrimSpace(os.Getenv("VELOPANEL_HOSTING_ADDR"))
-	if hostingAddr == "" {
-		hostingAddr = ":2082"
-	}
-
-	hostingTLSAddr := strings.TrimSpace(os.Getenv("VELOPANEL_HOSTING_TLS_ADDR"))
-	if hostingTLSAddr == "" {
-		hostingTLSAddr = ":2083"
-	}
+	listeners := ListenersFromEnv()
 
 	adminUser := strings.TrimSpace(os.Getenv("VELOPANEL_ADMIN_USER"))
 	if adminUser == "" {
@@ -103,10 +122,10 @@ func Load() *Config {
 	}
 
 	return &Config{
-		Addr:           addr,
-		TLSAddr:        tlsAddr,
-		HostingAddr:    hostingAddr,
-		HostingTLSAddr: hostingTLSAddr,
+		Addr:           listeners.Addr,
+		TLSAddr:        listeners.TLSAddr,
+		HostingAddr:    listeners.HostingAddr,
+		HostingTLSAddr: listeners.HostingTLSAddr,
 		Mode:           mode,
 		DataDir:        dataDir,
 		WWWRoot:        wwwRoot,

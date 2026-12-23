@@ -40,6 +40,7 @@ func panelModeFromRequest(r *http.Request) string {
 }
 
 type Server struct {
+	webMu    sync.Mutex
 	deployMu sync.Mutex
 	access   Access
 	hosting  HostingService

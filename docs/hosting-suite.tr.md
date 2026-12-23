@@ -48,13 +48,21 @@ Install the selected PHP version on the server first. VeloPanel recommends PHP 8
 
 ## Sign-in and sessions
 
-Enable two-factor authentication in **Security Center** or on the customer password page. Enter the setup key in your authenticator app, then confirm the six-digit code. Store the eight single-use recovery codes securely.
+Administrators can enable two-factor authentication under **Settings → Password & Security**. Customers can open **Password & Security** from their hosting panel. Enter the setup key in your authenticator app, then confirm the six-digit code. Store the eight single-use recovery codes securely.
 
 VeloPanel keeps the session list in memory. Restarting the panel signs everyone out of their browser sessions.
 
 - `VP_REQUIRE_ADMIN_MFA=1` requires administrators to set up two-factor authentication at first sign-in. Complete setup over HTTPS from a trusted network.
 - `VP_PANEL_ADMIN_ONLY=1` disables web sign-in with the Linux system password and uses the panel’s stored administrator account. Before enabling it, verify the administrator credentials and confirm that you have console access. The stored administrator name may differ on older installations.
 - VeloPanel stores MFA settings and recovery code hashes in the panel data directory. Only the service account can read these files. Restrict access to the directory.
+
+### Service controls and settings
+
+On **Overview**, select the gear beside a service to open its management page. PHP-FPM opens the matching PHP version, and PostgreSQL opens its own database tab. **Active SSL Certificates** opens AutoSSL for site certificates. To manage the panel certificate, open **Settings → Hostname & Panel SSL**.
+
+**Services → Web Server** shows the selected engine and its running state separately. Switch engines here before starting a different web server. The dashboard disables restarts for other web engines.
+
+In **Settings → Password & Security**, the password form matches the administrator sign-in method. When `VP_PANEL_ADMIN_ONLY=1` is enabled, the Linux root password is managed separately in **Settings → System & Power**. This section also contains reboot and shutdown controls.
 
 ### Audit log
 
@@ -75,11 +83,11 @@ Set these variables in the service environment or in a systemd `EnvironmentFile`
 | `VP_FLEET_TOKEN` | Optionally authorizes remote Nginx configuration checks and reloads. |
 | `VP_BILLING_TOKEN` | Authenticates WHMCS account operations. |
 
-VeloPanel checks disk usage, services, quotas, PHP versions, and certificates about every five minutes. It sends notifications when a status changes. Use a different random value of at least 32 characters for each panel API token. Remote endpoints must present a valid HTTPS certificate.
+VeloPanel checks disk usage, MariaDB, the selected web server, quotas, PHP versions, and certificates about every five minutes. It sends notifications when a status changes. Use a different random value of at least 32 characters for each panel API token. Remote endpoints must present a valid HTTPS certificate.
 
 ### Monitor multiple servers
 
-Create `fleet.json` in the administrator panel’s data directory and set its permissions to `0600`. Use a JSON array with one object per remote server.
+Open **Overview → Server Fleet** to view remote servers. Create `fleet.json` in the administrator panel’s data directory and set its permissions to `0600`. Use a JSON array with one object per remote server.
 
 | Field | Value |
 | --- | --- |

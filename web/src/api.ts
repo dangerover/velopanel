@@ -60,6 +60,7 @@ export const api = {
   login: (username: string, password: string, code?: string) =>
     req<{
       username: string
+      uses_root_password?: boolean
       role: 'admin' | 'site'
       site_id?: string
       site_domain?: string

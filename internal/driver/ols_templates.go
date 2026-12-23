@@ -161,11 +161,11 @@ module cache {
 
 `)
 
-	// Optional Server Hostname reverse-proxy virtualhost -> 127.0.0.1:8080
+	// Optional Server Hostname reverse-proxy virtualhost to the panel listener
 	if hostnameCfg.Domain != "" {
-		b.WriteString(`extprocessor velopanel_backend {
+		fmt.Fprintf(&b, `extprocessor velopanel_backend {
   type                    proxy
-  address                 127.0.0.1:8080
+  address                 127.0.0.1:%d
   maxConns                100
   pcKeepAliveTimeout      60
   initTimeout             60
@@ -181,7 +181,7 @@ virtualhost _velopanel-hostname {
   restrained              0
 }
 
-`)
+`, panelHTTPPort())
 	}
 
 	// Site virtualhosts (and Node.js reverse proxy external processors)

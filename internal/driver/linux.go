@@ -276,102 +276,79 @@ func (d *LinuxDriver) GetMetrics() (*SystemMetrics, error) {
 		}
 	}
 
+	for _, svc := range d.installedServices() {
+		status := d.serviceStatus(svc.unit)
+		m.Services = append(m.Services, serviceInfo(svc, status, m.WebEngine))
+	}
+	return m, nil
+}
+
+func (d *LinuxDriver) installedServices() []serviceDef {
 	// Services
-	services := []struct{ unit, label string }{
+	services := []serviceDef{
 		{"nginx", "Nginx Web Server"},
 	}
 	if d.isOpenLiteSpeedInstalled() {
-		services = append(services, struct{ unit, label string }{"openlitespeed", "OpenLiteSpeed (Free)"})
+		services = append(services, serviceDef{"openlitespeed", "OpenLiteSpeed (Free)"})
 	}
 	if d.isLiteSpeedInstalled() {
-		services = append(services, struct{ unit, label string }{"lsws", "LiteSpeed Enterprise"})
+		services = append(services, serviceDef{"lsws", "LiteSpeed Enterprise"})
 	}
-	services = append(services, struct{ unit, label string }{"mariadb", "MariaDB Server"})
+	services = append(services, serviceDef{"mariadb", "MariaDB Server"})
 	if d.isPostgresInstalled() {
-		services = append(services, struct{ unit, label string }{"postgresql", "PostgreSQL Server"})
+		services = append(services, serviceDef{"postgresql", "PostgreSQL Server"})
 	}
 	if d.isRedisInstalled() {
-		services = append(services, struct{ unit, label string }{"redis-server", "Redis Cache"})
+		services = append(services, serviceDef{"redis-server", "Redis Cache"})
 	}
 	if d.isMemcachedInstalled() {
-		services = append(services, struct{ unit, label string }{"memcached", "Memcached"})
+		services = append(services, serviceDef{"memcached", "Memcached"})
 	}
 	if d.isPostfixInstalled() {
-		services = append(services, struct{ unit, label string }{"postfix", "Postfix SMTP"})
+		services = append(services, serviceDef{"postfix", "Postfix SMTP"})
 	}
 	if d.isDovecotInstalled() {
-		services = append(services, struct{ unit, label string }{"dovecot", "Dovecot IMAP/POP3"})
+		services = append(services, serviceDef{"dovecot", "Dovecot IMAP/POP3"})
 	}
 	if d.isOpenDKIMInstalled() {
-		services = append(services, struct{ unit, label string }{"opendkim", "OpenDKIM"})
+		services = append(services, serviceDef{"opendkim", "OpenDKIM"})
 	}
 	if d.isPureFTPdInstalled() {
-		services = append(services, struct{ unit, label string }{"pure-ftpd", "Pure-FTPd FTP Server"})
+		services = append(services, serviceDef{"pure-ftpd", "Pure-FTPd FTP Server"})
 	}
 	if d.isBINDInstalled() {
-		services = append(services, struct{ unit, label string }{d.bindServiceName(), "BIND9 DNS Server"})
+		services = append(services, serviceDef{d.bindServiceName(), "BIND9 DNS Server"})
 	}
 	if _, err := runCmd(2*time.Second, "which", "fail2ban-client"); err == nil {
-		services = append(services, struct{ unit, label string }{"fail2ban", "Fail2ban Security"})
+		services = append(services, serviceDef{"fail2ban", "Fail2ban Security"})
 	}
 	for _, v := range supportedPHPVersions {
 		if _, err := os.Stat(fmt.Sprintf("/etc/php/%s/fpm/php.ini", v)); err == nil {
-			services = append(services, struct{ unit, label string }{
+			services = append(services, serviceDef{
 				unit:  fmt.Sprintf("php%s-fpm", v),
 				label: fmt.Sprintf("PHP %s FPM", v),
 			})
 		}
 	}
-	for _, svc := range services {
-		var active bool
-		var status string
-		if svc.unit == "lsws" {
-			active = d.isLiteSpeedActive()
-			if active {
-				status = "active"
-			} else {
-				status = "inactive"
-			}
-		} else if svc.unit == "openlitespeed" {
-			active = d.isOpenLiteSpeedActive()
-			if active {
-				status = "active"
-			} else {
-				status = "inactive"
-			}
-		} else {
-			status, _ = runCmd(3*time.Second, "systemctl", "is-active", svc.unit)
-			status = strings.TrimSpace(status)
-			if status == "" {
-				status = "unknown"
-			}
-			active = status == "active"
-		}
-		m.Services = append(m.Services, ServiceInfo{
-			Name:   svc.unit,
-			Label:  svc.label,
-			Active: active,
-			Status: status,
-		})
-	}
-
-	return m, nil
+	return services
 }
 
-func (d *LinuxDriver) isAllowedService(name string) bool {
-	if name == "nginx" || name == "mariadb" || name == "postgresql" || name == "redis-server" || name == "memcached" || name == "postfix" || name == "dovecot" || name == "opendkim" || name == "lsws" || name == "openlitespeed" || name == "pure-ftpd" || name == "named" || name == "bind9" || name == "fail2ban" {
-		return true
+func (d *LinuxDriver) serviceStatus(unit string) string {
+	switch unit {
+	case "lsws":
+		return runningStatus(d.isLiteSpeedActive())
+	case "openlitespeed":
+		return runningStatus(d.isOpenLiteSpeedActive())
+	default:
+		return unitStatus(unit)
 	}
-	for _, v := range supportedPHPVersions {
-		if name == fmt.Sprintf("php%s-fpm", v) {
-			return true
-		}
-	}
-	return false
 }
 
 func (d *LinuxDriver) RestartService(name string) error {
-	if !d.isAllowedService(name) {
+	if name == "bind9" || name == "named" {
+		name = d.bindServiceName()
+	}
+	if !canRestart(d.installedServices(), name, d.GetActiveEngine()) {
 		return fmt.Errorf("izin verilmeyen servis: %s", name)
 	}
 	if name == "lsws" {
@@ -832,8 +809,7 @@ func (d *LinuxDriver) ListPHPVersions() ([]PHPVersionInfo, error) {
 		}
 		if _, err := os.Stat(iniPath); err == nil {
 			info.Installed = true
-			st, _ := runCmd(3*time.Second, "systemctl", "is-active", fmt.Sprintf("php%s-fpm", v))
-			info.Active = strings.TrimSpace(st) == "active"
+			info.Active = unitStatus(fmt.Sprintf("php%s-fpm", v)) == "active"
 			info.Settings = parsePHPIni(iniPath)
 			if vOut, err := runCmd(3*time.Second, fmt.Sprintf("php%s", v), "-r", "echo PHP_VERSION;"); err == nil {
 				info.FullVersion = strings.TrimSpace(vOut)

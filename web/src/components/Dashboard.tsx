@@ -1,3 +1,4 @@
+import { serviceState, serviceTarget, type AdminTab, type Destination } from '../navigation'
 import React, { useEffect, useState } from 'react'
 import {
   Cpu,
@@ -8,6 +9,7 @@ import {
   Database,
   RefreshCw,
   Server,
+  Settings,
   Clock,
   Activity as ActivityIcon,
   Plus,
@@ -21,7 +23,7 @@ import type { Activity, LiveMonitorReport, MetricsResponse } from '../types'
 import { formatBytes, formatSpeed } from './MonitorView'
 
 interface Props {
-  onNavigate: (tab: string) => void
+  onNavigate: (tab: AdminTab | Destination) => void
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
@@ -48,10 +50,11 @@ export function Dashboard({ onNavigate, notify }: Props) {
 
   const load = async () => {
     try {
-      const [m, a, mon] = await Promise.all([api.metrics(), api.activities(), api.liveMonitor()])
-      setData(m)
-      setActivities(a.activities || [])
-      setMonitor(mon.monitor)
+      const [m, a, mon] = await Promise.allSettled([api.metrics(), api.activities(), api.liveMonitor()])
+      if (a.status === 'fulfilled') setActivities(a.value.activities || [])
+      if (mon.status === 'fulfilled') setMonitor(mon.value.monitor)
+      if (m.status === 'rejected') throw m.reason
+      setData(m.value)
     } catch (e: any) {
       notify(e.message, 'err')
     }
@@ -64,6 +67,7 @@ export function Dashboard({ onNavigate, notify }: Props) {
   }, [])
 
   const restart = async (name: string) => {
+    if (restarting || !window.confirm(tx(`${name} yeniden başlatılsın mı?`, `Restart ${name}?`))) return
     setRestarting(name)
     try {
       await api.restartService(name)
@@ -182,7 +186,7 @@ export function Dashboard({ onNavigate, notify }: Props) {
         </button>
 
         <button
-          onClick={() => onNavigate('sites')}
+          onClick={() => onNavigate('autossl')}
           className="text-left bg-[#0f1623] hover:border-cyan-500/40 border border-[#1e2b45] rounded-2xl p-5 transition"
         >
           <div className="flex items-center justify-between">
@@ -433,15 +437,22 @@ export function Dashboard({ onNavigate, notify }: Props) {
             <Server className="w-4 h-4 text-emerald-400" /> {tx('Sunucu Servisleri', 'Server Services')}
           </h3>
           <div className="space-y-2.5">
-            {(m.services || []).map((svc) => (
+            {(m.services || []).map((svc) => {
+              const target = serviceTarget(svc.name)
+              const standby = svc.unselected && svc.status === 'inactive'
+              const stopped = svc.status === 'inactive' || svc.status === 'failed'
+              const label = standby ? tx('Seçili değil', 'Not selected') : serviceState(svc.status, tx)
+              const manage = tx(`${svc.label} ayarları`, `Manage ${svc.label}`)
+              const restartLabel = tx(`${svc.name} yeniden başlat`, `Restart ${svc.name}`)
+              return (
               <div
                 key={svc.name}
-                className="flex items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-[#1a253b]"
+                className="flex flex-wrap gap-2 items-center justify-between px-3.5 py-2.5 rounded-xl bg-[#090d16] border border-[#1a253b]"
               >
                 <div className="flex items-center gap-3">
                   <span
                     className={`w-2.5 h-2.5 rounded-full ${
-                      svc.active ? 'bg-emerald-400 shadow-[0_0_8px_#34d399]' : 'bg-rose-500'
+                      standby ? 'bg-slate-500' : svc.active ? 'bg-emerald-400' : stopped ? 'bg-rose-500' : 'bg-amber-400'
                     }`}
                   />
                   <div>
@@ -452,24 +463,32 @@ export function Dashboard({ onNavigate, notify }: Props) {
                 <div className="flex items-center gap-2">
                   <span
                     className={`text-[11px] px-2 py-0.5 rounded-full font-medium ${
-                      svc.active
-                        ? 'bg-emerald-500/15 text-emerald-300'
-                        : 'bg-rose-500/15 text-rose-300'
+                      standby ? 'bg-slate-800 text-slate-400'
+                        : svc.active ? 'bg-emerald-500/15 text-emerald-300'
+                        : stopped ? 'bg-rose-500/15 text-rose-300' : 'bg-amber-500/15 text-amber-300'
                     }`}
                   >
-                    {svc.active ? tx('Çalışıyor', 'Running') : svc.status}
+                    {label}
                   </span>
-                  <button
+                  {target && (
+                    <button onClick={() => onNavigate(target)} aria-label={manage} title={manage}
+                      className="p-2 rounded-lg bg-[#161f30] hover:text-emerald-300 text-slate-300">
+                      <Settings className="w-4 h-4" />
+                    </button>
+                  )}
+                  {!svc.unselected && (svc.active || stopped) && <button
                     onClick={() => restart(svc.name)}
-                    disabled={restarting === svc.name}
-                    title={tx('Yeniden Başlat', 'Restart')}
+                    disabled={!!restarting}
+                    aria-label={restartLabel}
+                    title={restartLabel}
                     className="p-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] text-slate-300 transition disabled:opacity-50"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${restarting === svc.name ? 'animate-spin' : ''}`} />
-                  </button>
+                  </button>}
                 </div>
               </div>
-            ))}
+              )
+            })}
           </div>
         </div>
 

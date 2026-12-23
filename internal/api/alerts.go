@@ -48,6 +48,27 @@ func (s *Server) alertsView(w http.ResponseWriter, r *http.Request) {
 	defer s.alerts.mu.RUnlock()
 	writeJSON(w, 200, s.alerts.state)
 }
+func checkServiceAlerts(active map[string]string, m *driver.SystemMetrics) {
+	web := driver.WebService(m.WebEngine)
+	found := false
+	for _, svc := range m.Services {
+		if svc.Name == web {
+			found = true
+		} else if svc.Name != "mariadb" {
+			continue
+		}
+		switch svc.Status {
+		case "failed", "inactive":
+			active[svc.Name] = svc.Label + " down"
+		case "unknown", "":
+			active[svc.Name] = svc.Label + " status unavailable"
+		}
+	}
+	if !found {
+		active[web] = "Selected web server missing: " + web
+	}
+}
+
 func (s *Server) checkAlerts(ctx context.Context) {
 	now := time.Now()
 	active := map[string]string{}
@@ -62,11 +83,7 @@ func (s *Server) checkAlerts(ctx context.Context) {
 		if m.DiskPercent >= 85 {
 			active["disk"] = "Disk usage above 85%"
 		}
-		for _, a := range m.Services {
-			if !a.Active && (a.Name == "mariadb" || a.Name == "nginx" && s.store.GetWebEngine() == "nginx") {
-				active[a.Name] = a.Label + " down"
-			}
-		}
+		checkServiceAlerts(active, m)
 	}
 	for _, st := range s.store.ListSites() {
 		if ctx.Err() != nil {

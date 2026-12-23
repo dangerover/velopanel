@@ -18,10 +18,11 @@ import { useI18n } from '../i18n'
 import type { CacheStatus } from '../types'
 
 interface Props {
+  preferred?: 'redis' | 'memcached'
   notify: (msg: string, type?: 'ok' | 'err') => void
 }
 
-export function CacheView({ notify }: Props) {
+export function CacheView({ notify, preferred }: Props) {
   const { tx } = useI18n()
   const [status, setStatus] = useState<CacheStatus | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
@@ -286,7 +287,7 @@ export function CacheView({ notify }: Props) {
         </div>
 
         {/* MEMCACHED CARD */}
-        <div className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-5 flex flex-col justify-between">
+        <div style={{ order: preferred === 'memcached' ? -1 : undefined }} className="bg-[#0f1623] border border-[#1e2b45] rounded-2xl p-6 space-y-5 flex flex-col justify-between">
           <div className="space-y-4">
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">

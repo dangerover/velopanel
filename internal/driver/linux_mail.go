@@ -62,7 +62,7 @@ func (d *LinuxDriver) GetMailStatus() (*MailStatus, error) {
 		if out, err := runCmd(3*time.Second, "postconf", "-h", "mail_version"); err == nil {
 			st.PostfixVersion = strings.TrimSpace(out)
 		}
-		if act, err := runCmd(3*time.Second, "systemctl", "is-active", "postfix"); err == nil && strings.TrimSpace(act) == "active" {
+		if unitStatus("postfix") == "active" {
 			st.PostfixActive = true
 		}
 		if certOut, err := runCmd(3*time.Second, "postconf", "-h", "smtpd_tls_cert_file"); err == nil && strings.TrimSpace(certOut) != "" {
@@ -84,13 +84,13 @@ func (d *LinuxDriver) GetMailStatus() (*MailStatus, error) {
 		if out, err := runCmd(3*time.Second, "dovecot", "--version"); err == nil {
 			st.DovecotVersion = strings.TrimSpace(strings.Fields(out)[0])
 		}
-		if act, err := runCmd(3*time.Second, "systemctl", "is-active", "dovecot"); err == nil && strings.TrimSpace(act) == "active" {
+		if unitStatus("dovecot") == "active" {
 			st.DovecotActive = true
 		}
 	}
 
 	if st.OpenDKIMInstalled {
-		if act, err := runCmd(3*time.Second, "systemctl", "is-active", "opendkim"); err == nil && strings.TrimSpace(act) == "active" {
+		if unitStatus("opendkim") == "active" {
 			st.OpenDKIMActive = true
 		}
 	}

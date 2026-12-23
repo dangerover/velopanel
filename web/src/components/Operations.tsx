@@ -21,15 +21,9 @@ export function Operations() {
     [branch, ref] = useState('main'),
     [busy, wait] = useState(''),
     [output, show] = useState(''),
-    [peers, fleet] = useState<Peer[]>([]),
     [tab, open] = useState('runtime')
   const current = sites.find((s) => s.id === site)
-  const load = () =>
-    req<Peer[]>('/api/fleet')
-      .then(fleet)
-      .catch((e) => show(e.message))
   useEffect(() => {
-    load()
     api
       .listSites()
       .then((r) => {
@@ -278,15 +272,34 @@ export function Operations() {
           </pre>
         )}
       </section>
+    </>
+  )
+}
+
+export function Fleet() {
+  const { tx } = useI18n()
+  const [peers, fleet] = useState<Peer[]>([])
+  const [busy, wait] = useState('')
+  const [output, show] = useState('')
+  const load = () =>
+    req<Peer[]>('/api/fleet')
+      .then((data) => { fleet(data || []); show('') })
+      .catch((e) => show(e.message))
+  useEffect(() => {
+    load()
+  }, [])
+  return (
+    <>
       <section className={card}>
         <div className="flex items-center gap-2">
           <Server className="text-cyan-400" />
           <h2 className="font-semibold flex-1">{tx('Sunucular', 'Servers')}</h2>
-          <button className={minor} aria-label="Refresh" onClick={load}>
+          <button className={minor} aria-label={tx('Yenile', 'Refresh')} onClick={load}>
             <RefreshCw size={14} />
           </button>
         </div>
-        {!peers.length && (
+        {output && <p role="status" className="text-sm">{output}</p>}
+        {!output && !peers.length && (
           <p className="text-slate-400">
             {tx('İzlenecek sunucuları fleet.json dosyasına ekle.', 'Add monitored servers to fleet.json.')}
           </p>

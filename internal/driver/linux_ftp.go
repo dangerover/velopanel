@@ -19,7 +19,7 @@ func (d *LinuxDriver) GetFTPStatus() (*FTPStatus, error) {
 	installed := d.isPureFTPdInstalled()
 	active := false
 	if installed {
-		if st, err := runCmd(3*time.Second, "systemctl", "is-active", "pure-ftpd"); err == nil && strings.TrimSpace(st) == "active" {
+		if unitStatus("pure-ftpd") == "active" {
 			active = true
 		}
 	}

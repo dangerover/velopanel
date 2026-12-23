@@ -24,6 +24,7 @@ export interface PanelUser {
 }
 
 export interface AuthMe {
+  uses_root_password?: boolean
   authenticated: boolean
   username?: string
   role?: 'admin' | 'site'
@@ -40,6 +41,7 @@ export interface AuthMe {
 }
 
 export interface ServiceInfo {
+  unselected?: boolean
   name: string
   label: string
   active: boolean
@@ -95,6 +97,7 @@ export interface OpenLiteSpeedStatus {
 }
 
 export interface LiteSpeedStatus {
+  nginx_status: string
   installed: boolean
   active: boolean
   web_engine: 'nginx' | 'openlitespeed' | 'litespeed'

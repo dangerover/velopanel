@@ -162,6 +162,7 @@ type OpenLiteSpeedStatus struct {
 }
 
 type LiteSpeedStatus struct {
+	NginxStatus string `json:"nginx_status"`
 	Installed      bool     `json:"installed"`
 	Active         bool     `json:"active"`
 	WebEngine      string   `json:"web_engine"` // "nginx" or "litespeed"
@@ -178,6 +179,7 @@ type LiteSpeedStatus struct {
 }
 
 type ServiceInfo struct {
+	Unselected bool `json:"unselected,omitempty"`
 	Name   string `json:"name"`
 	Label  string `json:"label"`
 	Active bool   `json:"active"`
