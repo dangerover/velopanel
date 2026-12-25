@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { api, req } from '../api'
 import { useI18n } from '../i18n'
 import type { PanelUser } from '../types'
-import { ShieldCheck, Activity, RefreshCw, Boxes, Monitor, CheckCircle, AlertTriangle } from 'lucide-react'
+import { ShieldCheck, Activity, RefreshCw, Boxes, Monitor, CheckCircle, AlertTriangle, Copy, Check, QrCode } from 'lucide-react'
 
 export const card = 'bg-[#0f1623] rounded-2xl border border-[#1e2b45] p-5 space-y-4 text-sm mb-5'
 export const field =
@@ -16,6 +16,8 @@ type Account = {
   enabled: boolean
   remaining: number
   secret?: string
+  otpauth_url?: string
+  qr_data_url?: string
   codes?: string[]
   current: string
   devices: { Agent: string; IP: string; Since: string; ID: string }[]
@@ -26,7 +28,17 @@ export function AccountSecurity() {
     [password, pw] = useState(''),
     [code, otp] = useState(''),
     [error, err] = useState(''),
-    [busy, wait] = useState(false)
+    [busy, wait] = useState(false),
+    [copied, setCopied] = useState(false)
+  const copySecret = async (val: string) => {
+    try {
+      await navigator.clipboard.writeText(val)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      /* ignore clipboard error on insecure origin */
+    }
+  }
   const run = async (action?: string, ID?: string) => {
     wait(true)
     err('')
@@ -84,13 +96,62 @@ export function AccountSecurity() {
             </div>
           )}
           {data.secret && (
-            <p className="break-all">
-              {tx(
-                'Uygulamana bu anahtarı gir ve ilk kodu doğrula',
-                'Enter this key in your app and verify the first code',
-              )}{' '}
-              <code className="text-cyan-300">{data.secret}</code>
-            </p>
+            <div className="p-4 rounded-xl bg-[#090d16] border border-cyan-500/30 flex flex-col sm:flex-row gap-5 items-center sm:items-start">
+              {data.qr_data_url && (
+                <div className="bg-white p-3 rounded-xl shadow-lg shrink-0 border border-slate-200">
+                  <img
+                    src={data.qr_data_url}
+                    alt={tx('2FA Karekod (QR)', '2FA QR Code')}
+                    className="w-44 h-44 block"
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                </div>
+              )}
+              <div className="space-y-3 min-w-0 flex-1">
+                <div className="flex items-center gap-2 text-cyan-300 font-semibold">
+                  <QrCode className="w-4 h-4 shrink-0" />
+                  <span>{tx('Karekodu (QR) Uygulamanızla Okutun', 'Scan the QR Code with Your Authenticator App')}</span>
+                </div>
+                <ol className="text-xs text-slate-300 space-y-1.5 list-decimal list-inside">
+                  <li>
+                    {tx(
+                      'Google Authenticator, Authy, 1Password veya Microsoft Authenticator uygulamasını açın.',
+                      'Open Google Authenticator, Authy, 1Password, or Microsoft Authenticator.',
+                    )}
+                  </li>
+                  <li>
+                    {tx(
+                      'Soldaki karekodu (QR) telefonunuzun kamerasıyla okutun.',
+                      'Scan the QR code with your phone camera.',
+                    )}
+                  </li>
+                  <li>
+                    {tx(
+                      'Uygulamada oluşan 6 haneli kodu aşağıdaki alana girip Doğrula butonuna basın.',
+                      'Enter the 6-digit verification code below and click Confirm.',
+                    )}
+                  </li>
+                </ol>
+                <div className="pt-1">
+                  <div className="text-[11px] text-slate-400 mb-1">
+                    {tx('Karekod okutamıyorsanız manuel kurulum anahtarı:', 'Can’t scan? Enter this setup key manually:')}
+                  </div>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <code className="px-2.5 py-1.5 rounded-lg bg-[#0f1623] border border-[#1e2b45] text-cyan-300 font-mono text-xs break-all select-all">
+                      {data.secret}
+                    </code>
+                    <button
+                      type="button"
+                      onClick={() => copySecret(data.secret!)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#161f30] hover:bg-[#1f2c44] border border-slate-700 text-xs text-slate-200 transition"
+                    >
+                      {copied ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+                      {copied ? tx('Kopyalandı', 'Copied') : tx('Kopyala', 'Copy')}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
           )}
           <form
             className="flex gap-3 flex-wrap"
@@ -126,6 +187,11 @@ export function AccountSecurity() {
                   ? tx('Doğrula', 'Confirm')
                   : tx('2FA kur', 'Set up MFA')}
             </button>
+            {data.secret && !data.enabled && (
+              <button type="button" className={minor} disabled={busy} onClick={() => run()}>
+                {tx('İptal', 'Cancel')}
+              </button>
+            )}
           </form>
           {data.devices.map((d) => (
             <div key={d.ID} className="flex gap-3 border-t border-slate-800 pt-3 items-center">

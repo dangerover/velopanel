@@ -1,10 +1,13 @@
 package api
 
 import (
+	"bytes"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"github.com/pquerna/otp/totp"
+	"image/png"
 	"net/http"
 	"os"
 	"strings"
@@ -229,7 +232,11 @@ func (s *Server) accountView(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if in.Action == "begin" && f.Secret == "" {
-				key, e := totp.Generate(totp.GenerateOpts{Issuer: "VeloPanel", AccountName: su.Username})
+				accountLabel := su.Username
+				if h := strings.TrimSpace(s.store.GetHostnameConfig().Domain); h != "" {
+					accountLabel = su.Username + "@" + h
+				}
+				key, e := totp.Generate(totp.GenerateOpts{Issuer: "VeloPanel", AccountName: accountLabel})
 				if e != nil {
 					writeError(w, 500, "MFA unavailable")
 					return
@@ -244,6 +251,13 @@ func (s *Server) accountView(w http.ResponseWriter, r *http.Request) {
 				}
 				s.access.pending[id] = enrollment{key.Secret(), time.Now().Add(10 * time.Minute)}
 				out["secret"] = key.Secret()
+				out["otpauth_url"] = key.URL()
+				if img, err := key.Image(240, 240); err == nil {
+					var buf bytes.Buffer
+					if err := png.Encode(&buf, img); err == nil {
+						out["qr_data_url"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(buf.Bytes())
+					}
+				}
 			} else {
 				if in.Action == "enable" && f.Secret == "" {
 					pending := s.access.pending[id]

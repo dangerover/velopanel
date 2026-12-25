@@ -131,10 +131,20 @@ func TestMFAAndDevices(t *testing.T) {
 	f.cookie = second
 	t.Setenv("VP_REQUIRE_ADMIN_MFA", "1")
 	f.call(403, "/api/hosting", "")
-	var secret struct{ Secret string }
+	var secret struct {
+		Secret     string `json:"secret"`
+		OTPAuthURL string `json:"otpauth_url"`
+		QRDataURL  string `json:"qr_data_url"`
+	}
 	var codes struct{ Codes []string }
 	if e := json.Unmarshal([]byte(f.call(200, "/api/account", `{"Action":"begin","Password":"test-only-password"}`)), &secret); e != nil {
 		t.Fatal(e)
+	}
+	if !strings.HasPrefix(secret.OTPAuthURL, "otpauth://totp/VeloPanel:") {
+		t.Fatalf("missing otpauth_url: %q", secret.OTPAuthURL)
+	}
+	if !strings.HasPrefix(secret.QRDataURL, "data:image/png;base64,") || len(secret.QRDataURL) < 100 {
+		t.Fatalf("missing qr_data_url: len=%d", len(secret.QRDataURL))
 	}
 	code, e := totp.GenerateCode(secret.Secret, time.Now())
 	if e != nil {
