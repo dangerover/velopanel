@@ -655,6 +655,23 @@ export function CustomerPanel({ auth, sites, onSwitchSite, onReturnToAdmin, admi
                       </div>
                     </div>
                     <div>
+                      <div className="text-[11px] text-slate-500">{tx('Disk / Aylık Bandwidth', 'Disk / Monthly Bandwidth')}</div>
+                      <div className="font-mono text-cyan-300 mt-0.5">
+                        {(() => {
+                          const fmt = (b?: number) => {
+                            if (b === undefined || b === null) return '—'
+                            if (b < 1024) return `${b} B`
+                            const u = ['KB', 'MB', 'GB', 'TB']
+                            let v = b / 1024
+                            let i = 0
+                            while (v >= 1024 && i < u.length - 1) { v /= 1024; i++ }
+                            return `${v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v.toFixed(2)} ${u[i]}`
+                          }
+                          return `${fmt(site.disk_bytes)} • ${fmt(site.bandwidth_bytes)}`
+                        })()}
+                      </div>
+                    </div>
+                    <div>
                       <div className="text-[11px] text-slate-500">SSL / HTTPS</div>
                       <div className={`font-semibold mt-0.5 ${site.ssl_enabled ? 'text-emerald-300' : 'text-amber-300'}`}>
                         {site.ssl_enabled ? tx("Let's Encrypt Aktif", "Let's Encrypt Active") : tx('Kurulu Değil', 'Not Installed')}

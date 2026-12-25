@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"path/filepath"
@@ -13,18 +14,67 @@ import (
 	"velopanel/internal/store"
 )
 
+type siteResponse struct {
+	store.Site
+	DiskBytes      int64 `json:"disk_bytes"`
+	BandwidthBytes int64 `json:"bandwidth_bytes"`
+	Requests       int64 `json:"requests"`
+}
+
+func (s *Server) siteMetrics(ctx context.Context, st store.Site, forceRefresh bool) (diskBytes, bwBytes, reqs int64) {
+	if !forceRefresh {
+		s.hosting.usageMu.RLock()
+		u, ok := s.hosting.usage[st.ID]
+		fresh := ok && !s.hosting.at.IsZero() && time.Since(s.hosting.at) < 5*time.Minute
+		s.hosting.usageMu.RUnlock()
+		if fresh {
+			return u.DiskBytes, u.TrafficBytes, u.Requests
+		}
+	}
+	walkCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	u := s.resourceCounts(st)
+	measure(walkCtx, st, &u, s.driver.Mode() == "linux")
+	s.hosting.usageMu.Lock()
+	if s.hosting.usage == nil {
+		s.hosting.usage = map[string]Resources{}
+	}
+	s.hosting.usage[st.ID] = u
+	if s.hosting.at.IsZero() || forceRefresh {
+		s.hosting.at = time.Now()
+	}
+	s.hosting.usageMu.Unlock()
+	return u.DiskBytes, u.TrafficBytes, u.Requests
+}
+
+func (s *Server) withDiskUsage(ctx context.Context, st store.Site, forceRefresh bool) siteResponse {
+	disk, bw, reqs := s.siteMetrics(ctx, st, forceRefresh)
+	return siteResponse{
+		Site:           st,
+		DiskBytes:      disk,
+		BandwidthBytes: bw,
+		Requests:       reqs,
+	}
+}
+
 func (s *Server) handleListSites(w http.ResponseWriter, r *http.Request) {
+	refresh := r.URL.Query().Get("refresh") == "1"
 	su := getSession(r)
 	if su != nil && !su.IsAdmin() {
 		if st, ok := s.store.GetSite(su.SiteID); ok {
-			writeJSON(w, http.StatusOK, map[string]any{"sites": []store.Site{st}})
+			writeJSON(w, http.StatusOK, map[string]any{"sites": []siteResponse{s.withDiskUsage(r.Context(), st, refresh)}})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"sites": []store.Site{}})
+		writeJSON(w, http.StatusOK, map[string]any{"sites": []siteResponse{}})
 		return
 	}
+	list := s.store.ListSites()
+	out := make([]siteResponse, 0, len(list))
+	for _, st := range list {
+		out = append(out, s.withDiskUsage(r.Context(), st, refresh))
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"sites": s.store.ListSites(),
+		"sites": out,
 	})
 }
 
@@ -44,7 +94,7 @@ func (s *Server) handleGetSite(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"site": site})
+	writeJSON(w, http.StatusOK, map[string]any{"site": s.withDiskUsage(r.Context(), site, false)})
 }
 
 func (s *Server) handleCreateSite(w http.ResponseWriter, r *http.Request) {

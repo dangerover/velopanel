@@ -199,6 +199,9 @@ export interface Site {
   ssl_issuer?: string
   lscache_enabled?: boolean
   node?: NodeConfig
+  disk_bytes?: number
+  bandwidth_bytes?: number
+  requests?: number
   status: string
   created_at: string
   updated_at: string

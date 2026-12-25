@@ -16,6 +16,9 @@ import {
   Sparkles,
   Cpu,
   LogIn,
+  HardDrive,
+  ArrowUpDown,
+  RefreshCw,
 } from 'lucide-react'
 import { api } from '../api'
 import { useI18n } from '../i18n'
@@ -29,6 +32,19 @@ interface Props {
 }
 
 const PHP_VERSIONS = ['8.6', '8.5', '8.4', '8.3', '8.2', '8.1', '7.4']
+
+function formatBytes(bytes?: number): string {
+  if (bytes === undefined || bytes === null || Number.isNaN(bytes)) return '—'
+  if (bytes < 1024) return `${bytes} B`
+  const units = ['KB', 'MB', 'GB', 'TB']
+  let val = bytes / 1024
+  let i = 0
+  while (val >= 1024 && i < units.length - 1) {
+    val /= 1024
+    i++
+  }
+  return `${val >= 100 ? val.toFixed(0) : val >= 10 ? val.toFixed(1) : val.toFixed(2)} ${units[i]}`
+}
 
 function generateStrongPassword(len = 14) {
   const chars = 'abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789!@#$%'
@@ -49,6 +65,7 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, 
   ]
   const [sites, setSites] = useState<Site[]>([])
   const [loading, setLoading] = useState(true)
+  const [refreshing, setRefreshing] = useState(false)
   const [showModal, setShowModal] = useState(false)
   const [createdDb, setCreatedDb] = useState<{ name: string; username: string; password: string; host: string } | null>(null)
   const [createdUser, setCreatedUser] = useState<{ username: string; password: string; domain: string } | null>(null)
@@ -73,17 +90,22 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, 
   const [nodeAppDir, setNodeAppDir] = useState('')
   const [submitting, setSubmitting] = useState(false)
 
-  const load = async () => {
-    setLoading(true)
+  const load = async (forceRefresh = false) => {
+    if (forceRefresh) setRefreshing(true)
+    else setLoading(true)
     try {
-      const res = await api.listSites()
+      const res = await api.listSites(forceRefresh)
       setSites(res.sites || [])
     } catch (e: any) {
       notify(e.message, 'err')
     } finally {
       setLoading(false)
+      setRefreshing(false)
     }
   }
+
+  const totalDiskBytes = sites.reduce((acc, s) => acc + (s.disk_bytes || 0), 0)
+  const totalBandwidthBytes = sites.reduce((acc, s) => acc + (s.bandwidth_bytes || 0), 0)
 
   useEffect(() => {
     load()
@@ -178,12 +200,43 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, 
             {tx('Nginx / OpenLiteSpeed / LiteSpeed + Multi-PHP sanal sunucularınızı tek panelden yönetin', 'Manage Nginx / OpenLiteSpeed / LiteSpeed + Multi-PHP virtual hosts from one panel')}
           </p>
         </div>
-        <button
-          onClick={() => setShowModal(true)}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition shadow-lg shadow-emerald-500/20"
-        >
-          <Plus className="w-4 h-4" /> {tx('Yeni Site Oluştur', 'Create New Site')}
-        </button>
+        <div className="flex items-center gap-2 flex-wrap">
+          {!loading && sites.length > 0 && (
+            <>
+              <div
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0f1623] border border-[#1e2b45] text-xs text-slate-300"
+                title={tx('Tüm domainlerin toplam disk kullanımı', 'Total disk usage across all domains')}
+              >
+                <HardDrive className="w-3.5 h-3.5 text-cyan-400" />
+                <span>{tx('Disk', 'Disk')}:</span>
+                <b className="font-mono text-white">{formatBytes(totalDiskBytes)}</b>
+              </div>
+              <div
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0f1623] border border-[#1e2b45] text-xs text-slate-300"
+                title={tx('Bu ay tüm domainlerin toplam trafik (bandwidth) kullanımı', 'Total monthly bandwidth across all domains')}
+              >
+                <ArrowUpDown className="w-3.5 h-3.5 text-emerald-400" />
+                <span>{tx('Trafik (Ay)', 'Bandwidth (Mo)')}:</span>
+                <b className="font-mono text-white">{formatBytes(totalBandwidthBytes)}</b>
+              </div>
+            </>
+          )}
+          <button
+            type="button"
+            disabled={refreshing}
+            onClick={() => load(true)}
+            title={tx('Disk ve trafik verilerini yenile', 'Refresh disk & bandwidth usage')}
+            className="inline-flex items-center justify-center p-2.5 rounded-xl bg-[#0f1623] hover:bg-[#161f30] border border-[#1e2b45] text-slate-300 transition disabled:opacity-50"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-emerald-400' : ''}`} />
+          </button>
+          <button
+            onClick={() => setShowModal(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm transition shadow-lg shadow-emerald-500/20"
+          >
+            <Plus className="w-4 h-4" /> {tx('Yeni Site Oluştur', 'Create New Site')}
+          </button>
+        </div>
       </div>
 
       {/* Created DB Credential Banner */}
@@ -312,6 +365,26 @@ export function SitesView({ onSelectSite, onOpenHostingPanel, hostingPortLabel, 
                   >
                     <Trash2 className="w-3.5 h-3.5" />
                   </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5 px-3 py-2 rounded-xl bg-[#090d16] border border-[#1a253b]">
+                <div className="flex items-center gap-2 min-w-0">
+                  <HardDrive className={`w-3.5 h-3.5 shrink-0 ${(site.disk_bytes || 0) >= 1024 * 1024 * 1024 ? 'text-amber-400' : 'text-cyan-400'}`} />
+                  <div className="min-w-0">
+                    <div className="text-[10px] text-slate-500 leading-tight">{tx('Disk Kullanımı', 'Disk Usage')}</div>
+                    <div className="text-xs font-mono font-semibold text-white truncate">{formatBytes(site.disk_bytes)}</div>
+                  </div>
+                </div>
+                <div
+                  className="flex items-center gap-2 min-w-0 border-l border-[#1a253b] pl-2.5"
+                  title={site.requests ? tx(`Bu ay ${site.requests.toLocaleString()} istek`, `${site.requests.toLocaleString()} requests this month`) : undefined}
+                >
+                  <ArrowUpDown className="w-3.5 h-3.5 shrink-0 text-emerald-400" />
+                  <div className="min-w-0">
+                    <div className="text-[10px] text-slate-500 leading-tight">{tx('Bandwidth (Aylık)', 'Bandwidth (Monthly)')}</div>
+                    <div className="text-xs font-mono font-semibold text-white truncate">{formatBytes(site.bandwidth_bytes)}</div>
+                  </div>
                 </div>
               </div>
 

@@ -168,4 +168,26 @@ func TestSiteRedirectsPrivacyAndWebApps(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("delete protected dir failed: %d %s", rec.Code, rec.Body.String())
 	}
+
+	// 7. Verify GET /api/sites includes disk_bytes & bandwidth_bytes
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodGet, "/api/sites?refresh=1", nil)
+	req.AddCookie(cookie)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list sites failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		Sites []struct {
+			ID             string `json:"id"`
+			DiskBytes      int64  `json:"disk_bytes"`
+			BandwidthBytes int64  `json:"bandwidth_bytes"`
+		} `json:"sites"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode sites list: %v", err)
+	}
+	if len(listResp.Sites) == 0 || listResp.Sites[0].DiskBytes <= 0 {
+		t.Fatalf("expected disk_bytes > 0 in GET /api/sites, got %+v", listResp.Sites)
+	}
 }

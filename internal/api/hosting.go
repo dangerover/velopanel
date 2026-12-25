@@ -33,9 +33,9 @@ type Hosting struct {
 	Sites map[string]Subscription
 }
 type Resources struct {
-	Site, Domain, PHP, Expires                                            string
-	DiskMB, Inodes, TrafficMB, Requests, Errors, Databases, Mail, Domains int64
-	Partial                                                               bool
+	Site, Domain, PHP, Expires                                                               string
+	DiskBytes, DiskMB, Inodes, TrafficBytes, TrafficMB, Requests, Errors, Databases, Mail, Domains int64
+	Partial                                                                                  bool
 }
 type HostingService struct {
 	mu      sync.Mutex
@@ -193,6 +193,7 @@ func measure(ctx context.Context, st store.Site, u *Resources, logs bool) {
 		}
 		return nil
 	})
+	u.DiskBytes = size
 	u.DiskMB = (size + 1048575) / 1048576
 	if err != nil {
 		u.Partial = true
@@ -202,6 +203,8 @@ func measure(ctx context.Context, st store.Site, u *Resources, logs bool) {
 	}
 	patterns := []string{
 		"/var/log/nginx/" + st.Domain + ".access.log*",
+		"/var/log/ols/" + st.Domain + ".access.log*",
+		"/var/log/lsws/" + st.Domain + ".access.log*",
 		"/usr/local/lsws/logs/" + st.Domain + ".access.log*",
 		"/usr/local/ols/logs/" + st.Domain + ".access.log*",
 		filepath.Join(st.RootDir, "logs", "access.log*"),
@@ -245,6 +248,7 @@ func measure(ctx context.Context, st store.Site, u *Resources, logs bool) {
 		size += countTraffic(src, time.Now().Format("Jan/2006"), u)
 		f.Close()
 	}
+	u.TrafficBytes = size
 	u.TrafficMB = (size + 1048575) / 1048576
 }
 func (s *Server) collect(ctx context.Context) {
@@ -267,9 +271,11 @@ func (s *Server) usage(st store.Site) Resources {
 	u, ok := s.hosting.usage[st.ID]
 	s.hosting.usageMu.RUnlock()
 	v := s.resourceCounts(st)
+	v.DiskBytes = u.DiskBytes
 	v.DiskMB = u.DiskMB
 	v.Inodes = u.Inodes
 	v.Requests = u.Requests
+	v.TrafficBytes = u.TrafficBytes
 	v.TrafficMB = u.TrafficMB
 	v.Errors = u.Errors
 	v.Partial = u.Partial || !ok

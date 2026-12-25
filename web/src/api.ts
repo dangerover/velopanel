@@ -85,7 +85,7 @@ export const api = {
     req(`/api/system/services/${encodeURIComponent(name)}/restart`, { method: 'POST' }),
   activities: () => req<{ activities: Activity[] }>('/api/system/activities'),
 
-  listSites: () => req<{ sites: Site[] }>('/api/sites'),
+  listSites: (refresh = false) => req<{ sites: Site[] }>(refresh ? '/api/sites?refresh=1' : '/api/sites'),
   getSite: (id: string) => req<{ site: Site }>(`/api/sites/${encodeURIComponent(id)}`),
   createSite: (payload: {
     domain: string
